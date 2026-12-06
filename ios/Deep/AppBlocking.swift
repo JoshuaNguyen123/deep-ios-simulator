@@ -40,33 +40,27 @@ final class AppBlocking: ObservableObject {
     }
 
     func sync(_ focus: ActiveFocus?, authorized: Bool) {
-        guard enabled, authorized, !selection.isEmptySelection, let focus,
-              case let .running(deadline) = focus.clock, deadline > Date() else {
+        guard enabled, authorized, !selection.isEmptySelection, let window = FocusShieldWindow(focus, at: .now) else {
             if needsCleanup { clear() }
-            if focus == nil || focus?.endDate(at: .now) != nil { problem = nil }
+            if enabled, !authorized, FocusShieldWindow(focus, at: .now) != nil {
+                problem = "App blocking is off. Open App blocking to allow Screen Time access."
+            } else {
+                problem = nil
+            }
             return
         }
         if let scheduled, armedFocus == focus, appliedSelection == selection,
            center.activities.contains(scheduled) { return }
         if needsCleanup { clear() }
-        let now = Date()
         let name = DeviceActivityName(FocusShieldStore.activityPrefix + UUID().uuidString)
-        // DeviceActivity requires a 15-minute interval. Its start can be in
-        // the past; the end always follows the actual focus deadline.
-        let end = Date(timeIntervalSince1970: ceil(deadline.timeIntervalSince1970))
-        let start = min(now, end.addingTimeInterval(-16 * 60))
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
-        let components: Set<Calendar.Component> = [.timeZone, .year, .month, .day, .hour, .minute, .second]
-        let schedule = DeviceActivitySchedule(intervalStart: calendar.dateComponents(components, from: start),
-                                              intervalEnd: calendar.dateComponents(components, from: end), repeats: false)
+        let schedule = DeviceActivitySchedule(intervalStart: window.start, intervalEnd: window.end, repeats: false)
         do {
             needsCleanup = true
             UserDefaults.standard.set(true, forKey: Self.armedKey)
             try center.startMonitoring(name, during: schedule)
             scheduled = name
             try FocusShieldStore.withOwner { url in
-                guard deadline > Date() else { return }
+                guard window.deadline > Date() else { return }
                 try name.rawValue.write(to: url, atomically: true, encoding: .utf8)
                 let store = FocusShieldStore.settings
                 store.shield.applications = selection.applicationTokens.isEmpty ? nil : selection.applicationTokens
@@ -122,8 +116,6 @@ struct BlockingSettings: View {
                     if access.authorizationStatus == .approved {
                         if !blocking.selection.isEmptySelection {
                             Toggle("Block during focus", isOn: Binding(get: { blocking.enabled }, set: blocking.setEnabled))
-                        }
-                        if !blocking.selection.isEmptySelection {
                             LabeledContent("Apps", value: blocking.selection.applicationTokens.count.formatted())
                             if !blocking.selection.categoryTokens.isEmpty {
                                 LabeledContent("Categories", value: blocking.selection.categoryTokens.count.formatted())
@@ -147,7 +139,7 @@ struct BlockingSettings: View {
                 if let text = message ?? blocking.problem {
                     Section {
                         Text(text)
-                        if blocking.problem != nil {
+                        if blocking.problem != nil && access.authorizationStatus == .approved {
                             Button("Retry blocking") { blocking.sync(journal.journal.active, authorized: access.authorizationStatus == .approved) }
                         }
                     }
@@ -182,8 +174,13 @@ struct BlockingSettings: View {
         do {
             try await access.requestAuthorization(for: .individual)
             message = nil
-            draft = blocking.selection
-            picking = access.authorizationStatus == .approved
+            if access.authorizationStatus == .approved {
+                // Revoking Family Controls invalidates the old opaque tokens.
+                // Ask for a fresh selection after reauthorization.
+                blocking.save(FamilyActivitySelection())
+                draft = FamilyActivitySelection()
+                picking = true
+            }
         } catch {
             message = "Screen Time access is unavailable. Check Screen Time access for Deep in Settings, or continue with the timer alone."
         }

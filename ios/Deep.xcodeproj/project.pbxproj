@@ -108,6 +108,9 @@
 		68957037D5695BCAC6843994 /* FocusShieldStore.swift */ = {
 			isa = PBXBuildFile; fileRef = 733AA03FDD44BF8E5018A0A8;
 		};
+		7834CBEF2390ACC12278E336 /* FocusShieldWindow.swift in Sources */ = {
+			isa = PBXBuildFile; fileRef = 2B70ECAD85EFC90123781234;
+		};
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -307,6 +310,9 @@
 		3EEFAFD0C061C4A5C4DDF4DA /* FocusShield.entitlements */ = {
 			isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "FocusShield.entitlements"; sourceTree = "<group>";
 		};
+		2B70ECAD85EFC90123781234 /* FocusShieldWindow.swift */ = {
+			isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusShieldWindow.swift; sourceTree = "<group>";
+		};
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -367,6 +373,7 @@
 				8F4C2DE87CC6C844FB86E554,
 				816A9FB1F105749EB2294F78,
 				8A341B798D7D591B01B42805,
+				2B70ECAD85EFC90123781234,
 			);
 			sourceTree = "<group>";
 			path = Core;
@@ -589,6 +596,7 @@
 				8537F4FCAFD8944F8BF3178B,
 				3C3A16F0B8830329C6315FAA,
 				F93E0285052F463DC1C9B503,
+				7834CBEF2390ACC12278E336,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -647,6 +655,8 @@
 			buildSettings = {
 				CLANG_ENABLE_MODULES = YES;
 				SDKROOT = iphoneos;
+				DEEP_BUNDLE_IDENTIFIER = com.example.DeepFocus;
+				DEEP_APP_GROUP = "group.$(DEEP_BUNDLE_IDENTIFIER)";
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				SWIFT_VERSION = 5.0;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
@@ -660,6 +670,8 @@
 			buildSettings = {
 				CLANG_ENABLE_MODULES = YES;
 				SDKROOT = iphoneos;
+				DEEP_BUNDLE_IDENTIFIER = com.example.DeepFocus;
+				DEEP_APP_GROUP = "group.$(DEEP_BUNDLE_IDENTIFIER)";
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				SWIFT_VERSION = 5.0;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
@@ -678,7 +690,7 @@
 				MARKETING_VERSION = 0.1.0;
 				CURRENT_PROJECT_VERSION = 1;
 				PRODUCT_NAME = Deep;
-				PRODUCT_BUNDLE_IDENTIFIER = com.example.DeepFocus;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(DEEP_BUNDLE_IDENTIFIER)";
 				TARGETED_DEVICE_FAMILY = 1;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
@@ -697,7 +709,7 @@
 				MARKETING_VERSION = 0.1.0;
 				CURRENT_PROJECT_VERSION = 1;
 				PRODUCT_NAME = Deep;
-				PRODUCT_BUNDLE_IDENTIFIER = com.example.DeepFocus;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(DEEP_BUNDLE_IDENTIFIER)";
 				TARGETED_DEVICE_FAMILY = 1;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
@@ -715,7 +727,7 @@
 				MARKETING_VERSION = 0.1.0;
 				CURRENT_PROJECT_VERSION = 1;
 				PRODUCT_NAME = DeepLockScreen;
-				PRODUCT_BUNDLE_IDENTIFIER = com.example.DeepFocus.LockScreen;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(DEEP_BUNDLE_IDENTIFIER).LockScreen";
 				TARGETED_DEVICE_FAMILY = 1;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
@@ -735,7 +747,7 @@
 				MARKETING_VERSION = 0.1.0;
 				CURRENT_PROJECT_VERSION = 1;
 				PRODUCT_NAME = DeepFocusMonitor;
-				PRODUCT_BUNDLE_IDENTIFIER = com.example.DeepFocus.FocusMonitor;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(DEEP_BUNDLE_IDENTIFIER).FocusMonitor";
 				TARGETED_DEVICE_FAMILY = 1;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
@@ -754,7 +766,7 @@
 				MARKETING_VERSION = 0.1.0;
 				CURRENT_PROJECT_VERSION = 1;
 				PRODUCT_NAME = DeepLockScreen;
-				PRODUCT_BUNDLE_IDENTIFIER = com.example.DeepFocus.LockScreen;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(DEEP_BUNDLE_IDENTIFIER).LockScreen";
 				TARGETED_DEVICE_FAMILY = 1;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
@@ -774,7 +786,7 @@
 				MARKETING_VERSION = 0.1.0;
 				CURRENT_PROJECT_VERSION = 1;
 				PRODUCT_NAME = DeepFocusMonitor;
-				PRODUCT_BUNDLE_IDENTIFIER = com.example.DeepFocus.FocusMonitor;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(DEEP_BUNDLE_IDENTIFIER).FocusMonitor";
 				TARGETED_DEVICE_FAMILY = 1;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
@@ -791,7 +803,7 @@
 				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "Verify Calendar with a temporary simulator event.";
 				INFOPLIST_KEY_NSRemindersFullAccessUsageDescription = "Verify sync with a temporary simulator list.";
 				PRODUCT_NAME = DeepUITests;
-				PRODUCT_BUNDLE_IDENTIFIER = com.example.DeepFocus.UITests;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(DEEP_BUNDLE_IDENTIFIER).UITests";
 				TEST_TARGET_NAME = Deep;
 				TARGETED_DEVICE_FAMILY = 1;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -806,7 +818,7 @@
 				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "Verify Calendar with a temporary simulator event.";
 				INFOPLIST_KEY_NSRemindersFullAccessUsageDescription = "Verify sync with a temporary simulator list.";
 				PRODUCT_NAME = DeepUITests;
-				PRODUCT_BUNDLE_IDENTIFIER = com.example.DeepFocus.UITests;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(DEEP_BUNDLE_IDENTIFIER).UITests";
 				TEST_TARGET_NAME = Deep;
 				TARGETED_DEVICE_FAMILY = 1;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";

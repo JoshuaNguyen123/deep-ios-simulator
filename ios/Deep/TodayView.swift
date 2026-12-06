@@ -123,7 +123,7 @@ struct TodayView: View {
                     ToolbarItem(placement: .topBarLeading) {
                         NavigationLink { PlanView() } label: { Label("Plan", systemImage: "calendar") }
                     }
-                    ToolbarItem(placement: .topBarTrailing) {
+                    ToolbarItemGroup(placement: .topBarTrailing) {
                         Button { configuringBlocking = true } label: { Label("App blocking", systemImage: "shield") }
                         Button { adding = true } label: { Label("Add a task", systemImage: "plus") }
                     }

@@ -1,0 +1,23 @@
+# Focus app blocking
+
+Open the shield on Today or **Session options → App blocking** during a session. Allow individual Screen Time access, choose apps in Apple’s picker, and save. Deep keeps the selected tokens on the device. Pausing releases the shields, resuming reapplies them, and finishing early releases them before session review. Turning off **Block during focus** keeps the selection for later.
+
+## Signing on an iPhone
+
+Set the project build setting `DEEP_BUNDLE_IDENTIFIER` to your registered app identifier. The monitor uses the suffix `.FocusMonitor`. Set the development team for the app and extensions. Register the App Group from `DEEP_APP_GROUP` and enable that group and Family Controls for both Deep and DeepFocusMonitor. Both targets already point to the shared entitlements file. The Lock Screen widget uses its existing capabilities. TestFlight and App Store distribution require Apple’s Family Controls distribution approval for the app and its Screen Time extension. [Apple’s distribution instructions](https://developer.apple.com/documentation/familycontrols/requesting-the-family-controls-entitlement)
+
+## Device acceptance
+
+Use a signed build and two ordinary apps, with one selected and one unselected. Ensure other Screen Time rules allow both during the test.
+
+| Exercise | Expected result |
+| --- | --- |
+| Decline access, then start and finish a session | The focus timer and journal work. Blocking settings explain how to grant access. |
+| Start a 1-minute block, open each test app | The selected app shows Apple’s shield. The unselected app opens normally. |
+| Leave Deep in the background until the timer expires, then use the phone | The selected app becomes available without reopening Deep. Repeat with a 25-minute block, a locked phone, and a terminated host app. |
+| Pause, resume, switch tasks, then finish early | Shields follow the running clock. After switching, a delayed callback for the old block leaves the current block protected. |
+| Replace the selection or turn blocking off while running | Only the current selection is shielded. Turning blocking off releases both test apps. The timer continues. |
+| Revoke Screen Time permission while a session runs | iOS removes the shields. The timer and session history remain available. Reauthorize and verify a fresh selection. |
+| Start a block that crosses midnight | The shield releases at the focus deadline on the following date. |
+
+The monitor receives interval-end callbacks when the device is in use. A foreground timer and reopening Deep also reconcile its named store against the saved session. [Device Activity callback timing](https://developer.apple.com/documentation/deviceactivity/deviceactivitymonitor/intervaldidend(for:))

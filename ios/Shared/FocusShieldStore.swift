@@ -9,9 +9,8 @@ enum FocusShieldStore {
     static let settings = ManagedSettingsStore(named: .init("deep.focus"))
 
     static func withOwner(_ action: (URL) throws -> Void) throws {
-        guard let directory = FileManager.default.containerURL(
-            forSecurityApplicationGroupIdentifier: "group.com.example.DeepFocus"
-        ) else { throw CocoaError(.fileNoSuchFile) }
+        guard let group = Bundle.main.object(forInfoDictionaryKey: "DeepAppGroup") as? String,
+              let directory = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else { throw CocoaError(.fileNoSuchFile) }
         let lock = open(directory.appendingPathComponent("focus-shield.lock").path, O_CREAT | O_RDWR, 0o600)
         guard lock >= 0 else { throw POSIXError(.EACCES) }
         defer { close(lock) }
