@@ -337,6 +337,7 @@ final class FirstSessionTests: XCTestCase {
         save.tap()
         XCTAssertTrue(beginButton(in: app).waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Check the citation for the second source."].exists)
+        photograph(app, "Next step on Today")
     }
 
     func testClockFacePersistsWithoutChangingThePausedTimer() {

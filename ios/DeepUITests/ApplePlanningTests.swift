@@ -1,4 +1,5 @@
 import EventKit
+import UIKit
 import XCTest
 
 final class ApplePlanningTests: XCTestCase {
@@ -96,9 +97,11 @@ final class ApplePlanningTests: XCTestCase {
         XCTAssertFalse(agenda.exists)
         XCTAssertTrue(app.staticTexts["Review the references"].exists)
         let taskLink = try XCTUnwrap(rows.first { $0.title == "Sketch the outline" }?.url)
-        app.open(taskLink)
+        let opened = await UIApplication.shared.open(taskLink)
+        XCTAssertTrue(opened, "iOS must accept the URL written to the reminder.")
         XCTAssertTrue(app.navigationBars["Task details"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.staticTexts["Sketch the outline"].exists)
+        photograph(app, "Open a Reminders task in Deep")
         app.buttons["Move to Today and start"].tap()
         XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Sketch the outline"].exists)

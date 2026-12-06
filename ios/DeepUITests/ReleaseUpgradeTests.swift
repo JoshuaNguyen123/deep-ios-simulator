@@ -7,21 +7,15 @@ final class ReleaseUpgradeTests: XCTestCase {
         }
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: bundle)
-        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
-        app.launch()
+        // The workflow cold-opens the task URL through the system before XCTest attaches.
+        app.activate()
+        XCTAssertTrue(app.navigationBars["Task details"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Revise the methods section"].exists)
+        app.buttons["Return to current session"].tap()
         let resume = app.buttons["Resume"]
         XCTAssertTrue(resume.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["Revise the methods section"].exists)
         let timer = app.descendants(matching: .any)["session.countdown"]
         let expected = Duration.seconds(1_200).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide))
-        XCTAssertEqual(timer.value as? String, expected)
-
-        app.terminate()
-        let originalTask = try XCTUnwrap(URL(string: "deepfocus://task?id=A495218E-84A0-4386-8FFE-366A9693ADA5"))
-        app.open(originalTask)
-        XCTAssertTrue(app.navigationBars["Task details"].waitForExistence(timeout: 8))
-        app.buttons["Return to current session"].tap()
-        XCTAssertTrue(resume.waitForExistence(timeout: 5))
         XCTAssertEqual(timer.value as? String, expected)
 
         resume.tap()
