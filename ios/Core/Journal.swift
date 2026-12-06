@@ -1,0 +1,287 @@
+import Foundation
+
+enum TaskDestination: String, CaseIterable {
+    case today = "Today", tomorrow = "Tomorrow", later = "Later"
+
+    func day(relativeTo now: Date, calendar: Calendar = .current) -> String? {
+        switch self {
+        case .today: return Journal.dayKey(now, zone: calendar.timeZone)
+        case .tomorrow:
+            let next = calendar.startOfDay(for: now)
+            return calendar.date(byAdding: .day, value: 1, to: next).map { Journal.dayKey($0, zone: calendar.timeZone) }
+        case .later: return nil
+        }
+    }
+}
+
+struct TaskStep: Codable, Equatable {
+    var text: String
+    var done: Bool
+}
+
+struct FocusTask: Codable, Identifiable, Equatable {
+    var id: String
+    var title: String
+    var day: String?
+    var minutes: Int
+    var steps: [TaskStep]
+    var done: Bool
+    var note: String? = nil
+    var link: String? = nil
+    var dueDay: String? = nil
+
+    func isEarlier(than today: String) -> Bool {
+        day.map { $0 < today } ?? false
+    }
+}
+
+struct FocusEntry: Codable, Identifiable, Equatable {
+    var id: String
+    var taskID: String?
+    var title: String
+    var startedAt: Date
+    var endedAt: Date
+    var seconds: Int
+    var note: String?
+}
+
+struct DailyFocusTotal: Identifiable {
+    let day: Date
+    let seconds: Int
+    var id: Date { day }
+
+    static func lastSevenDays(ending date: Date, calendar: Calendar,
+                              entriesByDay: [Date: [FocusEntry]]) -> [Self] {
+        let today = calendar.startOfDay(for: date)
+        return (-6...0).compactMap { offset in
+            guard let day = calendar.date(byAdding: .day, value: offset, to: today) else { return nil }
+            let start = calendar.startOfDay(for: day)
+            let seconds = (entriesByDay[start] ?? []).reduce(0) { $0 + $1.seconds }
+            return Self(day: start, seconds: seconds)
+        }
+    }
+}
+
+struct ActiveFocus: Codable, Equatable, Identifiable {
+    enum Clock: Codable, Equatable {
+        case running(until: Date)
+        case paused(remaining: TimeInterval)
+        case finished(at: Date, remaining: TimeInterval)
+    }
+
+    var id = UUID().uuidString
+    let taskID: String
+    let title: String
+    let startedAt: Date
+    let targetSeconds: Int
+    var clock: Clock
+
+    init(task: FocusTask, minutes: Int? = nil, now: Date) {
+        taskID = task.id
+        title = task.title
+        startedAt = now
+        targetSeconds = (minutes ?? task.minutes) * 60
+        clock = .running(until: now.addingTimeInterval(Double(targetSeconds)))
+    }
+
+    func remaining(at now: Date) -> TimeInterval {
+        let value: TimeInterval
+        switch clock {
+        case let .running(until): value = until.timeIntervalSince(now)
+        case let .paused(remaining), let .finished(_, remaining): value = remaining
+        }
+        return min(Double(targetSeconds), max(0, value))
+    }
+
+    func endDate(at now: Date) -> Date? {
+        switch clock {
+        case let .running(until) where until <= now: return until
+        case let .finished(at, _): return at
+        default: return nil
+        }
+    }
+
+    func entry(at now: Date, note: String) -> FocusEntry {
+        let text = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        return FocusEntry(id: id, taskID: taskID, title: title, startedAt: startedAt,
+                          endedAt: endDate(at: now) ?? now,
+                          seconds: Int(Double(targetSeconds) - remaining(at: now)),
+                          note: text.isEmpty ? nil : text)
+    }
+}
+
+struct Journal: Codable, Equatable {
+    var version = 1
+    var tasks: [FocusTask] = []
+    var sessions: [FocusEntry] = []
+    var selectedID: String?
+    var active: ActiveFocus?
+
+    static func dayKey(_ date: Date, zone: TimeZone = .current) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        let c = calendar.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", c.year!, c.month!, c.day!)
+    }
+
+    func openTasks(on day: String?) -> [FocusTask] {
+        tasks.filter { !$0.done && $0.day == day }
+    }
+
+    mutating func bringForward(taskID: String, to day: String) {
+        guard let row = tasks.firstIndex(where: { $0.id == taskID && !$0.done && $0.isEarlier(than: day) }) else { return }
+        tasks[row].day = day
+        selectedID = taskID
+    }
+
+    func selected(on day: String) -> FocusTask? {
+        let open = openTasks(on: day)
+        return open.first { $0.id == selectedID } ?? open.first
+    }
+
+    func continuation(on day: String) -> FocusTask? {
+        guard active == nil, openTasks(on: day).isEmpty else { return nil }
+        let earlier = tasks.filter { !$0.done && $0.isEarlier(than: day) }
+        guard let newestDay = earlier.compactMap(\.day).max() else { return nil }
+        let ids = Set(earlier.map(\.id))
+        let lastWorked = sessions.lazy.filter { entry in
+            entry.taskID.map(ids.contains) == true
+        }.max { $0.endedAt < $1.endedAt }
+        if let id = lastWorked?.taskID { return earlier.first { $0.id == id } }
+        return earlier.first { $0.day == newestDay && $0.id == selectedID }
+            ?? earlier.last { $0.day == newestDay }
+    }
+
+    mutating func continueTask(taskID: String, minutes: Int?, at now: Date) {
+        let day = Self.dayKey(now)
+        guard let task = continuation(on: day), task.id == taskID,
+              (1...720).contains(minutes ?? task.minutes) else { return }
+        bringForward(taskID: taskID, to: day)
+        begin(taskID: taskID, minutes: minutes, at: now)
+    }
+
+    func pickup(for task: FocusTask) -> String {
+        let identified = sessions.filter { $0.taskID == task.id }
+        let matching = identified.isEmpty ? sessions.filter {
+            $0.taskID == nil && $0.title.caseInsensitiveCompare(task.title) == .orderedSame
+        } : identified
+        if let step = task.steps.first(where: { !$0.done }) {
+            return matching.max { $0.startedAt < $1.startedAt }?.note ?? step.text
+        }
+        return matching.filter { $0.note != nil }.max { $0.startedAt < $1.startedAt }?.note ?? task.title
+    }
+
+    mutating func addTask(title: String, minutes: Int, steps: [String], destination: TaskDestination = .today,
+                          selectForFocus: Bool = true, startImmediately: Bool = false, now: Date) {
+        let text = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, (1...720).contains(minutes), !startImmediately || (active == nil && destination == .today) else { return }
+        let checklist = steps.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }.map { TaskStep(text: $0, done: false) }
+        let task = FocusTask(id: UUID().uuidString, title: text, day: destination.day(relativeTo: now),
+                             minutes: minutes, steps: checklist, done: false)
+        tasks.append(task)
+        if destination == .today && selectForFocus { selectedID = task.id }
+        if startImmediately { begin(taskID: task.id, at: now) }
+    }
+
+    mutating func moveTask(_ id: String, to destination: TaskDestination, at now: Date) {
+        guard active?.taskID != id, let index = tasks.firstIndex(where: { $0.id == id && !$0.done }) else { return }
+        let newDay = destination.day(relativeTo: now)
+        guard tasks[index].day != newDay else { return }
+        var task = tasks.remove(at: index)
+        task.day = newDay
+        tasks.append(task)
+        if selectedID == id && destination != .today { selectedID = nil }
+    }
+
+    mutating func updateSessionNote(id: String, note: String) {
+        guard let index = sessions.firstIndex(where: { $0.id == id }) else { return }
+        let text = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        sessions[index].note = text.isEmpty ? nil : text
+    }
+
+    func matchingSessions(query: String, notesOnly: Bool) -> [FocusEntry] {
+        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty || notesOnly else { return sessions }
+        return sessions.filter { entry in
+            let note = (entry.note ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            return (!notesOnly || !note.isEmpty) &&
+                (text.isEmpty || entry.title.localizedCaseInsensitiveContains(text) || note.localizedCaseInsensitiveContains(text))
+        }
+    }
+
+    mutating func toggleStep(taskID: String, index: Int) {
+        guard let row = tasks.firstIndex(where: { $0.id == taskID }), tasks[row].steps.indices.contains(index) else { return }
+        tasks[row].steps[index].done.toggle()
+    }
+
+    mutating func begin(taskID: String, minutes: Int? = nil, at now: Date) {
+        guard active == nil, let task = openTasks(on: Self.dayKey(now)).first(where: { $0.id == taskID }) else { return }
+        guard (1...720).contains(minutes ?? task.minutes) else { return }
+        active = ActiveFocus(task: task, minutes: minutes, now: now)
+        selectedID = taskID
+    }
+
+    mutating func pauseOrResume(at now: Date) {
+        guard var focus = active, focus.endDate(at: now) == nil else { return }
+        switch focus.clock {
+        case .running: focus.clock = .paused(remaining: focus.remaining(at: now))
+        case let .paused(remaining): focus.clock = .running(until: now.addingTimeInterval(remaining))
+        case .finished: return
+        }
+        active = focus
+    }
+
+    mutating func finish(at now: Date) {
+        guard let focus = active, focus.endDate(at: now) == nil else { return }
+        active?.clock = .finished(at: now, remaining: focus.remaining(at: now))
+    }
+
+    func shouldFinishTask(at now: Date) -> Bool {
+        guard let focus = active, let task = tasks.first(where: { $0.id == focus.taskID }),
+              task.steps.allSatisfy(\.done) else { return false }
+        let start = Calendar.current.startOfDay(for: now)
+        let previous = sessions.filter { $0.taskID == task.id && $0.startedAt >= start && $0.startedAt <= now }
+            .reduce(0) { $0 + $1.seconds }
+        return previous + focus.entry(at: now, note: "").seconds >= task.minutes * 60 - 60
+    }
+
+    mutating func save(sessionID: String, note: String, markDone: Bool, at now: Date) {
+        guard let focus = active, focus.id == sessionID, focus.endDate(at: now) != nil else { return }
+        sessions.append(focus.entry(at: now, note: note))
+        if markDone, let index = tasks.firstIndex(where: { $0.id == focus.taskID }) {
+            tasks[index].done = true
+        }
+        active = nil
+    }
+
+    mutating func switchTask(to taskID: String, note: String, at now: Date) {
+        guard let focus = active, focus.taskID != taskID, focus.endDate(at: now) == nil,
+              let task = openTasks(on: Self.dayKey(now)).first(where: { $0.id == taskID }) else { return }
+        let entry = focus.entry(at: now, note: note)
+        if entry.seconds >= 60 || entry.note != nil { sessions.append(entry) }
+        active = ActiveFocus(task: task, now: now)
+        selectedID = taskID
+    }
+}
+
+struct JournalFile {
+    let url: URL
+
+    func load() throws -> Journal {
+        let data: Data
+        do {
+            data = try Data(contentsOf: url)
+        } catch let error as NSError where error.domain == NSCocoaErrorDomain && error.code == NSFileReadNoSuchFileError {
+            return Journal()
+        }
+        let book = try JSONDecoder().decode(Journal.self, from: data)
+        guard book.version == 1 else { throw CocoaError(.fileReadUnknown) }
+        return book
+    }
+
+    func store(_ journal: Journal) throws {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONEncoder().encode(journal).write(to: url, options: .atomic)
+    }
+}

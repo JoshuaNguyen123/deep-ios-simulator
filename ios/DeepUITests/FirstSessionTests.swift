@@ -1,0 +1,335 @@
+import XCTest
+
+final class FirstSessionTests: XCTestCase {
+    private func photograph(_ app: XCUIApplication, _ name: String) {
+        let image = XCTAttachment(screenshot: app.screenshot())
+        image.name = name
+        image.lifetime = .keepAlways
+        add(image)
+    }
+
+    private func launch(extraArguments: [String] = [], backup: String? = nil) -> XCUIApplication {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["DEEP_UI_TEST_JOURNAL"] = UUID().uuidString
+        app.launchEnvironment["DEEP_UI_TEST_BACKUP"] = backup
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + extraArguments
+        app.launch()
+        return app
+    }
+
+    private func addTask(_ title: String, in app: XCUIApplication, step: String? = nil) {
+        app.buttons["Add a task"].tap()
+        let field = app.textFields["What will you work on?"]
+        field.tap()
+        field.typeText(title)
+        if let step {
+            let steps = app.descendants(matching: .any).matching(identifier: "task.steps").firstMatch
+            steps.tap()
+            steps.typeText(step)
+        }
+        app.navigationBars["New task"].buttons["Add"].tap()
+    }
+
+    private func beginButton(in app: XCUIApplication) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Begin focus")).firstMatch
+    }
+
+    func testJotToLaterDuringFocusAndPlanForTomorrow() {
+        let app = launch()
+        addTask("Read the field notes", in: app)
+        beginButton(in: app).tap()
+        app.buttons["Pause"].tap()
+        let countdown = app.descendants(matching: .any)["session.countdown"]
+        let pausedValue = countdown.value as? String
+        XCTAssertNotNil(pausedValue)
+        app.buttons["Session options"].tap()
+        app.buttons["Jot a task"].tap()
+        let title = app.textFields["What will you work on?"]
+        title.tap()
+        title.typeText("Check the archive")
+        app.buttons["task.schedule"].tap()
+        app.buttons["Later"].tap()
+        photograph(app, "Jot during focus")
+        app.navigationBars["Jot a task"].buttons["Add"].tap()
+        XCTAssertTrue(app.buttons["Resume"].waitForExistence(timeout: 5))
+        XCTAssertEqual(countdown.value as? String, pausedValue)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.buttons["Resume"].waitForExistence(timeout: 5))
+        XCTAssertEqual(countdown.value as? String, pausedValue)
+        app.buttons["Back to Today"].tap()
+        app.buttons["Plan"].tap()
+        let scope = app.segmentedControls
+        scope.buttons["Later"].tap()
+        XCTAssertTrue(app.staticTexts["Check the archive"].waitForExistence(timeout: 5))
+        app.buttons["Move Check the archive"].tap()
+        app.buttons["Move to Tomorrow"].tap()
+        XCTAssertFalse(app.staticTexts["Check the archive"].exists)
+        scope.buttons["Tomorrow"].tap()
+        XCTAssertTrue(app.staticTexts["Check the archive"].waitForExistence(timeout: 5))
+        photograph(app, "Plan for tomorrow")
+        app.buttons["Move Check the archive"].tap()
+        app.buttons["Move to Today"].tap()
+        scope.buttons["Today"].tap()
+        XCTAssertTrue(app.staticTexts["Check the archive"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["In focus"].exists)
+    }
+
+    func testHistoryFindsPickupNotesAndFiltersTheTotal() {
+        let backup = """
+        {"version":3,"dailyItems":[],"sessions":[
+        {"id":"a","task":"Revise the introduction","startedAt":1765011600000,"durationSeconds":1500,"notes":"Check the archive."},
+        {"id":"b","task":"Sort archive sources","startedAt":1765015200000,"durationSeconds":600}]}
+        """
+        let app = launch(backup: backup)
+        app.tabBars.buttons["History"].tap()
+        app.buttons["History filters"].tap()
+        app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Only sessions with notes")).firstMatch.tap()
+        let results = app.descendants(matching: .any).matching(identifier: "history.entry")
+        XCTAssertEqual(results.count, 1)
+        let search = app.searchFields.firstMatch
+        search.tap()
+        search.typeText("archive\n")
+        let summary = app.descendants(matching: .any)["history.matchSummary"]
+        XCTAssertTrue(summary.waitForExistence(timeout: 5))
+        XCTAssertEqual(results.count, 1)
+        XCTAssertTrue(results.firstMatch.label.contains("Revise the introduction"))
+        photograph(app, "Search pickup notes")
+    }
+
+    func testSavedPickupNoteCanBeAddedFromHistoryAndReopened() {
+        let backup = """
+        {"version":3,"dailyItems":[],"sessions":[
+        {"id":"draft","task":"Revise the introduction","startedAt":1765011600000,"durationSeconds":1500}]}
+        """
+        let app = launch(backup: backup)
+        app.tabBars.buttons["History"].tap()
+        let entry = app.descendants(matching: .any).matching(identifier: "history.entry").firstMatch
+        entry.tap()
+        let field = app.descendants(matching: .any).matching(identifier: "history.note").firstMatch
+        let save = app.navigationBars["Session note"].buttons["Save"]
+        XCTAssertFalse(save.isEnabled)
+        field.tap()
+        field.typeText("Read the margin notes.")
+        photograph(app, "Edit a saved pickup note")
+        save.tap()
+        XCTAssertTrue(entry.waitForExistence(timeout: 5))
+        XCTAssertTrue(entry.label.contains("Read the margin notes."))
+
+        app.terminate()
+        app.launch()
+        app.tabBars.buttons["History"].tap()
+        entry.tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertEqual(field.value as? String, "Read the margin notes.")
+    }
+
+    func testFirstLaunchStartsDirectlyFromToday() {
+        let app = launch()
+        let start = app.buttons["Start 25 min"]
+        let title = app.textFields["today.quickTitle"]
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        XCTAssertFalse(start.isEnabled)
+        photograph(app, "First session setup")
+        title.tap()
+        title.typeText("Revise the introduction")
+        start.tap()
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Revise the introduction"].exists)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
+    }
+
+    func testContinueFromYesterdayShowsNoteAndStartsOriginalTask() throws {
+        let yesterday = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: -1, to: Date.now))
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
+        let day = formatter.string(from: yesterday)
+        let timestamp = Int(yesterday.timeIntervalSince1970 * 1000)
+        let backup = """
+        {"version":3,"dailyItems":[{"id":"essay","title":"Revise the introduction","day":"\(day)","targetMinutes":25}],
+        "sessions":[{"id":"first-block","itemId":"essay","task":"Revise the introduction","startedAt":\(timestamp),
+        "durationSeconds":1500,"notes":"Compare the two sources in paragraph three."}]}
+        """
+        let app = launch(backup: backup)
+        let action = app.buttons["Continue, 25 minutes"]
+        XCTAssertTrue(action.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["today.heading"].label, "Revise the introduction")
+        XCTAssertTrue(app.staticTexts["Compare the two sources in paragraph three."].exists)
+        photograph(app, "Pick up where you left off")
+        action.tap()
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Revise the introduction"].exists)
+        photograph(app, "Focus on one task")
+        app.buttons["Session options"].tap()
+        app.buttons["Finish session"].tap()
+        let note = app.descendants(matching: .any).matching(identifier: "review.nextStep").firstMatch
+        note.tap()
+        note.typeText("Check the citation for the second source.")
+        photograph(app, "Leave yourself a next step")
+        let save = app.buttons["Save session"]
+        if !save.isHittable { app.swipeUp() }
+        save.tap()
+        XCTAssertTrue(beginButton(in: app).waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Check the citation for the second source."].exists)
+    }
+
+    func testClockFacePersistsWithoutChangingThePausedTimer() {
+        let app = launch()
+        addTask("Read the field notes", in: app)
+        beginButton(in: app).tap()
+        let digital = app.descendants(matching: .any)["session.countdown"]
+        let dial = app.descendants(matching: .any)["session.clockFace"]
+        XCTAssertTrue(digital.waitForExistence(timeout: 5))
+        photograph(app, "Digital clock")
+
+        func toggleFace() {
+            app.buttons["Session options"].tap()
+            let setting = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Clock face")).firstMatch
+            XCTAssertTrue(setting.waitForExistence(timeout: 5))
+            setting.tap()
+        }
+
+        toggleFace()
+        XCTAssertTrue(dial.waitForExistence(timeout: 5))
+        XCTAssertEqual(dial.label, "Time remaining")
+        photograph(app, "Clock face")
+        app.buttons["Pause"].tap()
+        XCTAssertTrue(app.buttons["Resume"].waitForExistence(timeout: 5))
+        let remaining = dial.value as? String
+        XCTAssertNotNil(remaining)
+        toggleFace()
+        XCTAssertTrue(digital.waitForExistence(timeout: 5))
+        XCTAssertEqual(digital.value as? String, remaining)
+        toggleFace()
+        XCTAssertTrue(dial.waitForExistence(timeout: 5))
+
+        app.terminate()
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXL"]
+        app.launch()
+        XCTAssertTrue(dial.waitForExistence(timeout: 5))
+        XCTAssertEqual(dial.label, "Paused, time remaining")
+        XCTAssertEqual(dial.value as? String, remaining)
+        photograph(app, "Clock face with accessibility text")
+        toggleFace()
+        XCTAssertTrue(digital.waitForExistence(timeout: 5))
+        app.buttons["Resume"].tap()
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
+    }
+
+    func testStartPauseReopenAndSave() {
+        let app = launch()
+        addTask("Read the field notes", in: app)
+        addTask("Revise the introduction", in: app)
+        XCTAssertTrue(app.staticTexts["today.heading"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["today.heading"].label, "Revise the introduction")
+        let alternative = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Read the field notes")).firstMatch
+        alternative.tap()
+        XCTAssertEqual(app.staticTexts["today.heading"].label, "Read the field notes")
+        app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Revise the introduction")).firstMatch.tap()
+        let begin = beginButton(in: app)
+        XCTAssertTrue(begin.waitForExistence(timeout: 5))
+        app.buttons["session.duration"].tap()
+        app.buttons["10 min"].tap()
+        XCTAssertTrue(begin.label.contains("10 minutes"))
+        photograph(app, "Today")
+        begin.tap()
+        let options = app.buttons["Session options"]
+        options.tap()
+        XCTAssertTrue(app.buttons["Switch task"].exists)
+        app.buttons["Switch task"].tap()
+        XCTAssertTrue(app.navigationBars["Switch task"].waitForExistence(timeout: 5))
+        app.navigationBars["Switch task"].buttons["Cancel"].tap()
+        let pause = app.buttons["Pause"]
+        XCTAssertTrue(pause.isHittable)
+        XCTAssertGreaterThanOrEqual(pause.frame.height, 44)
+        XCTAssertFalse(app.buttons["Finish session"].exists)
+        let historyTab = app.tabBars.buttons["History"]
+        XCTAssertFalse(historyTab.exists && historyTab.isHittable)
+        app.buttons["Back to Today"].tap()
+        XCTAssertTrue(app.tabBars.buttons["History"].waitForExistence(timeout: 5))
+        app.buttons["Return to focus"].tap()
+        XCTAssertTrue(pause.waitForExistence(timeout: 5))
+        photograph(app, "Running session")
+        pause.tap()
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.buttons["Resume"].waitForExistence(timeout: 5))
+        photograph(app, "Restored paused session")
+        app.buttons["Resume"].tap()
+        options.tap()
+        let finish = app.buttons["Finish session"]
+        XCTAssertTrue(finish.isHittable)
+        finish.tap()
+        let save = app.buttons["Save session"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        photograph(app, "Review session")
+        save.tap()
+        app.tabBars.buttons["History"].tap()
+        let entries = app.descendants(matching: .any).matching(identifier: "history.entry")
+        XCTAssertTrue(entries.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "history.week").firstMatch.exists)
+        XCTAssertEqual(entries.count, 1)
+        XCTAssertTrue(entries.firstMatch.label.contains("Revise the introduction"))
+        photograph(app, "Saved history")
+    }
+
+    func testCustomDurationAndChecklistDuringFocus() {
+        let app = launch()
+        addTask("Revise the draft", in: app, step: "Check the opening quote")
+        app.buttons["session.duration"].tap()
+        app.buttons["Custom duration…"].tap()
+        let minutes = app.textFields["custom.minutes"]
+        XCTAssertFalse(app.buttons["Set"].isEnabled)
+        minutes.tap()
+        minutes.typeText("12")
+        XCTAssertEqual(minutes.value as? String, "12")
+        app.buttons["Set"].tap()
+        let begin = beginButton(in: app)
+        XCTAssertTrue(begin.label.contains("12 minutes"))
+        begin.tap()
+        app.buttons["Session options"].tap()
+        app.buttons["Task details"].tap()
+        let step = app.buttons["Check the opening quote"]
+        XCTAssertEqual(step.value as? String, "Open")
+        step.tap()
+        XCTAssertEqual(step.value as? String, "Complete")
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
+    }
+
+    func testAccessibilitySizeKeepsTimerAndPauseReachable() {
+        let app = launch(extraArguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXL"])
+        addTask("Compare the field notes and revise the introduction", in: app)
+        let begin = beginButton(in: app)
+        if !begin.isHittable { app.swipeUp() }
+        begin.tap()
+        let timer = app.descendants(matching: .any)["session.countdown"]
+        XCTAssertTrue(timer.waitForExistence(timeout: 5))
+        XCTAssertEqual(timer.label, "Time remaining")
+        photograph(app, "Focus with accessibility text")
+        let pause = app.buttons["Pause"]
+        if !pause.isHittable { app.swipeUp() }
+        pause.tap()
+        XCTAssertTrue(app.buttons["Resume"].exists)
+    }
+
+    func testTimerOpensReviewAtItsDeadline() {
+        let app = launch()
+        addTask("Read a page", in: app)
+        app.buttons["session.duration"].tap()
+        app.buttons["Custom duration…"].tap()
+        let minutes = app.textFields["custom.minutes"]
+        minutes.tap()
+        minutes.typeText("1")
+        app.buttons["Set"].tap()
+        let begin = beginButton(in: app)
+        XCTAssertEqual(begin.label, "Begin focus, 1 minute")
+        begin.tap()
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Save session"].waitForExistence(timeout: 80))
+    }
+}

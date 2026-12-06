@@ -1,0 +1,300 @@
+import SwiftUI
+
+struct TodayView: View {
+    @EnvironmentObject private var store: JournalStore
+    @Binding var tab: AppTab
+    @State private var adding = false
+    @State private var earlierExpanded = false
+    @SceneStorage("deep.quickStartTitle") private var quickTitle = ""
+    @AccessibilityFocusState private var headingFocused: Bool
+
+    var body: some View {
+        NavigationStack {
+            TimelineView(.periodic(from: .now, by: 60)) { timeline in
+                let day = Journal.dayKey(timeline.date)
+                let tasks = store.journal.openTasks(on: day)
+                let selected = store.journal.selected(on: day)
+                let live = store.journal.active
+                let continuation = selected == nil && live == nil ? store.journal.continuation(on: day) : nil
+                let choices = live == nil ? tasks.filter { $0.id != selected?.id } : tasks
+                let earlier = store.journal.tasks.filter { !$0.done && $0.isEarlier(than: day) && $0.id != continuation?.id }
+                    .sorted { ($0.day ?? "") > ($1.day ?? "") }
+
+                List {
+                    Section {
+                        if let live {
+                            TodayFeature(title: live.title, actionTitle: "Return to focus", symbol: "timer",
+                                         headingFocus: $headingFocused) { _ in tab = .focus }
+                        } else if let task = selected ?? continuation {
+                            let pickup = store.journal.pickup(for: task)
+                            TodayFeature(title: task.title, note: pickup == task.title ? nil : pickup,
+                                         actionTitle: continuation == nil ? "Begin focus" : "Continue",
+                                         symbol: "play.fill", minutes: task.minutes,
+                                         headingFocus: $headingFocused) { duration in
+                                let saved = store.change { journal in
+                                    if continuation != nil { journal.continueTask(taskID: task.id, minutes: duration, at: .now) }
+                                    else { journal.begin(taskID: task.id, minutes: duration, at: .now) }
+                                }
+                                if saved, store.journal.active?.taskID == task.id { tab = .focus }
+                            }.id(task.id)
+                        } else {
+                            TodayFeature(title: "What will you work on?", draft: $quickTitle, actionTitle: "Start 25 min",
+                                         symbol: "play.fill", headingFocus: $headingFocused) { _ in
+                                let saved = store.change {
+                                    $0.addTask(title: quickTitle, minutes: 25, steps: [], startImmediately: true, now: .now)
+                                }
+                                if saved, store.journal.active != nil { quickTitle = ""; tab = .focus }
+                            }
+                        }
+                    } header: {
+                        Text(timeline.date, format: .dateTime.weekday(.wide).month(.wide).day()).textCase(nil)
+                    }
+                    .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+
+                    if !choices.isEmpty {
+                        Section(live == nil ? "Other tasks" : "Next focus") {
+                            ForEach(choices) { task in
+                                let isSelected = task.id == selected?.id
+                                Button {
+                                    if store.change({ $0.selectedID = task.id }), live == nil { headingFocused = true }
+                                } label: {
+                                    MetadataRow(value: "\(task.minutes) min") {
+                                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                            Text(task.title).font(.body)
+                                            if isSelected {
+                                                Image(systemName: "checkmark").font(.caption.weight(.semibold))
+                                                    .accessibilityHidden(true)
+                                            }
+                                        }
+                                    }
+                                    .frame(minHeight: 44).contentShape(Rectangle())
+                                }
+                                .foregroundStyle(.primary).accessibilityAddTraits(isSelected ? .isSelected : [])
+                                .accessibilityHint(live == nil ? "Selects this task for focus" : "Selects this task for after the current session")
+                            }
+                        }
+                    }
+
+                    if !earlier.isEmpty {
+                        DisclosureGroup("Earlier tasks (\(earlier.count))", isExpanded: $earlierExpanded) {
+                            ForEach(earlier) { task in
+                                Button {
+                                    store.change { $0.bringForward(taskID: task.id, to: day) }
+                                } label: {
+                                    MetadataRow(value: "To Today") { Text(task.title) }
+                                        .frame(minHeight: 44).contentShape(Rectangle())
+                                }.buttonStyle(.plain).accessibilityLabel("Bring \(task.title) to Today")
+                            }
+                        }
+                    }
+                }
+                .listStyle(.insetGrouped)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        NavigationLink { PlanView() } label: { Label("Plan", systemImage: "calendar") }
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { adding = true } label: { Label("Add a task", systemImage: "plus") }
+                    }
+                }
+            }
+            .navigationTitle("Today")
+            .sheet(isPresented: $adding) {
+                AddTaskView(initialTitle: quickTitle) { quickTitle = "" }.presentationDragIndicator(.visible)
+            }
+        }
+    }
+}
+
+private struct TodayFeature: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.verticalSizeClass) private var verticalSize
+    let title: String
+    var note: String? = nil
+    var draft: Binding<String>? = nil
+    let actionTitle: String
+    let symbol: String
+    var minutes: Int? = nil
+    let headingFocus: AccessibilityFocusState<Bool>.Binding
+    let action: (Int?) -> Void
+    @State private var chosenMinutes: Int?
+    @State private var customDuration = false
+
+    var body: some View {
+        let duration = chosenMinutes ?? minutes
+        let canStart = draft.map { !$0.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? true
+        let sky: CGFloat = typeSize.isAccessibilitySize || verticalSize == .compact ? 36 : 96
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title).font(.title.weight(.bold))
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader).accessibilityFocused(headingFocus)
+                .accessibilityIdentifier("today.heading")
+            if let draft {
+                TextField("Task name", text: draft, prompt: Text("Task name").foregroundColor(.white.opacity(0.75)))
+                    .font(.body).tint(.white)
+                    .padding(.horizontal, 12).frame(minHeight: 44)
+                    .background(.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
+                    .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(.white.opacity(0.35)).allowsHitTesting(false) }
+                    .padding(.top, 12)
+                    .submitLabel(.go).onSubmit { if canStart { action(duration) } }
+                    .accessibilityLabel("Task name").accessibilityIdentifier("today.quickTitle")
+            }
+            if let note {
+                Text(note).font(.subheadline).padding(.top, 6)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            let layout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                : AnyLayout(HStackLayout(spacing: 12))
+            layout {
+                Button { action(duration) } label: {
+                    Label(actionTitle, systemImage: symbol).font(.headline)
+                }
+                .nativeActionStyle().buttonBorderShape(.capsule).controlSize(.large)
+                .disabled(!canStart)
+                .environment(\.colorScheme, .dark)
+                .accessibilityLabel(duration.map { "\(actionTitle), \(spokenMinutes($0))" } ?? actionTitle)
+                .accessibilityHint(minutes == nil ? "" : "Starts \(title)")
+                if let minutes, let duration {
+                    if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
+                    Menu {
+                        ForEach(Set([10, 25, 50, minutes, duration]).sorted(), id: \.self) { value in
+                            Button { chosenMinutes = value } label: {
+                                if value == duration { Label("\(value) min", systemImage: "checkmark") }
+                                else { Text("\(value) min") }
+                            }
+                        }
+                        Button("Custom duration…") { customDuration = true }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Text("\(duration) min").font(.subheadline.monospacedDigit())
+                            Image(systemName: "chevron.down").font(.caption2)
+                        }.frame(minWidth: 44, minHeight: 44)
+                    }
+                    .accessibilityLabel("Session length")
+                    .accessibilityValue(spokenMinutes(duration))
+                    .accessibilityIdentifier("session.duration")
+                }
+            }
+            .padding(.top, 16)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .foregroundStyle(.white).padding(.horizontal, 18)
+        .padding(.top, sky).padding(.bottom, 16)
+        .background {
+            GeometryReader { geometry in
+                let fade = contrast == .increased ? 0.92 : 0.76
+                ZStack(alignment: .top) {
+                    FocusStyle.night
+                    Image("BlueHour").resizable().scaledToFill()
+                        .frame(width: geometry.size.width, height: sky + 70).clipped()
+                        .overlay {
+                            LinearGradient(stops: [
+                                .init(color: .clear, location: 0.05),
+                                .init(color: FocusStyle.night.opacity(fade), location: sky / (sky + 70)),
+                                .init(color: FocusStyle.night, location: 1)
+                            ], startPoint: .top, endPoint: .bottom)
+                        }
+                }
+            }.accessibilityHidden(true).allowsHitTesting(false)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .sheet(isPresented: $customDuration) {
+            if let duration {
+                SessionLengthSheet(currentMinutes: duration) { chosenMinutes = $0 }
+                    .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
+            }
+        }
+    }
+
+    private func spokenMinutes(_ minutes: Int) -> String {
+        Duration.seconds(minutes * 60).formatted(.units(allowed: [.minutes], width: .wide))
+    }
+}
+
+private struct SessionLengthSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var input = ""
+    let currentMinutes: Int
+    let apply: (Int) -> Void
+
+    var body: some View {
+        let minutes = Int(input)
+        NavigationStack {
+            Form {
+                Section {
+                    LabeledContent("Minutes") {
+                        TextField("Minutes", text: $input, prompt: Text("\(currentMinutes)")).keyboardType(.numberPad)
+                            .multilineTextAlignment(.trailing).accessibilityIdentifier("custom.minutes")
+                    }
+                } footer: { Text("Choose 1–720 minutes for this session.") }
+            }
+            .navigationTitle("Session length").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Set") {
+                        if let minutes, (1...720).contains(minutes) { apply(minutes); dismiss() }
+                    }.disabled(!(1...720).contains(minutes ?? 0))
+                }
+            }
+        }
+    }
+}
+
+struct AddTaskView: View {
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var store: JournalStore
+    @State private var title: String
+    let onAdd: () -> Void
+    @State private var minutes = 25
+    @State private var steps = ""
+    @State private var destination: TaskDestination
+    let isJot: Bool
+    @FocusState private var typingTitle: Bool
+
+    init(initialTitle: String = "", destination: TaskDestination = .today, isJot: Bool = false, onAdd: @escaping () -> Void = {}) {
+        _title = State(initialValue: initialTitle)
+        _destination = State(initialValue: destination)
+        self.isJot = isJot
+        self.onAdd = onAdd
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Task") {
+                    TextField("What will you work on?", text: $title).focused($typingTitle)
+                    Picker("Schedule", selection: $destination) {
+                        ForEach(TaskDestination.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }
+                    .pickerStyle(.menu).accessibilityIdentifier("task.schedule")
+                    LabeledContent("Focus time") {
+                        TextField("Minutes", value: $minutes, format: .number)
+                            .keyboardType(.numberPad).multilineTextAlignment(.trailing).frame(width: 60)
+                        Text("min").foregroundStyle(.secondary)
+                    }
+                }
+                Section("Checklist") {
+                    TextField("One step per line", text: $steps, axis: .vertical).lineLimit(3...12)
+                        .accessibilityIdentifier("task.steps")
+                }
+            }
+            .navigationTitle(isJot ? "Jot a task" : "New task").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Add") {
+                        if store.change({ $0.addTask(title: title, minutes: minutes, steps: steps.components(separatedBy: .newlines),
+                                                     destination: destination, selectForFocus: !isJot, now: .now) }) {
+                            onAdd()
+                            dismiss()
+                        }
+                    }.disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !(1...720).contains(minutes))
+                }
+            }
+            .onAppear { typingTitle = true }
+        }
+    }
+}

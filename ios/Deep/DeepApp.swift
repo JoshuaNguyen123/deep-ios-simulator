@@ -1,0 +1,144 @@
+import SwiftUI
+import UserNotifications
+
+@MainActor
+final class JournalStore: ObservableObject {
+    @Published private(set) var journal = Journal()
+    @Published private(set) var loadFailed = false
+    @Published var message: String?
+    private let file: JournalFile
+
+    init() {
+        var directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        #if DEBUG
+        if let value = ProcessInfo.processInfo.environment["DEEP_UI_TEST_JOURNAL"], let id = UUID(uuidString: value) {
+            directory = FileManager.default.temporaryDirectory.appendingPathComponent(id.uuidString)
+        }
+        #endif
+        file = JournalFile(url: directory.appendingPathComponent("Deep/journal.json"))
+        reload()
+        #if DEBUG
+        // Seed only a fresh, isolated UI-test journal through the real backup importer.
+        let environment = ProcessInfo.processInfo.environment
+        if environment["DEEP_UI_TEST_JOURNAL"].flatMap(UUID.init(uuidString:)) != nil,
+           !FileManager.default.fileExists(atPath: file.url.path),
+           let backup = environment["DEEP_UI_TEST_BACKUP"] {
+            change { _ = try $0.importDesktop(Data(backup.utf8)) }
+        }
+        #endif
+    }
+
+    func reload() {
+        do {
+            journal = try file.load()
+            loadFailed = false
+        } catch {
+            loadFailed = true
+        }
+    }
+
+    @discardableResult
+    func change(_ edit: (inout Journal) throws -> Void) -> Bool {
+        guard !loadFailed else { return false }
+        var next = journal
+        do {
+            try edit(&next)
+            guard next != journal else { return true }
+            try file.store(next)
+            journal = next
+            return true
+        } catch {
+            message = error.localizedDescription
+            return false
+        }
+    }
+
+    func importBackup(_ url: URL) {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        do {
+            let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+            guard size <= 32 * 1024 * 1024 else { throw BackupError.tooLarge }
+            let bytes = try Data(contentsOf: url, options: .mappedIfSafe)
+            var counts = (tasks: 0, sessions: 0)
+            if change({ counts = try $0.importDesktop(bytes) }) {
+                message = "Added \(counts.tasks) tasks and \(counts.sessions) focus sessions."
+            }
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+}
+
+enum AppTab: Hashable { case today, focus, history }
+
+@main
+@MainActor
+struct DeepApp: App {
+    @StateObject private var store = JournalStore()
+    var body: some Scene {
+        WindowGroup { RootView().environmentObject(store) }
+    }
+}
+
+@MainActor
+struct RootView: View {
+    @EnvironmentObject private var store: JournalStore
+    @Environment(\.scenePhase) private var scenePhase
+    @AppStorage("deep.focusAlerts") private var alertsEnabled = false
+    @State private var tab: AppTab = .today
+    @State private var signals = SessionSignals()
+    @State private var opened = false
+
+    var body: some View {
+        Group {
+            if store.loadFailed {
+                ContentUnavailableView {
+                    Label("Journal unavailable", systemImage: "book.closed")
+                } description: {
+                    Text("Deep couldn’t read this journal. Its file is still on this device.")
+                } actions: {
+                    Button("Try again", action: store.reload)
+                }
+            } else {
+                TabView(selection: $tab) {
+                    TodayView(tab: $tab)
+                        .tabItem { Label("Today", systemImage: "sun.max") }.tag(AppTab.today)
+                    FocusView(tab: $tab, alertsEnabled: $alertsEnabled)
+                        .tabItem { Label("Focus", systemImage: "timer") }.tag(AppTab.focus)
+                    HistoryView()
+                        .tabItem { Label("History", systemImage: "clock.arrow.circlepath") }.tag(AppTab.history)
+                }
+            }
+        }
+        .onAppear {
+            if !opened {
+                if store.journal.active != nil { tab = .focus }
+                opened = true
+            }
+            reconcile()
+        }
+        .onChange(of: store.journal.active) { _, _ in reconcile() }
+        .onChange(of: alertsEnabled) { _, _ in reconcile() }
+        .onChange(of: scenePhase) { _, phase in if phase == .active { reconcile() } }
+        .alert("Deep", isPresented: Binding(get: { store.message != nil }, set: { if !$0 { store.message = nil } })) {
+            Button("OK") { store.message = nil }
+        } message: { Text(store.message ?? "") }
+    }
+
+    private func reconcile() {
+        if !store.loadFailed {
+            signals.sync(store.journal.active, alertsEnabled: alertsEnabled, foreground: scenePhase == .active)
+        }
+    }
+}
+
+func durationLabel(_ seconds: Int) -> String {
+    Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 2))
+}
+
+func clockDigits(_ seconds: Int) -> String {
+    let s = max(0, seconds)
+    if s >= 3600 { return String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) }
+    return String(format: "%02d:%02d", s / 60, s % 60)
+}

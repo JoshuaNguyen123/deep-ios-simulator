@@ -1,0 +1,96 @@
+import Foundation
+
+private struct DesktopBackup: Decodable {
+    let version: Int
+    let dailyItems: [Item]
+    let later: [Item]?
+    let sessions: [Session]
+
+    struct Item: Decodable {
+        let id: String
+        let title: String
+        let day: String?
+        let targetMinutes: Int?
+        let sortOrder: Int?
+        let done: Bool?
+        let steps: [TaskStep]?
+        let note: String?
+        let link: String?
+        let dueDay: String?
+    }
+
+    struct Session: Decodable {
+        let id: String
+        let itemId: String?
+        let task: String
+        let startedAt: Double
+        let endedAt: Double?
+        let durationSeconds: Int
+        let notes: String?
+        let sessionType: String?
+        let completed: Bool?
+    }
+}
+
+enum BackupError: LocalizedError {
+    case unsupported, invalidRecord, tooLarge
+
+    var errorDescription: String? {
+        switch self {
+        case .unsupported: return "Choose a Deep JSON backup with version 1, 2, or 3."
+        case .invalidRecord: return "The backup contains an invalid task or session."
+        case .tooLarge: return "This backup exceeds the 32 MB import limit."
+        }
+    }
+}
+
+extension Journal {
+    // Merge the two collections used by the iPhone app. Preserve local edits and
+    // the running timer on a repeat import. Nothing is applied until decoding
+    // and validating the entire import succeeds.
+    mutating func importDesktop(_ data: Data) throws -> (tasks: Int, sessions: Int) {
+        guard data.count <= 32 * 1024 * 1024 else { throw BackupError.tooLarge }
+        let backup = try JSONDecoder().decode(DesktopBackup.self, from: data)
+        guard (1...3).contains(backup.version) else { throw BackupError.unsupported }
+        var taskIDs = Set(tasks.map(\.id))
+        var sessionIDs = Set(sessions.map(\.id))
+        if let active { sessionIDs.insert(active.id) }
+        var incomingTasks: [FocusTask] = []
+        var incomingSessions: [FocusEntry] = []
+        func appendItem(_ item: DesktopBackup.Item, day: String?) throws {
+            guard !item.id.isEmpty, !item.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw BackupError.invalidRecord
+            }
+            guard taskIDs.insert(item.id).inserted else { return }
+            incomingTasks.append(FocusTask(id: item.id, title: item.title, day: day,
+                                           minutes: min(720, max(1, item.targetMinutes ?? 45)),
+                                           steps: item.steps ?? [], done: day == nil ? false : (item.done ?? false),
+                                           note: item.note, link: item.link, dueDay: item.dueDay))
+        }
+        for item in backup.dailyItems.sorted(by: { ($0.day ?? "", $0.sortOrder ?? 0) < ($1.day ?? "", $1.sortOrder ?? 0) }) {
+            guard let day = item.day, day.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil else {
+                throw BackupError.invalidRecord
+            }
+            try appendItem(item, day: day)
+        }
+        for item in (backup.later ?? []).sorted(by: { ($0.sortOrder ?? 0) < ($1.sortOrder ?? 0) }) {
+            try appendItem(item, day: nil)
+        }
+        for session in backup.sessions where session.sessionType != "break" && session.completed != false {
+            guard !session.id.isEmpty, session.durationSeconds >= 0, session.durationSeconds <= 86_400 * 366 else {
+                throw BackupError.invalidRecord
+            }
+            guard sessionIDs.insert(session.id).inserted else { continue }
+            let start = Date(timeIntervalSince1970: session.startedAt / 1000)
+            let end = session.endedAt.map { Date(timeIntervalSince1970: $0 / 1000) }
+                ?? start.addingTimeInterval(Double(session.durationSeconds))
+            let note = session.notes?.trimmingCharacters(in: .whitespacesAndNewlines)
+            incomingSessions.append(FocusEntry(id: session.id, taskID: session.itemId, title: session.task,
+                                               startedAt: start, endedAt: end, seconds: session.durationSeconds,
+                                               note: note?.isEmpty == false ? note : nil))
+        }
+        tasks.append(contentsOf: incomingTasks)
+        sessions.append(contentsOf: incomingSessions)
+        return (incomingTasks.count, incomingSessions.count)
+    }
+}
