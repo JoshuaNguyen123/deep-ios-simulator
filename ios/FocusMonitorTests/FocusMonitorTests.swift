@@ -124,13 +124,20 @@ final class FocusMonitorTests: XCTestCase {
             }
             throw error
         }
+        let deep = FocusShieldStore.settings
+        let control = ManagedSettingsStore(named: .init("deep.system-callback-test"))
+        let shield = ShieldSettings.ActivityCategoryPolicy<WebDomain>.all(except: [])
         defer {
             center.stopMonitoring([activity])
+            deep.clearAllSettings()
+            control.clearAllSettings()
             try? lease.release(owner: owner) {}
         }
-        // Only the owner marker is installed. The installed extension receives
-        // the OS callback independently. This probe applies no app restrictions.
-        try lease.install(owner: owner) {}
+        // The installed extension receives this callback from iOS independently.
+        // Use two named web settings to observe what it actually releases.
+        try lease.install(owner: owner) { deep.shield.webDomainCategories = shield }
+        control.shield.webDomainCategories = shield
+        let settingsRetained = deep.shield.webDomainCategories == shield && control.shield.webDomainCategories == shield
         let timeout = window.deadline.addingTimeInterval(40)
         while lease.hasOwner && Date() < timeout {
             try await Task.sleep(for: .seconds(1))
@@ -140,5 +147,10 @@ final class FocusMonitorTests: XCTestCase {
         }
         XCTAssertFalse(lease.hasOwner, "The installed monitor did not release the owner at the focus deadline.")
         XCTAssertGreaterThanOrEqual(Date(), window.deadline.addingTimeInterval(-1))
+        if settingsRetained {
+            XCTAssertNil(deep.shield.webDomainCategories)
+            XCTAssertEqual(control.shield.webDomainCategories, shield)
+            print("System callback cleared Deep’s test web restriction and preserved the independent store.")
+        }
     }
 }

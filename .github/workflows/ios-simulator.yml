@@ -21,6 +21,13 @@ jobs:
           xcrun simctl list runtimes -j | jq -e --arg runtime "$runtime" '.runtimes[] | select(.identifier == $runtime and .isAvailable)'
           device=$(xcrun simctl create "Deep iOS 17" com.apple.CoreSimulator.SimDeviceType.iPhone-15 "$runtime")
           xcrun simctl bootstatus "$device" -b
+          # A downloaded runtime can boot before Xcode has registered its destination.
+          for attempt in {1..12}; do
+            xcodebuild -project ios/Deep.xcodeproj -scheme Deep -showdestinations > "$RUNNER_TEMP/deep-destinations.txt"
+            if grep -Fq "$device" "$RUNNER_TEMP/deep-destinations.txt"; then break; fi
+            sleep 5
+          done
+          grep -F "$device" "$RUNNER_TEMP/deep-destinations.txt"
           echo "DEEP_TEST_DEVICE=$device" >> "$GITHUB_ENV"
       - name: Validate the timer, note entry and blocking schedules on iOS 17
         run: |
