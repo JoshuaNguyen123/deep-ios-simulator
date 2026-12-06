@@ -111,6 +111,12 @@
 		7834CBEF2390ACC12278E336 /* FocusShieldWindow.swift in Sources */ = {
 			isa = PBXBuildFile; fileRef = 2B70ECAD85EFC90123781234;
 		};
+		4529E2C978154C085764E8DA /* FocusShieldLease.swift in Sources */ = {
+			isa = PBXBuildFile; fileRef = 89ADE438C5BC9C90129AE555;
+		};
+		8537AC91ECE9813AB980EE42 /* FocusShieldLease.swift in Sources */ = {
+			isa = PBXBuildFile; fileRef = 89ADE438C5BC9C90129AE555;
+		};
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -313,6 +319,9 @@
 		2B70ECAD85EFC90123781234 /* FocusShieldWindow.swift */ = {
 			isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusShieldWindow.swift; sourceTree = "<group>";
 		};
+		89ADE438C5BC9C90129AE555 /* FocusShieldLease.swift */ = {
+			isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusShieldLease.swift; sourceTree = "<group>";
+		};
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -374,6 +383,7 @@
 				816A9FB1F105749EB2294F78,
 				8A341B798D7D591B01B42805,
 				2B70ECAD85EFC90123781234,
+				89ADE438C5BC9C90129AE555,
 			);
 			sourceTree = "<group>";
 			path = Core;
@@ -597,6 +607,7 @@
 				3C3A16F0B8830329C6315FAA,
 				F93E0285052F463DC1C9B503,
 				7834CBEF2390ACC12278E336,
+				4529E2C978154C085764E8DA,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -613,6 +624,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				8537AC91ECE9813AB980EE42,
 				68957037D5695BCAC6843994,
 				4DC3AF4AE184EA3B52E1A7CC,
 

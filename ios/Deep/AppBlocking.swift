@@ -59,9 +59,8 @@ final class AppBlocking: ObservableObject {
             UserDefaults.standard.set(true, forKey: Self.armedKey)
             try center.startMonitoring(name, during: schedule)
             scheduled = name
-            try FocusShieldStore.withOwner { url in
+            try FocusShieldStore.lease().install(owner: name.rawValue) {
                 guard window.deadline > Date() else { return }
-                try name.rawValue.write(to: url, atomically: true, encoding: .utf8)
                 let store = FocusShieldStore.settings
                 store.shield.applications = selection.applicationTokens.isEmpty ? nil : selection.applicationTokens
                 store.shield.applicationCategories = selection.categoryTokens.isEmpty ? nil : .specific(selection.categoryTokens)
@@ -78,7 +77,12 @@ final class AppBlocking: ObservableObject {
 
     private func clear() {
         // Only the app installs shields. The extension only ever clears them.
-        FocusShieldStore.settings.clearAllSettings()
+        do {
+            try FocusShieldStore.lease().release(owner: nil) { FocusShieldStore.settings.clearAllSettings() }
+        } catch {
+            // The host can release its store even with unavailable group storage.
+            FocusShieldStore.settings.clearAllSettings()
+        }
         let old = center.activities.filter { $0.rawValue.hasPrefix(FocusShieldStore.activityPrefix) }
         if !old.isEmpty { center.stopMonitoring(old) }
         scheduled = nil
