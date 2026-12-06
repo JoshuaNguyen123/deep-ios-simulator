@@ -81,6 +81,11 @@ struct FocusView: View {
                         Label("Ready to focus", systemImage: "timer")
                     } actions: { Button("Choose a task") { tab = .today } }
                     .navigationTitle("Focus")
+                    .toolbar {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button { sheet = .blocking } label: { Label("App blocking", systemImage: "shield") }
+                        }
+                    }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -90,17 +95,19 @@ struct FocusView: View {
                 day = Journal.dayKey(.now)
             }
             .sheet(item: $sheet) { destination in
-                if let focus = store.journal.active {
-                    switch destination {
-                    case .blocking:
-                        BlockingSettings()
-                    case .switchTask:
+                switch destination {
+                case .blocking:
+                    BlockingSettings()
+                case .switchTask:
+                    if let focus = store.journal.active {
                         SwitchTaskView(sessionID: focus.id).presentationDragIndicator(.visible)
-                    case .details:
-                        TaskDetailsSheet(taskID: focus.taskID).presentationDragIndicator(.visible)
-                    case .jot:
-                        AddTaskView(isJot: true).presentationDragIndicator(.visible)
                     }
+                case .details:
+                    if let focus = store.journal.active {
+                        TaskDetailsSheet(taskID: focus.taskID).presentationDragIndicator(.visible)
+                    }
+                case .jot:
+                    if store.journal.active != nil { AddTaskView(isJot: true).presentationDragIndicator(.visible) }
                 }
             }
         }
