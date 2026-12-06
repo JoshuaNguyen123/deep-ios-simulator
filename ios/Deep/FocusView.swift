@@ -270,14 +270,43 @@ struct TaskDetailsSheet: View {
     }
 }
 
+/// A pickup note belongs to the active block, including after its window is destroyed.
+@propertyWrapper
+struct SessionNoteDraft: DynamicProperty {
+    @AppStorage private var saved: String?
+    @SceneStorage private var previousSceneDraft: String
+
+    init(sessionID: String) {
+        _saved = AppStorage(Self.key(sessionID))
+        _previousSceneDraft = SceneStorage(wrappedValue: "", "review-note-" + sessionID)
+    }
+
+    var wrappedValue: String {
+        get { saved ?? previousSceneDraft }
+        nonmutating set {
+            saved = newValue
+            previousSceneDraft = ""
+        }
+    }
+
+    var projectedValue: Binding<String> {
+        Binding(get: { wrappedValue }, set: { wrappedValue = $0 })
+    }
+
+    private static func key(_ id: String) -> String { "deep.reviewDraft." + id }
+
+    static func discard(sessionID: String) {
+        UserDefaults.standard.removeObject(forKey: key(sessionID))
+    }
+}
+
 private struct SwitchTaskView: View {
     @EnvironmentObject private var store: JournalStore
     @Environment(\.dismiss) private var dismiss
-    @SceneStorage private var note: String
+    @SessionNoteDraft private var note: String
 
     init(sessionID: String) {
-        // The same draft becomes the review note if the timer expires in this sheet.
-        _note = SceneStorage(wrappedValue: "", "review-note-" + sessionID)
+        _note = SessionNoteDraft(sessionID: sessionID)
     }
 
     var body: some View {
@@ -313,12 +342,12 @@ private struct ReviewSession: View {
     @EnvironmentObject private var store: JournalStore
     let focus: ActiveFocus
     @Binding var tab: AppTab
-    @SceneStorage private var note: String
+    @SessionNoteDraft private var note: String
 
     init(focus: ActiveFocus, tab: Binding<AppTab>) {
         self.focus = focus
         _tab = tab
-        _note = SceneStorage(wrappedValue: "", "review-note-" + focus.id)
+        _note = SessionNoteDraft(sessionID: focus.id)
     }
 
     var body: some View {
@@ -365,7 +394,6 @@ private struct ReviewSession: View {
 
     private func save(markDone: Bool) {
         if store.change({ $0.save(sessionID: focus.id, note: note, markDone: markDone, at: .now) }) {
-            note = ""
             tab = .today
         }
     }

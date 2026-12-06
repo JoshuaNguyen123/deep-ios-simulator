@@ -105,7 +105,7 @@ jobs:
             -only-testing:DeepUITests/FirstSessionTests/testFullLengthBackgroundSession \
             -resultBundlePath "$RUNNER_TEMP/Deep.xcresult"
           xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Deep.xcresult" | jq -e '.passedTests == 1 and .skippedTests == 0'
-      - name: Exercise the monitor in Deep's simulator App Group
+      - name: Try the Screen Time consent flow and activity picker
         if: inputs.monitor_callbacks
         run: |
           derived="$RUNNER_TEMP/Deep-build"
@@ -118,8 +118,11 @@ jobs:
             -derivedDataPath "$derived" -parallel-testing-enabled NO -test-timeouts-enabled YES \
             -default-test-execution-time-allowance 240 -only-testing:DeepUITests/ScreenTimePickerTests \
             -resultBundlePath "$RUNNER_TEMP/ScreenTime.xcresult"
+      - name: Exercise the monitor in Deep's simulator App Group
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && inputs.monitor_callbacks }}
+        run: |
           xcodebuild test -project ios/Deep.xcodeproj -scheme DeepMonitorTests \
-            -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$derived" \
+            -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" \
             -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 240 \
             -resultBundlePath "$RUNNER_TEMP/Monitor.xcresult"
           xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Monitor.xcresult" | jq -e '.passedTests >= 1 and .failedTests == 0'
@@ -128,7 +131,7 @@ jobs:
         run: |
           ditto -c -k --keepParent "$RUNNER_TEMP/Deep-build/Build/Products/Debug-iphonesimulator/Deep.app" "$RUNNER_TEMP/Deep-Simulator.zip"
       - name: Recover an older journal in a separately identified Release build
-        if: success() && !inputs.full_length_background && !inputs.monitor_callbacks && !inputs.compact_ios18 && matrix.appearance == 'light' && github.event_name == 'workflow_dispatch'
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.full_length_background && !inputs.monitor_callbacks && !inputs.compact_ios18 && matrix.appearance == 'light' && github.event_name == 'workflow_dispatch' }}
         run: |
           bundle=com.example.DeepFocus.ReleaseCheck
           group=group.com.example.DeepFocus.release-testing

@@ -47,6 +47,9 @@ final class JournalStore: ObservableObject {
             try edit(&next)
             guard next != journal else { return true }
             try file.store(next)
+            if let previous = journal.active?.id, previous != next.active?.id {
+                SessionNoteDraft.discard(sessionID: previous)
+            }
             journal = next
             return true
         } catch {
