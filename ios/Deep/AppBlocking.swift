@@ -11,7 +11,6 @@ final class AppBlocking: ObservableObject {
     private let center = DeviceActivityCenter()
     private var scheduled: DeviceActivityName?
     @Published private(set) var armedFocus: ActiveFocus?
-    private var appliedSelection: FamilyActivitySelection?
     private var needsCleanup: Bool
     private static let armedKey = "deep.shieldMayBeActive"
     private static let selectionKey = "deep.shieldSelection"
@@ -56,8 +55,8 @@ final class AppBlocking: ObservableObject {
             }
             return
         }
-        if let scheduled, armedFocus == focus, appliedSelection == selection,
-           center.activities.contains(scheduled) { return }
+        if let scheduled, armedFocus == focus, center.activities.contains(scheduled),
+           selection.isConfigured(in: FocusShieldStore.settings) { return }
         if needsCleanup { clear() }
         let name = DeviceActivityName(FocusShieldStore.activityPrefix + UUID().uuidString)
         do {
@@ -67,14 +66,9 @@ final class AppBlocking: ObservableObject {
             scheduled = name
             try FocusShieldStore.lease().install(owner: name.rawValue) {
                 guard window.deadline > Date() else { throw CancellationError() }
-                let store = FocusShieldStore.settings
-                store.shield.applications = selection.applicationTokens.isEmpty ? nil : selection.applicationTokens
-                store.shield.applicationCategories = selection.categoryTokens.isEmpty ? nil : .specific(selection.categoryTokens)
-                store.shield.webDomainCategories = selection.categoryTokens.isEmpty ? nil : .specific(selection.categoryTokens)
-                store.shield.webDomains = selection.webDomainTokens.isEmpty ? nil : selection.webDomainTokens
+                selection.apply(to: FocusShieldStore.settings)
             }
             armedFocus = focus
-            appliedSelection = selection
             problem = nil
         } catch is CancellationError {
             clear()
@@ -97,13 +91,35 @@ final class AppBlocking: ObservableObject {
         if !old.isEmpty { center.stopMonitoring(old) }
         scheduled = nil
         armedFocus = nil
-        appliedSelection = nil
         needsCleanup = false
         UserDefaults.standard.removeObject(forKey: Self.armedKey)
     }
 }
 
 private extension FamilyActivitySelection {
+    var appCategories: ShieldSettings.ActivityCategoryPolicy<ManagedSettings.Application>? {
+        categoryTokens.isEmpty ? nil : .specific(categoryTokens)
+    }
+
+    var siteCategories: ShieldSettings.ActivityCategoryPolicy<WebDomain>? {
+        categoryTokens.isEmpty ? nil : .specific(categoryTokens)
+    }
+
+    func apply(to store: ManagedSettingsStore) {
+        store.shield.applications = applicationTokens.isEmpty ? nil : applicationTokens
+        store.shield.webDomains = webDomainTokens.isEmpty ? nil : webDomainTokens
+        store.shield.applicationCategories = appCategories
+        store.shield.webDomainCategories = siteCategories
+    }
+
+    func isConfigured(in store: ManagedSettingsStore) -> Bool {
+        let shield = store.shield
+        return (shield.applications ?? []) == applicationTokens &&
+            (shield.webDomains ?? []) == webDomainTokens &&
+            shield.applicationCategories == appCategories &&
+            shield.webDomainCategories == siteCategories
+    }
+
     var exceedsShieldLimits: Bool {
         applicationTokens.count > 50 || categoryTokens.count > 50 || webDomainTokens.count > 50
     }
