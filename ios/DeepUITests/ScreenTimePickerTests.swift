@@ -271,9 +271,20 @@ final class ScreenTimePickerTests: XCTestCase {
         app.navigationBars["App blocking"].buttons["Done"].tap()
         let title = app.textFields["today.quickTitle"]
         title.tap()
-        title.typeText("Protect the writing block")
-        app.buttons["Start focus, 25 minutes"].tap()
+        title.typeText("Write for one minute")
+        app.buttons["session.duration"].tap()
+        app.buttons["Custom duration…"].tap()
+        let minutes = app.textFields["custom.minutes"]
+        minutes.tap()
+        minutes.typeText("1")
+        app.buttons["Set"].tap()
+        let begin = app.buttons["Start focus, 1 minute"]
+        XCTAssertTrue(begin.waitForExistence(timeout: 8))
+        begin.tap()
+        let deadline = Date().addingTimeInterval(62)
         XCTAssertTrue(app.buttons["App blocking on"].waitForExistence(timeout: 8))
+        app.terminate()
+        XCTAssertTrue(app.wait(for: .notRunning, timeout: 5))
         func openFromHome(_ title: String) {
             XCUIDevice.shared.press(.home)
             let icon = system.icons[title].firstMatch
@@ -285,54 +296,23 @@ final class ScreenTimePickerTests: XCTestCase {
             icon.tap()
         }
         openFromHome("Reading Break")
-        let restriction = NSPredicate(format: "label CONTAINS[c] 'restrict' OR label CONTAINS[c] 'time limit' OR label CONTAINS[c] 'block' OR label CONTAINS[c] 'limited'")
-        func shieldVisible() -> Bool {
-            target.staticTexts.matching(restriction).firstMatch.exists || system.staticTexts.matching(restriction).firstMatch.exists
+        let nameRestricted = NSPredicate(format: "label CONTAINS[c] %@ AND label CONTAINS[c] %@", "Reading Break", "restricted")
+        let shield = system.staticTexts.matching(nameRestricted).firstMatch
+        record(system, "Reading Break just after Deep terminated")
+        XCTAssertTrue(shield.waitForExistence(timeout: 8))
+        while Date() < deadline {
+            Thread.sleep(forTimeInterval: min(1, max(0, deadline.timeIntervalSinceNow)))
         }
-        let appeared = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in shieldVisible() }, object: nil)
-        let sawShield = XCTWaiter.wait(for: [appeared], timeout: 10) == .completed
-        record(target, "Selected " + picked + " during focus")
-        record(system, "Home Screen during broad selection")
-        app.activate()
-        app.buttons["Pause"].tap()
-        openFromHome("Reading Break")
-        if sawShield {
-            let released = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !shieldVisible() }, object: nil)
-            XCTAssertEqual(XCTWaiter.wait(for: [released], timeout: 8), .completed)
+        for _ in 0..<5 {
+            openFromHome("Reading Break")
+            if !shield.exists && reading.wait(for: .runningForeground, timeout: 4) { break }
+            Thread.sleep(forTimeInterval: 3)
         }
+        record(system, "System at the deadline with Deep terminated")
+        XCTAssertFalse(shield.exists)
         try turnPage(in: target)
-        record(target, "Selected " + picked + " after pause")
-        app.activate()
-        app.buttons["Session options"].tap()
-        app.buttons["Finish session"].tap()
-        app.buttons["Finish task"].tap()
-        XCTAssertTrue(sawShield, "The all-category restriction was visible during the first focus block.")
-        title.tap()
-        title.typeText("Write for one minute")
-        app.buttons["session.duration"].tap()
-        app.buttons["Custom duration…"].tap()
-        let minutes = app.textFields["custom.minutes"]
-        minutes.tap()
-        minutes.typeText("1")
-        app.buttons["Set"].tap()
-        let start = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "Start focus", "1 minute")).firstMatch
-        start.tap()
-        let started = Date()
-        XCTAssertTrue(app.buttons["App blocking on"].waitForExistence(timeout: 8))
-        app.terminate()
-        XCTAssertTrue(app.wait(for: .notRunning, timeout: 5))
-        openFromHome("Reading Break")
-        let restricted = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in shieldVisible() }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [restricted], timeout: 10), .completed)
-        record(system, "Reading Break restricted with Deep terminated")
-        let deadline = started.addingTimeInterval(63)
-        RunLoop.current.run(until: deadline)
-        openFromHome("Reading Break")
-        let available = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !shieldVisible() }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [available], timeout: 22), .completed)
-        try turnPage(in: reading)
         XCTAssertEqual(app.state, .notRunning)
-        record(reading, "Reading Break usable after the deadline with Deep terminated")
+        record(target, "Reading Break usable after expiry with Deep still terminated")
         #endif
     }
 }

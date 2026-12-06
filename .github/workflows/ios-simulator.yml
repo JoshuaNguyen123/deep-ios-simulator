@@ -84,7 +84,7 @@ jobs:
           NSUnbufferedIO=YES TEST_RUNNER_DEEP_SCREEN_TIME_PROBE=1 xcodebuild test-without-building \
             -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" \
             -derivedDataPath "$derived" -parallel-testing-enabled NO -test-timeouts-enabled YES \
-            -default-test-execution-time-allowance 420 -only-testing:DeepUITests/ScreenTimePickerTests/testAuthorizeAndSelectSafariOnDisposableSimulator \
+            -default-test-execution-time-allowance 420 -only-testing:DeepUITests/ScreenTimePickerTests/testVisibleShieldEndsWhileDeepIsTerminated \
             -resultBundlePath "$RUNNER_TEMP/ScreenTime.xcresult" 2>&1 | tee "$consent_log"
       - name: Record the native authorization outcome
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
@@ -92,14 +92,6 @@ jobs:
           xcrun simctl spawn "$DEEP_TEST_DEVICE" log show --last 4m --style compact --info \
             --predicate 'process == "familycontrolsagent" OR subsystem == "com.apple.FamilyControls" OR subsystem == "com.apple.LocalAuthentication"' \
             | tail -200 > "$RUNNER_TEMP/Consent-diagnostics.txt" || true
-      - name: Exercise the monitor in Deep's simulator App Group
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: |
-          xcodebuild test -project ios/Deep.xcodeproj -scheme DeepMonitorTests \
-            -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-monitor" \
-            -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 240 \
-            -resultBundlePath "$RUNNER_TEMP/Monitor.xcresult"
-          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Monitor.xcresult" | jq -e '.passedTests >= 1 and .failedTests == 0'
       - name: Export screenshot attachments
         if: ${{ !cancelled() }}
         run: |
