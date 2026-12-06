@@ -123,7 +123,13 @@ struct RootView: View {
         .onChange(of: blocking.selection) { _, _ in syncBlocking() }
         .onChange(of: blocking.enabled) { _, _ in syncBlocking() }
         .onOpenURL { url in
-            guard let id = ReminderTaskURL.taskID(url), !store.loadFailed else { return }
+            guard !store.loadFailed else { return }
+            if url == FocusActivity.openFocus {
+                linkedTask = nil
+                tab = store.journal.active == nil ? .today : .focus
+                return
+            }
+            guard let id = ReminderTaskURL.taskID(url) else { return }
             if let task = store.journal.tasks.first(where: { $0.id == id }) { linkedTask = task }
             else { store.message = "This task isn’t in this iPhone’s journal." }
         }

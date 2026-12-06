@@ -36,6 +36,7 @@ struct FocusWidget: Widget {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 20).padding(.vertical, 14)
+            .widgetURL(FocusActivity.openFocus)
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) { Image(systemName: "timer") }
@@ -51,6 +52,7 @@ struct FocusWidget: Widget {
             } minimal: {
                 Image(systemName: "timer")
             }
+            .widgetURL(FocusActivity.openFocus)
         }
     }
 
