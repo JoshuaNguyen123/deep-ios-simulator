@@ -130,6 +130,26 @@
 		038F9FF8AD532C1702CE696D /* PrivacyInfo.xcprivacy in Resources */ = {
 			isa = PBXBuildFile; fileRef = AB81C55CD338A15281E556BA;
 		};
+		5F2750DA367EEFA946B13A5A /* FocusMonitorTests.swift in monitor tests */ = {
+			isa = PBXBuildFile;
+			fileRef = 3F04DCCF3B9DCADD58FCA99D;
+		};
+		C57957A0765B0EEF37E3984A /* FocusShieldStore.swift in monitor tests */ = {
+			isa = PBXBuildFile;
+			fileRef = 26E5E6F9696C2DE4929162D3;
+		};
+		C056348C0F6F8B1FA3543B45 /* FocusMonitor.swift in monitor tests */ = {
+			isa = PBXBuildFile;
+			fileRef = 5638F262913D1762E1F4D330;
+		};
+		B3945F335063502688BA4529 /* FocusShieldWindow.swift in monitor tests */ = {
+			isa = PBXBuildFile;
+			fileRef = 2B70ECAD85EFC90123781234;
+		};
+		E1513F34C9C3CF1D72B4E50C /* FocusShieldLease.swift in monitor tests */ = {
+			isa = PBXBuildFile;
+			fileRef = 89ADE438C5BC9C90129AE555;
+		};
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -148,6 +168,13 @@
 			remoteInfo = DeepFocusMonitor;
 		};
 		73B69D2BCB0D23FBB61E5EB9 /* testAppProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 244210E48437B6556980A702;
+			proxyType = 1;
+			remoteGlobalIDString = A172CEDCAE47474B615C54D5;
+			remoteInfo = Deep;
+		};
+		EC1F6CFD9D9EDAA9D48D568D /* Monitor test host */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 244210E48437B6556980A702;
 			proxyType = 1;
@@ -347,6 +374,19 @@
 		AB81C55CD338A15281E556BA /* PrivacyInfo.xcprivacy */ = {
 			isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>";
 		};
+		3F04DCCF3B9DCADD58FCA99D /* FocusMonitorTests.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = FocusMonitorTests.swift;
+			sourceTree = "<group>";
+		};
+		B832694770FDCB38668624CE /* DeepMonitorTests.xctest */ = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.cfbundle;
+			includeInIndex = 0;
+			path = DeepMonitorTests.xctest;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -460,6 +500,7 @@
 				681C948D238C526E9E3424E0,
 				BE4175710B03A81B1E49027A,
 				0A99D63D4A5EC173C6A7E9BB,
+				B832694770FDCB38668624CE,
 			);
 			sourceTree = "<group>";
 			name = Products;
@@ -474,8 +515,17 @@
 				C3CFEA8466F9093F489AF3E1,
 				79B4CA8D1B9DE26599B7E261,
 				C6568963A9CA2A780CF2A4C9,
+				6BA9F90FC4D804382DB8A596,
 				75C4DA5A019819CC795449BD,
 			);
+			sourceTree = "<group>";
+		};
+		6BA9F90FC4D804382DB8A596 /* FocusMonitorTests */ = {
+			isa = PBXGroup;
+			children = (
+				3F04DCCF3B9DCADD58FCA99D,
+			);
+			path = FocusMonitorTests;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -551,6 +601,21 @@
 			productReference = 0A99D63D4A5EC173C6A7E9BB;
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
+		808DC238F0E9C0894E504948 /* DeepMonitorTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 7E0F584F235EC550047E29D5;
+			buildPhases = (
+				191069DB5EDC74D6D7C7A6E0,
+			);
+			buildRules = ();
+			dependencies = (
+				9CD70C92F624E1189063F354,
+			);
+			name = DeepMonitorTests;
+			productName = DeepMonitorTests;
+			productReference = B832694770FDCB38668624CE;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -585,6 +650,7 @@
 				A172CEDCAE47474B615C54D5,
 				8AC140CEB6CA8D6E51A987A9,
 				59830EBC3A4184110566BF1A,
+				808DC238F0E9C0894E504948,
 			);
 		};
 /* End PBXProject section */
@@ -673,6 +739,18 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		191069DB5EDC74D6D7C7A6E0 /* Monitor integration test sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5F2750DA367EEFA946B13A5A,
+				C57957A0765B0EEF37E3984A,
+				C056348C0F6F8B1FA3543B45,
+				B3945F335063502688BA4529,
+				E1513F34C9C3CF1D72B4E50C,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -690,6 +768,11 @@
 			isa = PBXTargetDependency;
 			target = A172CEDCAE47474B615C54D5;
 			targetProxy = 73B69D2BCB0D23FBB61E5EB9;
+		};
+		9CD70C92F624E1189063F354 /* Deep */ = {
+			isa = PBXTargetDependency;
+			target = A172CEDCAE47474B615C54D5;
+			targetProxy = EC1F6CFD9D9EDAA9D48D568D;
 		};
 /* End PBXTargetDependency section */
 
@@ -870,6 +953,34 @@
 			};
 			name = Release;
 		};
+		9037F4249629BD1974BA8B43 /* Monitor tests Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(DEEP_BUNDLE_IDENTIFIER).MonitorTests";
+				PRODUCT_NAME = DeepMonitorTests;
+				SUPPORTED_PLATFORMS = iphonesimulator;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Deep.app/Deep";
+			};
+			name = Debug;
+		};
+		C2703311BE0D513D8EA91842 /* Monitor tests Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(DEEP_BUNDLE_IDENTIFIER).MonitorTests";
+				PRODUCT_NAME = DeepMonitorTests;
+				SUPPORTED_PLATFORMS = iphonesimulator;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Deep.app/Deep";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -917,6 +1028,15 @@
 			);
 			defaultConfigurationName = Release;
 			defaultConfigurationIsVisible = 0;
+		};
+		7E0F584F235EC550047E29D5 /* Monitor tests configurations */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				9037F4249629BD1974BA8B43,
+				C2703311BE0D513D8EA91842,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
 	};
