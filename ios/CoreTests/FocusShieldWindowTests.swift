@@ -42,6 +42,7 @@ final class FocusShieldWindowTests: XCTestCase {
         XCTAssertEqual(window.deadline, now.addingTimeInterval(60))
         XCTAssertEqual(end, beforeMidnight.addingTimeInterval(61))
         XCTAssertEqual(window.end.day, 7)
+        XCTAssertEqual(window.releaseWindowEnd.date?.timeIntervalSince(end), 16 * 60)
     }
 
     func testRestoreLongRunningSessionKeepsOriginalDeadline() throws {

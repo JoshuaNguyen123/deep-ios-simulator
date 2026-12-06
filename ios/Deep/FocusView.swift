@@ -373,6 +373,7 @@ private struct ReviewSession: View {
     let focus: ActiveFocus
     @Binding var tab: AppTab
     @SessionNoteDraft private var note: String
+    @FocusState private var writingNote: Bool
 
     init(focus: ActiveFocus, tab: Binding<AppTab>) {
         self.focus = focus
@@ -405,7 +406,12 @@ private struct ReviewSession: View {
             }
             Section {
                 if remaining > 0 { Text(remaining == 1 ? "1 step remaining" : "\(remaining) steps remaining").foregroundStyle(.secondary) }
-                TextField("Where to pick up next", text: $note, axis: .vertical).lineLimit(1...6)
+                TextField("Where to pick up next", text: $note, axis: .vertical)
+                    .lineLimit(1...6)
+                    .focused($writingNote)
+                    .frame(minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .simultaneousGesture(TapGesture().onEnded { writingNote = true })
                     .accessibilityIdentifier("review.nextStep")
             }
             Section {
@@ -418,6 +424,14 @@ private struct ReviewSession: View {
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .listRowBackground(Color.clear)
                     .accessibilityHint("Saves this session and marks the task complete")
+            }
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Done") { writingNote = false }
+                    .accessibilityLabel("Done editing note")
             }
         }
         .onAppear { _note.preservePreviousDraft() }

@@ -1,6 +1,21 @@
 import DeviceActivity
 import XCTest
 
+extension XCTestCase {
+    func confirmOpeningDeepIfRequested() {
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let alert = system.alerts.firstMatch
+        let open = alert.buttons["Open"]
+        guard open.waitForExistence(timeout: 8) else { return }
+        let namesDeep = NSPredicate(format: "label CONTAINS[c] %@", "Deep")
+        guard alert.label.localizedCaseInsensitiveContains("Deep") || alert.staticTexts.matching(namesDeep).firstMatch.exists else {
+            XCTFail("The external link opened an unexpected confirmation.")
+            return
+        }
+        open.tap()
+    }
+}
+
 final class FirstSessionTests: XCTestCase {
     private func photograph(_ app: XCUIApplication, _ name: String) {
         let image = XCTAttachment(screenshot: app.screenshot())
@@ -189,36 +204,6 @@ final class FirstSessionTests: XCTestCase {
         XCTAssertEqual(pickup.value as? String, "Check the first citation.")
     }
 
-    func testNativeScheduleVariantsOnIOS17() throws {
-        let now = Date()
-        let zone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = zone
-        var rows = ["Now: " + String(describing: now)]
-        let dated: Set<Calendar.Component> = [.year, .month, .day, .hour, .minute, .second]
-        let clock: Set<Calendar.Component> = [.hour, .minute, .second]
-        for (kind, units) in [("dated-zoned", dated.union([.calendar, .timeZone])), ("dated-plain", dated),
-                              ("clock-zoned", clock.union([.calendar, .timeZone])), ("clock-plain", clock),
-                              ("dow-clock", clock.union([.weekday])), ("ymd-minute", dated.subtracting([.second]))] {
-            for (label, start, end) in [("short-backdated", -905, 60), ("long-current", 0, 1500),
-                                        ("long-past", -30, 1500), ("long-future", 4, 1500),
-                                        ("short-with-warning", 4, 1100), ("half-day-future", 4, 43200)] {
-                let startDate = now.addingTimeInterval(Double(start))
-                let endDate = now.addingTimeInterval(Double(end))
-                let candidate = DeviceActivitySchedule(intervalStart: calendar.dateComponents(units, from: startDate),
-                    intervalEnd: calendar.dateComponents(units, from: endDate), repeats: false,
-                    warningTime: label == "short-with-warning" ? DateComponents(second: 1040) : nil)
-                let span = candidate.nextInterval.map { "start=\(Int($0.start.timeIntervalSince(now))) end=\(Int($0.end.timeIntervalSince(now)))" } ?? "nil"
-                rows.append("\(kind) \(label) \(span)")
-            }
-        }
-        let report = XCTAttachment(string: rows.joined(separator: "\n"))
-        report.name = "Actual iOS 17 schedule intervals"
-        report.lifetime = .keepAlways
-        add(report)
-        print(rows.joined(separator: "\n"))
-    }
-
     func testScreenTimeCalculatesTheActualFocusDeadline() throws {
         let now = Date()
         let original = NSTimeZone.default
@@ -228,9 +213,11 @@ final class FirstSessionTests: XCTestCase {
             for duration: TimeInterval in [60, 25 * 60, 12 * 60 * 60] {
                 let deadline = now.addingTimeInterval(duration)
                 let window = try XCTUnwrap(FocusShieldWindow(deadline: deadline, at: now))
-                let interval = try XCTUnwrap(window.schedule.nextInterval, name)
-                XCTAssertLessThanOrEqual(interval.start, now, name)
-                XCTAssertEqual(interval.end.timeIntervalSince1970, deadline.timeIntervalSince1970, accuracy: 1, name)
+                let plan = try XCTUnwrap(window.registration(at: now), name)
+                let interval = try XCTUnwrap(plan.schedule.nextInterval, name)
+                XCTAssertGreaterThanOrEqual(interval.duration, 15 * 60, name)
+                let release = plan.releasesAtStart ? interval.start : interval.end
+                XCTAssertEqual(release.timeIntervalSince1970, deadline.timeIntervalSince1970, accuracy: 1, name)
             }
         }
     }

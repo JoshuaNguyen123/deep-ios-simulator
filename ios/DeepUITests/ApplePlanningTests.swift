@@ -106,6 +106,7 @@ final class ApplePlanningTests: XCTestCase {
         } else {
             app.open(taskLink)
         }
+        confirmOpeningDeepIfRequested()
         XCTAssertTrue(app.navigationBars["Task details"].waitForExistence(timeout: 20))
         XCTAssertTrue(app.staticTexts["Sketch the outline"].exists)
         photograph(app, "Open a Reminders task in Deep")

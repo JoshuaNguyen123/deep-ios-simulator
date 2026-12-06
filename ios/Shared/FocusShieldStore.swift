@@ -3,6 +3,7 @@ import ManagedSettings
 
 enum FocusShieldStore {
     static let activityPrefix = "deep.focus."
+    static let releaseAtStartPrefix = activityPrefix + "release."
     static let settings = ManagedSettingsStore(named: .init("deep.focus"))
 
     static func lease() throws -> FocusShieldLease {
