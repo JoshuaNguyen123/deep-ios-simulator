@@ -12,11 +12,13 @@ final class AppBlocking: ObservableObject {
     private var scheduled: DeviceActivityName?
     private var armedFocus: ActiveFocus?
     private var appliedSelection: FamilyActivitySelection?
-    private var needsCleanup = true
+    private var needsCleanup: Bool
+    private static let armedKey = "deep.shieldMayBeActive"
     private static let selectionKey = "deep.shieldSelection"
     private static let enabledKey = "deep.shieldEnabled"
 
     init() {
+        needsCleanup = UserDefaults.standard.bool(forKey: Self.armedKey)
         let data = UserDefaults.standard.data(forKey: Self.selectionKey)
         selection = data.flatMap { try? JSONDecoder().decode(FamilyActivitySelection.self, from: $0) } ?? FamilyActivitySelection()
         enabled = UserDefaults.standard.bool(forKey: Self.enabledKey)
@@ -40,12 +42,13 @@ final class AppBlocking: ObservableObject {
     func sync(_ focus: ActiveFocus?, authorized: Bool) {
         guard enabled, authorized, !selection.isEmptySelection, let focus,
               case let .running(deadline) = focus.clock, deadline > Date() else {
-            if needsCleanup || scheduled != nil { clear() }
+            if needsCleanup { clear() }
+            if focus == nil || focus?.endDate(at: .now) != nil { problem = nil }
             return
         }
         if let scheduled, armedFocus == focus, appliedSelection == selection,
            center.activities.contains(scheduled) { return }
-        clear()
+        if needsCleanup { clear() }
         let now = Date()
         let name = DeviceActivityName(FocusShieldStore.activityPrefix + UUID().uuidString)
         // DeviceActivity requires a 15-minute interval. Its start can be in
@@ -58,6 +61,8 @@ final class AppBlocking: ObservableObject {
         let schedule = DeviceActivitySchedule(intervalStart: calendar.dateComponents(components, from: start),
                                               intervalEnd: calendar.dateComponents(components, from: end), repeats: false)
         do {
+            needsCleanup = true
+            UserDefaults.standard.set(true, forKey: Self.armedKey)
             try center.startMonitoring(name, during: schedule)
             scheduled = name
             try FocusShieldStore.withOwner { url in
@@ -86,6 +91,7 @@ final class AppBlocking: ObservableObject {
         armedFocus = nil
         appliedSelection = nil
         needsCleanup = false
+        UserDefaults.standard.removeObject(forKey: Self.armedKey)
     }
 }
 

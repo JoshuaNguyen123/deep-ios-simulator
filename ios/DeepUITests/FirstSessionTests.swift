@@ -162,6 +162,29 @@ final class FirstSessionTests: XCTestCase {
         photograph(app, "Session note with accessibility text")
     }
 
+    func testAppBlockingIsOptionalBeforeAndDuringFocus() {
+        let app = launch()
+        app.buttons["App blocking"].tap()
+        let settings = app.navigationBars["App blocking"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Allow Screen Time access"].exists || app.buttons["Choose apps"].exists)
+        photograph(app, "Focus app blocking")
+        settings.buttons["Done"].tap()
+        addTask("Read the next chapter", in: app)
+        beginButton(in: app).tap()
+        app.buttons["Session options"].tap()
+        app.buttons["App blocking"].tap()
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        settings.buttons["Done"].tap()
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
+        app.buttons["Session options"].tap()
+        app.buttons["Finish session"].tap()
+        app.buttons["Finish task"].tap()
+        XCTAssertTrue(app.textFields["today.quickTitle"].waitForExistence(timeout: 5))
+        app.tabBars.buttons["History"].tap()
+        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "history.entry").count, 1)
+    }
+
     func testFirstLaunchStartsDirectlyFromToday() {
         let app = launch()
         let start = app.buttons["Start 25 min"]
@@ -207,7 +230,7 @@ final class FirstSessionTests: XCTestCase {
         note.tap()
         note.typeText("Check the citation for the second source.")
         photograph(app, "Leave yourself a next step")
-        let save = app.buttons["Save session"]
+        let save = app.buttons["Save for next time"]
         if !save.isHittable { app.swipeUp() }
         save.tap()
         XCTAssertTrue(beginButton(in: app).waitForExistence(timeout: 5))
@@ -301,7 +324,7 @@ final class FirstSessionTests: XCTestCase {
         let finish = app.buttons["Finish session"]
         XCTAssertTrue(finish.isHittable)
         finish.tap()
-        let save = app.buttons["Save session"]
+        let save = app.buttons["Save for next time"]
         XCTAssertTrue(save.waitForExistence(timeout: 5))
         photograph(app, "Review session")
         save.tap()
@@ -367,6 +390,6 @@ final class FirstSessionTests: XCTestCase {
         XCTAssertEqual(begin.label, "Begin focus, 1 minute")
         begin.tap()
         XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["Save session"].waitForExistence(timeout: 80))
+        XCTAssertTrue(app.buttons["Save for next time"].waitForExistence(timeout: 80))
     }
 }

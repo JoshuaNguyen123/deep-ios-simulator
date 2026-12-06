@@ -279,19 +279,16 @@ private struct ReviewSession: View {
     let focus: ActiveFocus
     @Binding var tab: AppTab
     @SceneStorage private var note: String
-    @SceneStorage private var finishChoice: Int
 
     init(focus: ActiveFocus, tab: Binding<AppTab>) {
         self.focus = focus
         _tab = tab
         _note = SceneStorage(wrappedValue: "", "review-note-" + focus.id)
-        _finishChoice = SceneStorage(wrappedValue: -1, "review-finish-" + focus.id)
     }
 
     var body: some View {
         let task = store.journal.tasks.first { $0.id == focus.taskID }
         let remaining = task?.steps.filter { !$0.done }.count ?? 0
-        let markDone = finishChoice < 0 ? store.journal.shouldFinishTask(at: .now) : finishChoice == 1
         Form {
             Section {
                 VStack(alignment: .leading, spacing: 8) {
@@ -306,22 +303,28 @@ private struct ReviewSession: View {
                 Text("Session complete")
             }
             Section {
-                Toggle("Task finished", isOn: Binding(get: { markDone }, set: { finishChoice = $0 ? 1 : 0 }))
                 if remaining > 0 { Text(remaining == 1 ? "1 step remaining" : "\(remaining) steps remaining").foregroundStyle(.secondary) }
                 TextField("Where to pick up next", text: $note, axis: .vertical).lineLimit(1...6)
                     .accessibilityIdentifier("review.nextStep")
             }
-            Button {
-                if store.change({ $0.save(sessionID: focus.id, note: note, markDone: markDone, at: .now) }) {
-                    note = ""
-                    finishChoice = -1
-                    tab = .today
+            Section {
+                Button { save(markDone: false) } label: {
+                    Text("Save for next time").font(.headline).frame(maxWidth: .infinity, minHeight: 36)
                 }
-            } label: {
-                Text("Save session").font(.headline).frame(maxWidth: .infinity, minHeight: 36)
+                .nativeActionStyle(prominent: true).controlSize(.large).buttonBorderShape(.capsule)
+                .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+                Button("Finish task") { save(markDone: true) }
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .listRowBackground(Color.clear)
+                    .accessibilityHint("Saves this session and marks the task complete")
             }
-            .nativeActionStyle(prominent: true).controlSize(.large).buttonBorderShape(.capsule)
-            .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+        }
+    }
+
+    private func save(markDone: Bool) {
+        if store.change({ $0.save(sessionID: focus.id, note: note, markDone: markDone, at: .now) }) {
+            note = ""
+            tab = .today
         }
     }
 }

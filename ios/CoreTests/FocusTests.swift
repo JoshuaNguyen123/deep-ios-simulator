@@ -113,7 +113,6 @@ final class FocusTests: XCTestCase {
         book = try JSONDecoder().decode(Journal.self, from: JSONEncoder().encode(book))
         let end = start.addingTimeInterval(720)
         XCTAssertEqual(book.active?.endDate(at: end), end)
-        XCTAssertFalse(book.shouldFinishTask(at: end))
         book.save(sessionID: try XCTUnwrap(book.active?.id), note: "", markDone: false, at: end)
         XCTAssertEqual(book.sessions.first?.seconds, 720)
         XCTAssertEqual(book.tasks[0].minutes, 25)
@@ -164,7 +163,6 @@ final class FocusTests: XCTestCase {
         book = try JSONDecoder().decode(Journal.self, from: JSONEncoder().encode(book))
         let later = start.addingTimeInterval(7200)
         XCTAssertEqual(book.active?.endDate(at: later), start.addingTimeInterval(1500))
-        XCTAssertFalse(book.shouldFinishTask(at: later))
         book.save(sessionID: id, note: "Recheck page 14", markDone: false, at: later)
         book.save(sessionID: id, note: "", markDone: true, at: later)
         XCTAssertEqual(book.sessions.count, 1)
@@ -191,10 +189,6 @@ final class FocusTests: XCTestCase {
     func testChecklistAndExplicitOverride() throws {
         var book = makeJournal(steps: ["Verify the quote"])
         let end = start.addingTimeInterval(1500)
-        XCTAssertFalse(book.shouldFinishTask(at: end))
-        book.toggleStep(taskID: book.tasks[0].id, index: 0)
-        XCTAssertTrue(book.shouldFinishTask(at: end))
-        book.toggleStep(taskID: book.tasks[0].id, index: 0)
         book.save(sessionID: try XCTUnwrap(book.active?.id), note: "", markDone: true, at: end)
         XCTAssertTrue(book.tasks[0].done)
         XCTAssertFalse(book.tasks[0].steps[0].done)
@@ -267,6 +261,23 @@ final class FocusTests: XCTestCase {
         XCTAssertEqual(book.tasks[1], untouched.tasks[1])
         XCTAssertEqual(book.sessions, untouched.sessions)
         XCTAssertNil(book.continuation(on: day))
+    }
+
+    func testUnfinishedWorkCanResumeAlongsidePlannedTaskAfterMissedDay() throws {
+        var book = makeJournal()
+        let writing = book.tasks[0]
+        let end = start.addingTimeInterval(1500)
+        book.save(sessionID: try XCTUnwrap(book.active?.id), note: "Compare the abstracts", markDone: false, at: end)
+        let nextVisit = start.addingTimeInterval(3 * 86400)
+        let day = Journal.dayKey(nextVisit)
+        book.addTask(title: "Prepare slides", minutes: 10, steps: [], now: nextVisit)
+        let planned = book.tasks[1]
+        XCTAssertEqual(book.selected(on: day)?.id, planned.id)
+        XCTAssertEqual(book.continuation(on: day)?.id, writing.id)
+        book.continueTask(taskID: writing.id, minutes: nil, at: nextVisit)
+        XCTAssertEqual(book.active?.taskID, writing.id)
+        XCTAssertEqual(book.tasks[1], planned)
+        XCTAssertEqual(book.pickup(for: writing), "Compare the abstracts")
     }
 
     func testScheduledWorkTakesPriorityAndCompletedOrFutureWorkIsNeverSuggested() {

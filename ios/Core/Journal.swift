@@ -142,7 +142,7 @@ struct Journal: Codable, Equatable {
     }
 
     func continuation(on day: String) -> FocusTask? {
-        guard active == nil, openTasks(on: day).isEmpty else { return nil }
+        guard active == nil else { return nil }
         let earlier = tasks.filter { !$0.done && $0.isEarlier(than: day) }
         guard let newestDay = earlier.compactMap(\.day).max() else { return nil }
         let ids = Set(earlier.map(\.id))
@@ -150,6 +150,7 @@ struct Journal: Codable, Equatable {
             entry.taskID.map(ids.contains) == true
         }.max { $0.endedAt < $1.endedAt }
         if let id = lastWorked?.taskID { return earlier.first { $0.id == id } }
+        guard openTasks(on: day).isEmpty else { return nil }
         return earlier.first { $0.day == newestDay && $0.id == selectedID }
             ?? earlier.last { $0.day == newestDay }
     }
@@ -249,15 +250,6 @@ struct Journal: Codable, Equatable {
     mutating func finish(at now: Date) {
         guard let focus = active, focus.endDate(at: now) == nil else { return }
         active?.clock = .finished(at: now, remaining: focus.remaining(at: now))
-    }
-
-    func shouldFinishTask(at now: Date) -> Bool {
-        guard let focus = active, let task = tasks.first(where: { $0.id == focus.taskID }),
-              task.steps.allSatisfy(\.done) else { return false }
-        let start = Calendar.current.startOfDay(for: now)
-        let previous = sessions.filter { $0.taskID == task.id && $0.startedAt >= start && $0.startedAt <= now }
-            .reduce(0) { $0 + $1.seconds }
-        return previous + focus.entry(at: now, note: "").seconds >= task.minutes * 60 - 60
     }
 
     mutating func save(sessionID: String, note: String, markDone: Bool, at now: Date) {

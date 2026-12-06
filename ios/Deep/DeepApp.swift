@@ -136,6 +136,17 @@ struct RootView: View {
             reconcile()
             planning.refresh(store)
         }
+        .task(id: store.journal.active) {
+            // Foreground expiry does not mutate the persisted clock. Release
+            // shields here as well as from the independent background monitor.
+            guard case let .running(deadline) = store.journal.active?.clock else { return }
+            let remaining = deadline.timeIntervalSinceNow
+            if remaining > 0 {
+                do { try await Task.sleep(for: .seconds(remaining)) }
+                catch { return }
+            }
+            syncBlocking()
+        }
         .onChange(of: store.journal.active) { _, _ in reconcile() }
         .onChange(of: store.journal.tasks) { _, _ in planning.refresh(store) }
         .onChange(of: store.journal.active?.taskID) { _, _ in planning.refresh(store) }

@@ -5,6 +5,7 @@ struct TodayView: View {
     @Binding var tab: AppTab
     @State private var configuringBlocking = false
     @State private var adding = false
+    @SceneStorage("deep.dismissedPickup") private var dismissedPickup = ""
     @State private var earlierExpanded = false
     @SceneStorage("deep.quickStartTitle") private var quickTitle = ""
     @AccessibilityFocusState private var headingFocused: Bool
@@ -16,9 +17,12 @@ struct TodayView: View {
                 let tasks = store.journal.openTasks(on: day)
                 let selected = store.journal.selected(on: day)
                 let live = store.journal.active
-                let continuation = selected == nil && live == nil ? store.journal.continuation(on: day) : nil
+                let candidate = store.journal.continuation(on: day)
+                let continuation = selected == nil ? candidate : nil
+                let pickupKey = day + (candidate?.id ?? "")
+                let secondary = selected != nil && dismissedPickup != pickupKey ? candidate : nil
                 let choices = live == nil ? tasks.filter { $0.id != selected?.id } : tasks
-                let earlier = store.journal.tasks.filter { !$0.done && $0.isEarlier(than: day) && $0.id != continuation?.id }
+                let earlier = store.journal.tasks.filter { !$0.done && $0.isEarlier(than: day) && $0.id != continuation?.id && $0.id != secondary?.id }
                     .sorted { ($0.day ?? "") > ($1.day ?? "") }
 
                 List {
@@ -51,6 +55,31 @@ struct TodayView: View {
                         Text(timeline.date, format: .dateTime.weekday(.wide).month(.wide).day()).textCase(nil)
                     }
                     .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+
+                    if let secondary {
+                        Section("Pick up again") {
+                            Button {
+                                let saved = store.change { $0.continueTask(taskID: secondary.id, minutes: nil, at: .now) }
+                                if saved, store.journal.active?.taskID == secondary.id { tab = .focus }
+                            } label: {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(secondary.title).font(.headline)
+                                        let note = store.journal.pickup(for: secondary)
+                                        if note != secondary.title { Text(note).font(.subheadline).foregroundStyle(.secondary) }
+                                    }
+                                    Spacer()
+                                    Image(systemName: "play.fill")
+                                }
+                                .frame(minHeight: 44)
+                            }
+                            .accessibilityHint("Resumes this task for " + spokenMinutes(secondary.minutes))
+                            .swipeActions {
+                                Button("Hide for today") { dismissedPickup = pickupKey }
+                            }
+                            .accessibilityAction(named: "Hide for today") { dismissedPickup = pickupKey }
+                        }
+                    }
 
                     if !choices.isEmpty {
                         Section(live == nil ? "Other tasks" : "Next focus") {
@@ -211,9 +240,10 @@ private struct TodayFeature: View {
         }
     }
 
-    private func spokenMinutes(_ minutes: Int) -> String {
-        Duration.seconds(minutes * 60).formatted(.units(allowed: [.minutes], width: .wide))
-    }
+}
+
+private func spokenMinutes(_ minutes: Int) -> String {
+    Duration.seconds(minutes * 60).formatted(.units(allowed: [.minutes], width: .wide))
 }
 
 private struct SessionLengthSheet: View {
