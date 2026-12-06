@@ -20,8 +20,13 @@ struct FocusView: View {
                         ReviewSession(focus: focus, tab: $tab).id(focus.id).navigationTitle("Review session")
                     } else {
                         let task = store.journal.tasks.first { $0.id == focus.taskID }
+                        let pickup = task.flatMap { task -> String? in
+                            let text = store.journal.pickup(for: task)
+                            return text == task.title ? nil : text
+                        }
                         TimelineView(.periodic(from: focus.startedAt, by: 1)) { tick in
-                            SessionTimer(focus: focus, date: tick.date, showClockFace: showClockFace) {
+                            SessionTimer(focus: focus, date: tick.date, showClockFace: showClockFace,
+                                         pickup: pickup, openDetails: { sheet = .details }) {
                                 store.change { $0.pauseOrResume(at: .now) }
                             }
                             .onChange(of: focus.endDate(at: tick.date), initial: true) { _, end in
@@ -64,7 +69,7 @@ struct FocusView: View {
                                             }
                                         }
                                     }
-                                    if let task, !task.steps.isEmpty || task.note != nil || task.link != nil || task.dueDay != nil || store.journal.pickup(for: task) != task.title {
+                                    if let task, !task.steps.isEmpty || task.note != nil || task.link != nil || task.dueDay != nil || pickup != nil {
                                         Button("Task details", systemImage: "list.bullet") { sheet = .details }
                                     }
                                     if store.journal.openTasks(on: day).contains(where: { $0.id != focus.taskID }) {
@@ -144,6 +149,8 @@ private struct SessionTimer: View {
     let focus: ActiveFocus
     let date: Date
     let showClockFace: Bool
+    let pickup: String?
+    let openDetails: () -> Void
     let toggle: () -> Void
 
     private var paused: Bool {
@@ -184,6 +191,23 @@ private struct SessionTimer: View {
                     .accessibilityLabel(paused ? "Resume" : "Pause")
                     .sensoryFeedback(.selection, trigger: paused)
                     .padding(.top, 28)
+                    if let pickup {
+                        Button(action: openDetails) {
+                            HStack(spacing: 8) {
+                                Image(systemName: "text.alignleft").accessibilityHidden(true)
+                                Text(pickup).lineLimit(2).multilineTextAlignment(.leading)
+                                Image(systemName: "chevron.forward").font(.caption).accessibilityHidden(true)
+                            }
+                            .font(.subheadline).foregroundStyle(.secondary)
+                            .frame(minHeight: 44).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("session.pickup")
+                        .accessibilityLabel("Where to pick up")
+                        .accessibilityValue(pickup)
+                        .accessibilityHint("Opens task details")
+                        .padding(.top, 12)
+                    }
                 }
                 .padding(.horizontal, 24).padding(.vertical, 24)
                 .frame(maxWidth: .infinity, minHeight: viewport.size.height)

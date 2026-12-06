@@ -167,6 +167,28 @@ final class FirstSessionTests: XCTestCase {
         photograph(app, "Session note with accessibility text")
     }
 
+    func testResumeFromHistoryKeepsTheChosenNoteOnTheTimer() {
+        let backup = """
+        {"version":3,"dailyItems":[],"later":[{"id":"paper","title":"Revise the draft"}],"sessions":[
+        {"id":"older","itemId":"paper","task":"Revise the draft","startedAt":1765011600000,"durationSeconds":600,"notes":"Check the first citation."},
+        {"id":"newer","itemId":"paper","task":"Revise the draft","startedAt":1765015200000,"durationSeconds":900,"notes":"Read the new abstract."}]}
+        """
+        let app = launch(backup: backup)
+        app.tabBars.buttons["History"].tap()
+        let entry = app.descendants(matching: .any).matching(identifier: "history.entry")
+            .matching(NSPredicate(format: "label CONTAINS %@", "Check the first citation.")).firstMatch
+        entry.tap()
+        app.buttons["Move to Today and resume"].tap()
+        let pickup = app.buttons["session.pickup"]
+        XCTAssertTrue(pickup.waitForExistence(timeout: 8))
+        XCTAssertEqual(pickup.value as? String, "Check the first citation.")
+        app.buttons["Pause"].tap()
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.buttons["Resume"].waitForExistence(timeout: 8))
+        XCTAssertEqual(pickup.value as? String, "Check the first citation.")
+    }
+
     func testScreenTimeCalculatesTheActualFocusDeadline() throws {
         let now = Date()
         let original = NSTimeZone.default
@@ -321,9 +343,10 @@ final class FirstSessionTests: XCTestCase {
         action.tap()
         XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Revise the introduction"].exists)
+        let pickup = app.buttons["session.pickup"]
+        XCTAssertEqual(pickup.value as? String, "Compare the two sources in paragraph three.")
         photograph(app, "Focus on one task")
-        app.buttons["Session options"].tap()
-        app.buttons["Task details"].tap()
+        pickup.tap()
         XCTAssertTrue(app.staticTexts["Compare the two sources in paragraph three."].waitForExistence(timeout: 5))
         app.navigationBars["Task details"].buttons["Done"].tap()
         app.buttons["Session options"].tap()
@@ -472,6 +495,7 @@ final class FirstSessionTests: XCTestCase {
         XCTAssertEqual(step.value as? String, "Complete")
         app.buttons["Done"].tap()
         XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["session.pickup"].exists)
     }
 
     func testAccessibilitySizeKeepsTimerAndPauseReachable() throws {

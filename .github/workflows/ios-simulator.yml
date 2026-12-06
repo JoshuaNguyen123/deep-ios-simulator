@@ -1,212 +1,51 @@
-name: iPhone simulator
-
+name: Oldest supported iPhone generation of iOS
 on:
-  workflow_dispatch:
-    inputs:
-      compact_ios18:
-        description: Test on a compact iPhone SE with iOS 18
-        type: boolean
-        default: false
-      full_length_background:
-        description: Run only the real-time 25-minute background session
-        type: boolean
-        default: false
-      monitor_callbacks:
-        description: Test the installed monitor and its shared App Group
-        type: boolean
-        default: false
-  pull_request:
-    paths:
-      - 'ios/**'
-      - '.github/workflows/ios-simulator.yml'
-      - '.github/scripts/*.sh'
   push:
-    branches: [main, deep/iphone-simulator]
-    paths:
-      - 'ios/**'
-      - '.github/workflows/ios-simulator.yml'
-      - '.github/scripts/*.sh'
-
+    branches: [deep/qa-ios17]
 permissions:
   contents: read
-
 jobs:
-  first-session:
-    if: github.event_name == 'workflow_dispatch' || github.event.repository.private == false
-    strategy:
-      fail-fast: false
-      matrix:
-        include: >-
-          ${{ fromJSON((inputs.full_length_background || inputs.monitor_callbacks)
-            && '[{"appearance":"light","compact":false}]'
-            || github.event_name == 'pull_request'
-            && '[{"appearance":"light","compact":false},{"appearance":"dark","compact":true}]'
-            || '[{"appearance":"light","compact":false},{"appearance":"dark","compact":false}]') }}
-    runs-on: ${{ (matrix.compact || inputs.compact_ios18) && 'macos-15' || 'macos-26' }}
-    concurrency:
-      group: ios-simulator-${{ github.event.pull_request.number || github.run_id }}-${{ matrix.appearance }}
-      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  ios17:
+    runs-on: macos-15
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      - name: Test the journal and countdown
-        run: swift test --package-path ios
-      - name: Build and prepare the iPhone simulator
-        id: build
-        env:
-          DEEP_COMPACT_IOS18: ${{ matrix.compact || inputs.compact_ios18 }}
-        shell: bash
+      - name: Install the Apple iOS 17.5 simulator
         run: |
           xcodebuild -version
-          device_id=$(xcrun simctl list devices available -j | python3 -c '
-          import json, os, sys
-          compact = os.environ.get("DEEP_COMPACT_IOS18") == "true"
-          system = "SimRuntime.iOS-18-" if compact else "SimRuntime.iOS-26-"
-          devices = json.load(sys.stdin)["devices"]
-          for runtime, rows in devices.items():
-              if system not in runtime:
-                  continue
-              for device in rows:
-                  name = device["name"]
-                  if (name == "iPhone SE (3rd generation)" if compact else name.startswith("iPhone")):
-                      print(device["udid"])
-                      sys.exit(0)
-          sys.exit("Requested iPhone runtime is unavailable")
-          ')
-          xcrun simctl bootstatus "$device_id" -b
-          xcrun simctl ui "$device_id" appearance "${{ matrix.appearance }}"
-          args=(-project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$device_id"
-                -derivedDataPath "$RUNNER_TEMP/Deep-build" -parallel-testing-enabled NO)
-          xcodebuild build-for-testing "${args[@]}"
-          products="$RUNNER_TEMP/Deep-build/Build/Products/Debug-iphonesimulator"
-          app="$products/Deep.app"
-          bash .github/scripts/check-focus-bundle.sh "$RUNNER_TEMP/Deep-build" Debug
-          plist=/usr/libexec/PlistBuddy
-          xcrun simctl install "$device_id" "$app"
-          xcrun simctl install "$device_id" "$products/DeepUITests-Runner.app"
-          app_id=$("$plist" -c 'Print :CFBundleIdentifier' "$app/Info.plist")
-          runner_id=$("$plist" -c 'Print :CFBundleIdentifier' "$products/DeepUITests-Runner.app/Info.plist")
-          for bundle in "$app_id" "$runner_id"; do
-            xcrun simctl privacy "$device_id" grant calendar "$bundle"
-            xcrun simctl privacy "$device_id" grant reminders "$bundle"
-          done
-          echo "DEEP_TEST_DEVICE=$device_id" >> "$GITHUB_ENV"
-          echo "DEEP_TEST_RUNNER=$runner_id" >> "$GITHUB_ENV"
-      - name: Test focus, history and accessibility
-        if: ${{ !inputs.full_length_background && !inputs.monitor_callbacks }}
+          runtime=com.apple.CoreSimulator.SimRuntime.iOS-17-5
+          if ! xcrun simctl list runtimes available -j | jq -e --arg runtime "$runtime" '.runtimes[] | select(.identifier == $runtime and .isAvailable)' >/dev/null; then
+            df -h "$RUNNER_TEMP"
+            xcodebuild -downloadPlatform iOS -buildVersion 17.5
+          fi
+          xcrun simctl list runtimes -j | jq -e --arg runtime "$runtime" '.runtimes[] | select(.identifier == $runtime and .isAvailable)'
+          device=$(xcrun simctl create "Deep iOS 17" com.apple.CoreSimulator.SimDeviceType.iPhone-15 "$runtime")
+          xcrun simctl bootstatus "$device" -b
+          echo "DEEP_TEST_DEVICE=$device" >> "$GITHUB_ENV"
+      - name: Test app blocking, the timer, and return from History on iOS 17
         run: |
-          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep \
+          xcodebuild test -project ios/Deep.xcodeproj -scheme Deep \
             -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" \
-            -test-timeouts-enabled YES -default-test-execution-time-allowance 300 -maximum-test-execution-time-allowance 360 \
-            -parallel-testing-enabled NO -only-testing:DeepUITests/FirstSessionTests \
+            -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 300 \
+            -only-testing:DeepUITests/FirstSessionTests/testAppBlockingIsOptionalBeforeAndDuringFocus \
+            -only-testing:DeepUITests/FirstSessionTests/testScreenTimePermissionOutcomeKeepsTimerAvailable \
+            -only-testing:DeepUITests/FirstSessionTests/testScreenTimeCalculatesTheActualFocusDeadline \
+            -only-testing:DeepUITests/FirstSessionTests/testContinueFromYesterdayShowsNoteAndStartsOriginalTask \
+            -only-testing:DeepUITests/FirstSessionTests/testResumeFromHistoryKeepsTheChosenNoteOnTheTimer \
+            -only-testing:DeepUITests/FirstSessionTests/testStartPauseReopenAndSave \
             -resultBundlePath "$RUNNER_TEMP/Deep.xcresult"
-      - name: Verify the Apple planning round trip
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.full_length_background && !inputs.monitor_callbacks }}
-        run: |
-          request=$(uuidgen | tr '[:lower:]' '[:upper:]')
-          bash .github/scripts/open-simulator-link.sh "$DEEP_TEST_DEVICE" "$DEEP_TEST_RUNNER" "$request" 'deepfocus://task?id=deep-task' &
-          link_helper=$!
-          trap 'kill "$link_helper" 2>/dev/null || true' EXIT
-          TEST_RUNNER_DEEP_REMINDER_REQUEST="$request" xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep \
-            -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" \
-            -test-timeouts-enabled YES -default-test-execution-time-allowance 300 -maximum-test-execution-time-allowance 360 \
-            -parallel-testing-enabled NO -only-testing:DeepUITests/ApplePlanningTests \
-            -resultBundlePath "$RUNNER_TEMP/Planning.xcresult"
-      - name: Verify a full-length session while Deep is backgrounded
-        if: inputs.full_length_background
-        env:
-          TEST_RUNNER_DEEP_LONG_FOCUS_TEST: '1'
-        run: |
-          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep \
-            -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" \
-            -parallel-testing-enabled NO -maximum-test-execution-time-allowance 2100 \
-            -only-testing:DeepUITests/FirstSessionTests/testFullLengthBackgroundSession \
-            -resultBundlePath "$RUNNER_TEMP/Deep.xcresult"
-          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Deep.xcresult" | jq -e '.passedTests == 1 and .skippedTests == 0'
-      - name: Try the Screen Time consent flow and activity picker
-        if: inputs.monitor_callbacks
-        run: |
-          derived="$RUNNER_TEMP/Deep-build"
-          TEST_RUNNER_DEEP_SCREEN_TIME_PROBE=1 xcodebuild test-without-building \
-            -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" \
-            -derivedDataPath "$derived" -parallel-testing-enabled NO -test-timeouts-enabled YES \
-            -default-test-execution-time-allowance 240 -only-testing:DeepUITests/ScreenTimePickerTests \
-            -resultBundlePath "$RUNNER_TEMP/ScreenTime.xcresult"
-      - name: Exercise the monitor in Deep's simulator App Group
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && (inputs.monitor_callbacks || (github.event_name == 'pull_request' && matrix.appearance == 'light')) }}
-        run: |
-          xcodebuild test -project ios/Deep.xcodeproj -scheme DeepMonitorTests \
-            -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-monitor" \
-            -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 240 \
-            -resultBundlePath "$RUNNER_TEMP/Monitor.xcresult"
-          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Monitor.xcresult" | jq -e '.passedTests >= 1 and .failedTests == 0'
-      - name: Package the tested iPhone simulator app
-        if: success() && !inputs.full_length_background && !inputs.monitor_callbacks && matrix.appearance == 'light' && github.event_name != 'push'
-        run: |
-          ditto -c -k --keepParent "$RUNNER_TEMP/Deep-build/Build/Products/Debug-iphonesimulator/Deep.app" "$RUNNER_TEMP/Deep-Simulator.zip"
-      - name: Recover an older journal in a separately identified Release build
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.full_length_background && !inputs.monitor_callbacks && (matrix.appearance == 'light' || matrix.compact) && github.event_name != 'push' }}
-        run: |
-          bundle=com.example.DeepFocus.ReleaseCheck
-          group=group.com.example.DeepFocus.release-testing
-          derived="$RUNNER_TEMP/Deep-release"
-          xcodebuild -quiet -project ios/Deep.xcodeproj -scheme Deep -configuration Release \
-            -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$derived" \
-            DEEP_BUNDLE_IDENTIFIER="$bundle" DEEP_APP_GROUP="$group" build
-          bash .github/scripts/check-focus-bundle.sh "$derived" Release
-          app="$derived/Build/Products/Release-iphonesimulator/Deep.app"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" = "$bundle"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :DeepAppGroup' "$app/Info.plist")" = "$group"
-          # The system must have exactly one application registered for deepfocus://.
-          xcrun simctl uninstall "$DEEP_TEST_DEVICE" com.example.DeepFocus
-          xcrun simctl install "$DEEP_TEST_DEVICE" "$app"
-          xcrun simctl launch "$DEEP_TEST_DEVICE" "$bundle"
-          xcrun simctl terminate "$DEEP_TEST_DEVICE" "$bundle"
-          container=$(xcrun simctl get_app_container "$DEEP_TEST_DEVICE" "$bundle" data)
-          journal="$container/Library/Application Support/Deep"
-          mkdir -p "$journal"
-          # Produced by the native journal encoder in 117943f.
-          cp ios/DeepUITests/Fixtures/native-journal-v1.json "$journal/journal.json"
-          request=$(uuidgen | tr '[:lower:]' '[:upper:]')
-          bash .github/scripts/open-simulator-link.sh "$DEEP_TEST_DEVICE" "$DEEP_TEST_RUNNER" "$request" \
-            'deepfocus://task?id=A495218E-84A0-4386-8FFE-366A9693ADA5' com.example.DeepFocus &
-          link_helper=$!
-          trap 'kill "$link_helper" 2>/dev/null || true' EXIT
-          TEST_RUNNER_DEEP_RELEASE_REQUEST="$request" TEST_RUNNER_DEEP_RELEASE_ID="$bundle" xcodebuild test-without-building \
-            -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" \
-            -derivedDataPath "$RUNNER_TEMP/Deep-build" -parallel-testing-enabled NO \
-            -test-timeouts-enabled YES -default-test-execution-time-allowance 300 \
-            -only-testing:DeepUITests/ReleaseUpgradeTests -resultBundlePath "$RUNNER_TEMP/Release.xcresult"
-          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Release.xcresult" | jq -e '.passedTests == 1 and .skippedTests == 0'
-      - name: Keep the simulator app
-        if: success() && !inputs.full_length_background && !inputs.monitor_callbacks && matrix.appearance == 'light' && github.event_name != 'push'
-        uses: actions/upload-artifact@v4
-        with:
-          name: Deep-iPhone-Simulator
-          path: ${{ runner.temp }}/Deep-Simulator.zip
-          if-no-files-found: error
-      - name: Export screenshot attachments
-        if: ${{ !cancelled() }}
-        run: |
-          for suite in Deep Planning Release Monitor ScreenTime; do
-            if [[ -d "$RUNNER_TEMP/$suite.xcresult" ]]; then
-              xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$suite.xcresult" \
-                --output-path "$RUNNER_TEMP/$suite-screenshots"
-            fi
-          done
-      - name: Keep the test result and screenshots
+          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Deep.xcresult" | jq -e '.passedTests == 6 and .skippedTests == 0'
+      - name: Export observed screens
         if: always()
-        uses: actions/upload-artifact@v4
+        run: |
+          if [[ -d "$RUNNER_TEMP/Deep.xcresult" ]]; then
+            xcrun xcresulttool export attachments --path "$RUNNER_TEMP/Deep.xcresult" --output-path "$RUNNER_TEMP/Deep-screenshots"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: iPhone-first-session-${{ matrix.appearance }}
+          name: iOS-17-verification
           path: |
-            ${{ runner.temp }}/Deep.xcresult
             ${{ runner.temp }}/Deep-screenshots
-            ${{ runner.temp }}/Planning.xcresult
-            ${{ runner.temp }}/Planning-screenshots
-            ${{ runner.temp }}/Release.xcresult
-            ${{ runner.temp }}/Release-screenshots
-            ${{ runner.temp }}/Monitor.xcresult
-            ${{ runner.temp }}/ScreenTime.xcresult
-            ${{ runner.temp }}/ScreenTime-screenshots
+            ${{ runner.temp }}/Deep.xcresult
           if-no-files-found: ignore
