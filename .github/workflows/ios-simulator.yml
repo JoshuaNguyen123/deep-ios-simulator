@@ -1,4 +1,4 @@
-name: Interrupted iPhone focus session
+name: Real local midnight during a focus session
 on:
   push:
     branches: [deep/qa-interrupted-session]
@@ -6,16 +6,36 @@ permissions:
   contents: read
 jobs:
   endurance:
-    runs-on: macos-26
-    timeout-minutes: 90
+    runs-on: macos-15
+    timeout-minutes: 85
     steps:
       - uses: actions/checkout@v4
+      - name: Choose an upcoming real local midnight
+        run: |
+          python3 - <<'PYTHON' >> "$GITHUB_ENV"
+          from datetime import datetime, timedelta, time
+          from zoneinfo import ZoneInfo
+          choices = []
+          for name in ["Australia/Eucla", "Asia/Singapore", "Asia/Bangkok"]:
+              now = datetime.now(ZoneInfo(name))
+              midnight = datetime.combine(now.date() + timedelta(days=1), time(), now.tzinfo)
+              seconds = (midnight-now).total_seconds()
+              if 900 <= seconds <= 4600:
+                  choices.append((seconds,name,int(midnight.timestamp())))
+          _, zone, epoch = min(choices)
+          print("DEEP_MIDNIGHT_ZONE=" + zone)
+          print("DEEP_MIDNIGHT_EPOCH=" + str(epoch))
+          PYTHON
+      - name: Set the disposable Mac's local time zone
+        run: |
+          sudo systemsetup -settimezone "$DEEP_MIDNIGHT_ZONE"
+          date
       - name: Test the journal and countdown
         run: swift test --package-path ios
       - name: Build and prepare the iPhone simulator
         id: build
         env:
-          DEEP_COMPACT_IOS18: 'false'
+          DEEP_COMPACT_IOS18: 'true'
         shell: bash
         run: |
           xcodebuild -version
@@ -52,14 +72,15 @@ jobs:
             xcrun simctl privacy "$device_id" grant reminders "$bundle"
           done
           echo "DEEP_TEST_DEVICE=$device_id" >> "$GITHUB_ENV"
-      - name: Verify a 50-minute interrupted session with the process terminated
-        env:
-          TEST_RUNNER_DEEP_LONG_FOCUS_TEST: '1'
+      - name: Start the native test five minutes before local midnight
         run: |
-          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep \
+          delay=$((DEEP_MIDNIGHT_EPOCH - 300 - $(date +%s)))
+          if (( delay > 0 )); then sleep "$delay"; fi
+          TEST_RUNNER_DEEP_MIDNIGHT_ZONE="$DEEP_MIDNIGHT_ZONE" TEST_RUNNER_DEEP_MIDNIGHT_EPOCH="$DEEP_MIDNIGHT_EPOCH" \
+            xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep \
             -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" \
-            -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 3900 -maximum-test-execution-time-allowance 3900 \
-            -only-testing:DeepUITests/FirstSessionTests/testFullLengthBackgroundSession \
+            -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 1200 -maximum-test-execution-time-allowance 1200 \
+            -only-testing:DeepUITests/FirstSessionTests/testSessionStartsYesterdayAndCanResumeAfterLocalMidnight \
             -resultBundlePath "$RUNNER_TEMP/Deep.xcresult"
           xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Deep.xcresult" | jq -e '.passedTests == 1 and .skippedTests == 0'
       - name: Export screenshot attachments

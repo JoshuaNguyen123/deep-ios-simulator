@@ -140,7 +140,7 @@
 		};
 		C57957A0765B0EEF37E3984A /* FocusShieldStore.swift in monitor tests */ = {
 			isa = PBXBuildFile;
-			fileRef = 26E5E6F9696C2DE4929162D3;
+			fileRef = 733AA03FDD44BF8E5018A0A8;
 		};
 		C056348C0F6F8B1FA3543B45 /* FocusMonitor.swift in monitor tests */ = {
 			isa = PBXBuildFile;

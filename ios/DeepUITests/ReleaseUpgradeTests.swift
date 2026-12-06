@@ -7,9 +7,18 @@ final class ReleaseUpgradeTests: XCTestCase {
         }
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: bundle)
-        // The workflow cold-opens the task URL through the system before XCTest attaches.
-        app.activate()
-        XCTAssertTrue(app.navigationBars["Task details"].waitForExistence(timeout: 8))
+        app.launch()
+        XCTAssertTrue(app.buttons["Resume"].waitForExistence(timeout: 10))
+        app.terminate()
+        XCTAssertTrue(app.wait(for: .notRunning, timeout: 5))
+
+        let requestID = try XCTUnwrap(ProcessInfo.processInfo.environment["DEEP_RELEASE_REQUEST"].flatMap(UUID.init(uuidString:)))
+        let request = FileManager.default.temporaryDirectory.appendingPathComponent(requestID.uuidString)
+        defer { try? FileManager.default.removeItem(at: request) }
+        try Data("deepfocus://task?id=A495218E-84A0-4386-8FFE-366A9693ADA5".utf8).write(to: request, options: .atomic)
+        confirmOpeningDeepIfRequested()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20))
+        XCTAssertTrue(app.navigationBars["Task details"].waitForExistence(timeout: 12))
         XCTAssertTrue(app.staticTexts["Revise the methods section"].exists)
         app.buttons["Return to current session"].tap()
         let resume = app.buttons["Resume"]
