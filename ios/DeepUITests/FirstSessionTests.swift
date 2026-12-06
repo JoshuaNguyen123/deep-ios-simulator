@@ -1,3 +1,4 @@
+import DeviceActivity
 import XCTest
 
 final class FirstSessionTests: XCTestCase {

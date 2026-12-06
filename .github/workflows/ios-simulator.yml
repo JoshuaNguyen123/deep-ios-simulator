@@ -64,6 +64,17 @@ jobs:
             -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" \
             -parallel-testing-enabled NO -skip-testing:DeepUITests/ApplePlanningTests \
             -resultBundlePath "$RUNNER_TEMP/Deep.xcresult"
+      - name: Package the tested iPhone simulator app
+        if: success() && matrix.appearance == 'light' && github.event_name == 'workflow_dispatch'
+        run: |
+          ditto -c -k --keepParent "$RUNNER_TEMP/Deep-build/Build/Products/Debug-iphonesimulator/Deep.app" "$RUNNER_TEMP/Deep-Simulator.zip"
+      - name: Keep the simulator app
+        if: success() && matrix.appearance == 'light' && github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Deep-iPhone-Simulator
+          path: ${{ runner.temp }}/Deep-Simulator.zip
+          if-no-files-found: error
       - name: Export screenshot attachments
         if: ${{ !cancelled() }}
         run: |
