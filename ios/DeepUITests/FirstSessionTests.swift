@@ -171,13 +171,14 @@ final class FirstSessionTests: XCTestCase {
         }
     }
 
-    func testAppBlockingIsOptionalBeforeAndDuringFocus() {
+    func testAppBlockingIsOptionalBeforeAndDuringFocus() throws {
         let app = launch()
         app.buttons["App blocking"].tap()
         let settings = app.navigationBars["App blocking"]
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Allow Screen Time access"].exists || app.buttons["Choose apps"].exists)
         photograph(app, "Focus app blocking")
+        try app.performAccessibilityAudit(for: [.textClipped, .sufficientElementDescription])
         settings.buttons["Done"].tap()
         app.tabBars.buttons["Focus"].tap()
         app.buttons["App blocking"].tap()
@@ -447,7 +448,7 @@ final class FirstSessionTests: XCTestCase {
         XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
     }
 
-    func testAccessibilitySizeKeepsTimerAndPauseReachable() {
+    func testAccessibilitySizeKeepsTimerAndPauseReachable() throws {
         let app = launch(extraArguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXL"])
         addTask("Compare the field notes and revise the introduction", in: app)
         let begin = beginButton(in: app)
@@ -461,6 +462,7 @@ final class FirstSessionTests: XCTestCase {
         if !pause.isHittable { app.swipeUp() }
         pause.tap()
         XCTAssertTrue(app.buttons["Resume"].exists)
+        try app.performAccessibilityAudit(for: [.hitRegion, .textClipped, .sufficientElementDescription])
     }
 
     func testFullLengthBackgroundSession() throws {
