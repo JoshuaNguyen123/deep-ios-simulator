@@ -113,6 +113,11 @@ jobs:
           bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")
           group=$(/usr/libexec/PlistBuddy -c 'Print :DeepAppGroup' "$app/Info.plist")
           test -d "$(xcrun simctl get_app_container "$DEEP_TEST_DEVICE" "$bundle" "$group")"
+          TEST_RUNNER_DEEP_SCREEN_TIME_PROBE=1 xcodebuild test-without-building \
+            -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" \
+            -derivedDataPath "$derived" -parallel-testing-enabled NO -test-timeouts-enabled YES \
+            -default-test-execution-time-allowance 240 -only-testing:DeepUITests/ScreenTimePickerTests \
+            -resultBundlePath "$RUNNER_TEMP/ScreenTime.xcresult"
           xcodebuild test -project ios/Deep.xcodeproj -scheme DeepMonitorTests \
             -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$derived" \
             -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 240 \
@@ -157,7 +162,7 @@ jobs:
       - name: Export screenshot attachments
         if: ${{ !cancelled() }}
         run: |
-          for suite in Deep Planning Release Monitor; do
+          for suite in Deep Planning Release Monitor ScreenTime; do
             if [[ -d "$RUNNER_TEMP/$suite.xcresult" ]]; then
               xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$suite.xcresult" \
                 --output-path "$RUNNER_TEMP/$suite-screenshots"
@@ -176,4 +181,6 @@ jobs:
             ${{ runner.temp }}/Release.xcresult
             ${{ runner.temp }}/Release-screenshots
             ${{ runner.temp }}/Monitor.xcresult
+            ${{ runner.temp }}/ScreenTime.xcresult
+            ${{ runner.temp }}/ScreenTime-screenshots
           if-no-files-found: ignore

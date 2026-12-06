@@ -92,6 +92,10 @@
 			isa = PBXBuildFile;
 			fileRef = 3FB7CF9CD4BA38B0A030B771;
 		};
+		335EE5CD22E54DFCA37E1AAA /* ScreenTimePickerTests.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = 3E48D164B24349FDB7EC8080;
+		};
 		F1C3C6C082F8498798AC77F1 /* ReleaseUpgradeTests.swift in Sources */ = {
 			isa = PBXBuildFile;
 			fileRef = C7D4AACAAD724A47A79A457B;
@@ -335,6 +339,12 @@
 			path = PlanningConnections.swift;
 			sourceTree = "<group>";
 		};
+		3E48D164B24349FDB7EC8080 /* DeepUITests/ScreenTimePickerTests.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = ScreenTimePickerTests.swift;
+			sourceTree = "<group>";
+		};
 		C7D4AACAAD724A47A79A457B /* DeepUITests/ReleaseUpgradeTests.swift */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
@@ -489,6 +499,7 @@
 				A37625497D19DBE731B07E32,
 				74F4A0CDFB11F9E282CE6A1A,
 				C7D4AACAAD724A47A79A457B,
+				3E48D164B24349FDB7EC8080,
 			);
 			sourceTree = "<group>";
 			path = DeepUITests;
@@ -736,6 +747,7 @@
 				CB30683E87C50ECC11C08F55,
 				1EC0048D86431258649F25E8,
 				F1C3C6C082F8498798AC77F1,
+				335EE5CD22E54DFCA37E1AAA,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
