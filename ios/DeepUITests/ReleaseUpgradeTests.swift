@@ -16,6 +16,14 @@ final class ReleaseUpgradeTests: XCTestCase {
         let expected = Duration.seconds(1_200).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide))
         XCTAssertEqual(timer.value as? String, expected)
 
+        app.terminate()
+        let originalTask = try XCTUnwrap(URL(string: "deepfocus://task?id=A495218E-84A0-4386-8FFE-366A9693ADA5"))
+        app.open(originalTask)
+        XCTAssertTrue(app.navigationBars["Task details"].waitForExistence(timeout: 8))
+        app.buttons["Return to current session"].tap()
+        XCTAssertTrue(resume.waitForExistence(timeout: 5))
+        XCTAssertEqual(timer.value as? String, expected)
+
         resume.tap()
         XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
         app.buttons["Session options"].tap()

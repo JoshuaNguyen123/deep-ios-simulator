@@ -255,7 +255,7 @@ private struct TodayFeature: View {
                 let fade = contrast == .increased ? 0.92 : 0.76
                 ZStack(alignment: .top) {
                     FocusStyle.night
-                    Image("BlueHour").resizable().scaledToFill()
+                    Image(decorative: "BlueHour").resizable().scaledToFill()
                         .frame(width: geometry.size.width, height: sky + 70).clipped()
                         .overlay {
                             LinearGradient(stops: [

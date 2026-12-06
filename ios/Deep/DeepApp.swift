@@ -98,8 +98,14 @@ final class FocusNotificationDelegate: NSObject, UIApplicationDelegate, UNUserNo
 struct DeepApp: App {
     @UIApplicationDelegateAdaptor(FocusNotificationDelegate.self) private var notifications
     @StateObject private var store = JournalStore()
+    @State private var incomingURL: URL?
     var body: some Scene {
-        WindowGroup { RootView().environmentObject(store).environmentObject(notifications) }
+        WindowGroup {
+            RootView(incomingURL: $incomingURL)
+                .environmentObject(store)
+                .environmentObject(notifications)
+                .onOpenURL { incomingURL = $0 }
+        }
     }
 }
 
@@ -108,6 +114,7 @@ struct RootView: View {
     @EnvironmentObject private var store: JournalStore
     @EnvironmentObject private var notifications: FocusNotificationDelegate
     @Environment(\.scenePhase) private var scenePhase
+    @Binding var incomingURL: URL?
     @AppStorage("deep.focusAlerts") private var alertsEnabled = false
     @State private var tab: AppTab = .today
     @State private var signals = SessionSignals()
@@ -153,17 +160,7 @@ struct RootView: View {
         }
         .onChange(of: blocking.selection) { _, _ in syncBlocking() }
         .onChange(of: blocking.enabled) { _, _ in syncBlocking() }
-        .onOpenURL { url in
-            guard !store.loadFailed else { return }
-            if url == FocusActivity.openFocus {
-                linkedTask = nil
-                tab = store.journal.active == nil ? .today : .focus
-                return
-            }
-            guard let id = ReminderTaskURL.taskID(url) else { return }
-            if let task = store.journal.tasks.first(where: { $0.id == id }) { linkedTask = task }
-            else { store.message = "This task isn’t in this iPhone’s journal." }
-        }
+        .onChange(of: incomingURL) { _, _ in openPendingURL() }
         .sheet(item: $linkedTask) { task in
             TaskDetailsSheet(taskID: task.id, openFocus: {
                 linkedTask = nil
@@ -177,6 +174,7 @@ struct RootView: View {
             }
             reconcile()
             planning.refresh(store)
+            openPendingURL()
         }
         .task(id: store.journal.active) {
             // Foreground expiry does not mutate the persisted clock. Release
@@ -200,10 +198,25 @@ struct RootView: View {
         .onChange(of: scenePhase) { _, phase in if phase == .active {
             reconcile()
             planning.refresh(store)
+            openPendingURL()
         } }
         .alert("Deep", isPresented: Binding(get: { store.message != nil }, set: { if !$0 { store.message = nil } })) {
             Button("OK") { store.message = nil }
         } message: { Text(store.message ?? "") }
+    }
+
+    private func openPendingURL() {
+        // Cold launches may deliver a link before the window can present a sheet.
+        guard opened, scenePhase == .active, !store.loadFailed, let url = incomingURL else { return }
+        incomingURL = nil
+        if url == FocusActivity.openFocus {
+            linkedTask = nil
+            tab = store.journal.active == nil ? .today : .focus
+            return
+        }
+        guard let id = ReminderTaskURL.taskID(url) else { return }
+        if let task = store.journal.tasks.first(where: { $0.id == id }) { linkedTask = task }
+        else { store.message = "This task isn’t in this iPhone’s journal." }
     }
 
     private func syncBlocking() {
