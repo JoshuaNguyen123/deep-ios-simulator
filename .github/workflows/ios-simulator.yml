@@ -15,17 +15,27 @@ jobs:
         run: |
           runtime=com.apple.CoreSimulator.SimRuntime.iOS-17-5
           if ! xcrun simctl list runtimes -j | jq -e --arg r "$runtime" '.runtimes[] | select(.identifier == $r and .isAvailable)' >/dev/null; then
-            xcodebuild -downloadPlatform iOS -buildVersion 17.5
+            xcodebuild -downloadPlatform iOS -buildVersion 17.5 > "$RUNNER_TEMP/apple-download.log" 2>&1 || { tail -c 2500 "$RUNNER_TEMP/apple-download.log"; exit 1; }
           fi
-          device=$(xcrun simctl create "Deep package check" com.apple.CoreSimulator.SimDeviceType.iPhone-15 "$runtime")
-          xcrun simctl bootstatus "$device" -b
-          # A downloaded runtime can boot before Xcode has registered its destination.
-          for attempt in {1..12}; do
-            xcodebuild -project ios/Deep.xcodeproj -scheme Deep -showdestinations > "$RUNNER_TEMP/deep-destinations.txt"
-            if grep -Fq "$device" "$RUNNER_TEMP/deep-destinations.txt"; then break; fi
-            sleep 5
+          # Prefer an existing destination when Xcode has already registered one.
+          existing=$(xcrun simctl list devices available -j | jq -r --arg r "$runtime" '(.devices[$r] // [])[] | select(.name == "iPhone 15") | .udid' | head -1)
+          active=""
+          for attempt in 1 2 3; do
+            if [[ "$attempt" == 1 && -n "$existing" ]]; then device=$existing; else device=$(xcrun simctl create "Deep package $attempt" com.apple.CoreSimulator.SimDeviceType.iPhone-15 "$runtime"); fi
+            xcrun simctl bootstatus "$device" -b > "$RUNNER_TEMP/boot-$attempt.log" 2>&1 || true
+            if grep -q 'Data Migration Failed' "$RUNNER_TEMP/boot-$attempt.log"; then
+              xcrun simctl shutdown "$device" || true
+              xcrun simctl bootstatus "$device" -b >> "$RUNNER_TEMP/boot-$attempt.log" 2>&1 || true
+            fi
+            for check in {1..9}; do
+              xcodebuild -project ios/Deep.xcodeproj -scheme Deep -showdestinations > "$RUNNER_TEMP/deep-destinations.txt"
+              if grep -Fq "$device" "$RUNNER_TEMP/deep-destinations.txt"; then active=$device; break 2; fi
+              sleep 4
+            done
+            xcrun simctl shutdown "$device" || true
           done
-          grep -F "$device" "$RUNNER_TEMP/deep-destinations.txt"
+          if [[ -z "$active" ]]; then cat "$RUNNER_TEMP/deep-destinations.txt"; exit 1; fi
+          device=$active
           echo "DEEP_TEST_DEVICE=$device" >> "$GITHUB_ENV"
       - name: Prepare the independent UI test runner
         run: |
