@@ -74,18 +74,39 @@ final class JournalStore: ObservableObject {
 
 enum AppTab: Hashable { case today, focus, history }
 
+@MainActor
+final class FocusNotificationDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate, ObservableObject {
+    @Published var openedSessionID: String?
+
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        UNUserNotificationCenter.current().delegate = self
+        return true
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        let request = response.notification.request
+        guard request.identifier == FocusCompletionAlert.identifier,
+              response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
+        // Alerts scheduled by older versions carry no session ID.
+        let id = request.content.userInfo[FocusCompletionAlert.sessionKey] as? String ?? ""
+        await MainActor.run { openedSessionID = id }
+    }
+}
+
 @main
 @MainActor
 struct DeepApp: App {
+    @UIApplicationDelegateAdaptor(FocusNotificationDelegate.self) private var notifications
     @StateObject private var store = JournalStore()
     var body: some Scene {
-        WindowGroup { RootView().environmentObject(store) }
+        WindowGroup { RootView().environmentObject(store).environmentObject(notifications) }
     }
 }
 
 @MainActor
 struct RootView: View {
     @EnvironmentObject private var store: JournalStore
+    @EnvironmentObject private var notifications: FocusNotificationDelegate
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("deep.focusAlerts") private var alertsEnabled = false
     @State private var tab: AppTab = .today
@@ -119,6 +140,13 @@ struct RootView: View {
         }
         .environmentObject(planning)
         .environmentObject(blocking)
+        .onChange(of: notifications.openedSessionID, initial: true) { _, id in
+            guard let id else { return }
+            notifications.openedSessionID = nil
+            guard !store.loadFailed, let focus = store.journal.active, id.isEmpty || id == focus.id else { return }
+            linkedTask = nil
+            tab = .focus
+        }
         .onChange(of: screenTime.authorizationStatus) { previous, current in
             if previous == .approved && current != .approved { blocking.forgetRevokedSelection() }
             syncBlocking()

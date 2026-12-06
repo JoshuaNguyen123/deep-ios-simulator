@@ -496,6 +496,45 @@ final class FirstSessionTests: XCTestCase {
         XCTAssertEqual(rows.count, 1)
     }
 
+    func testCompletionNotificationOpensReviewFromHistory() throws {
+        #if !targetEnvironment(simulator)
+        throw XCTSkip("This test changes notification access on a disposable simulator.")
+        #else
+        let app = launch()
+        let title = app.textFields["today.quickTitle"]
+        title.tap()
+        title.typeText("Review the appendix")
+        app.buttons["session.duration"].tap()
+        app.buttons["Custom duration…"].tap()
+        let minutes = app.textFields["custom.minutes"]
+        minutes.tap()
+        minutes.typeText("1")
+        app.buttons["Set"].tap()
+        app.buttons["Start focus, 1 minute"].tap()
+        app.buttons["Session options"].tap()
+        app.descendants(matching: .any).matching(identifier: "Notify when finished").firstMatch.tap()
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let allow = system.alerts.buttons["Allow"]
+        if allow.waitForExistence(timeout: 5) { allow.tap() }
+        app.buttons["Back to Today"].tap()
+        app.tabBars.buttons["History"].tap()
+        XCUIDevice.shared.press(.home)
+
+        let banner = system.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS[c] %@", "Focus block complete")).firstMatch
+        guard banner.waitForExistence(timeout: 85) else {
+            photograph(system, "System notification state at the focus deadline")
+            XCTFail("The simulator did not display the requested completion notification.")
+            return
+        }
+        banner.tap()
+        XCTAssertTrue(app.buttons["Save for next time"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Review the appendix"].exists)
+        photograph(app, "Review opened from the completion alert")
+        app.buttons["Finish task"].tap()
+        #endif
+    }
+
     func testTimerOpensReviewAtItsDeadline() {
         let app = launch()
         addTask("Read a page", in: app)

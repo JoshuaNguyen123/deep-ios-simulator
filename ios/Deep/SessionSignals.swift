@@ -2,9 +2,13 @@ import ActivityKit
 import Foundation
 import UserNotifications
 
+enum FocusCompletionAlert {
+    static let identifier = "deep.current-focus"
+    static let sessionKey = "focusSession"
+}
+
 @MainActor
 final class SessionSignals {
-    private let alertID = "deep.current-focus"
     private var pending: Task<Void, Never>?
 
     func sync(_ focus: ActiveFocus?, alertsEnabled: Bool, foreground: Bool) {
@@ -14,7 +18,9 @@ final class SessionSignals {
         pending = Task {
             await previous?.value
             let center = UNUserNotificationCenter.current()
+            let alertID = FocusCompletionAlert.identifier
             center.removePendingNotificationRequests(withIdentifiers: [alertID])
+            center.removeDeliveredNotifications(withIdentifiers: [alertID])
             let now = Date()
             let current = focus.flatMap { $0.endDate(at: now) == nil ? $0 : nil }
             if let current, case let .running(until) = current.clock, alertsEnabled {
@@ -22,6 +28,7 @@ final class SessionSignals {
                 content.title = "Focus block complete"
                 content.body = "Open Deep to save your session."
                 content.sound = .default
+                content.userInfo = [FocusCompletionAlert.sessionKey: current.id]
                 let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, until.timeIntervalSinceNow), repeats: false)
                 try? await center.add(UNNotificationRequest(identifier: alertID, content: content, trigger: trigger))
             }
