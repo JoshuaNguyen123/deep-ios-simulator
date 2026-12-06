@@ -16,6 +16,7 @@ on:
     paths:
       - 'ios/**'
       - '.github/workflows/ios-simulator.yml'
+      - '.github/scripts/check-focus-bundle.sh'
 
 permissions:
   contents: read
@@ -62,15 +63,8 @@ jobs:
           xcodebuild build-for-testing "${args[@]}"
           products="$RUNNER_TEMP/Deep-build/Build/Products/Debug-iphonesimulator"
           app="$products/Deep.app"
-          plutil -lint "$app/PrivacyInfo.xcprivacy"
-          monitor="$app/PlugIns/DeepFocusMonitor.appex"
-          test -x "$monitor/DeepFocusMonitor"
+          bash .github/scripts/check-focus-bundle.sh "$RUNNER_TEMP/Deep-build" Debug
           plist=/usr/libexec/PlistBuddy
-          test "$("$plist" -c 'Print :NSExtension:NSExtensionPointIdentifier' "$monitor/Info.plist")" = com.apple.deviceactivity.monitor-extension
-          test "$("$plist" -c 'Print :NSExtension:NSExtensionPrincipalClass' "$monitor/Info.plist")" = DeepFocusMonitor.FocusMonitor
-          group="$("$plist" -c 'Print :DeepAppGroup' "$app/Info.plist")"
-          [[ "$group" == group.* ]]
-          test "$("$plist" -c 'Print :DeepAppGroup' "$monitor/Info.plist")" = "$group"
           xcrun simctl install "$device_id" "$app"
           xcrun simctl install "$device_id" "$products/DeepUITests-Runner.app"
           app_id=$("$plist" -c 'Print :CFBundleIdentifier' "$app/Info.plist")
@@ -110,6 +104,23 @@ jobs:
         if: success() && !inputs.full_length_background && matrix.appearance == 'light' && github.event_name == 'workflow_dispatch'
         run: |
           ditto -c -k --keepParent "$RUNNER_TEMP/Deep-build/Build/Products/Debug-iphonesimulator/Deep.app" "$RUNNER_TEMP/Deep-Simulator.zip"
+      - name: Launch a Release build with an independent app ID and App Group
+        if: success() && !inputs.full_length_background && !inputs.compact_ios18 && matrix.appearance == 'light' && github.event_name == 'workflow_dispatch'
+        run: |
+          bundle=com.example.DeepFocus.ReleaseCheck
+          group=group.com.example.DeepFocus.release-testing
+          derived="$RUNNER_TEMP/Deep-release"
+          xcodebuild -quiet -project ios/Deep.xcodeproj -scheme Deep -configuration Release \
+            -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$derived" \
+            DEEP_BUNDLE_IDENTIFIER="$bundle" DEEP_APP_GROUP="$group" build
+          bash .github/scripts/check-focus-bundle.sh "$derived" Release
+          app="$derived/Build/Products/Release-iphonesimulator/Deep.app"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" = "$bundle"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :DeepAppGroup' "$app/Info.plist")" = "$group"
+          xcrun simctl install "$DEEP_TEST_DEVICE" "$app"
+          xcrun simctl launch "$DEEP_TEST_DEVICE" "$bundle"
+          sleep 3
+          xcrun simctl terminate "$DEEP_TEST_DEVICE" "$bundle"
       - name: Keep the simulator app
         if: success() && !inputs.full_length_background && matrix.appearance == 'light' && github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
