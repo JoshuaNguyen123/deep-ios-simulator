@@ -7,14 +7,6 @@ struct AppleList: Identifiable {
     let account: String
 }
 
-struct AgendaEvent: Identifiable {
-    let id: String
-    let title: String
-    let start: Date
-    let end: Date
-    let allDay: Bool
-}
-
 @MainActor
 final class ApplePlanning: ObservableObject {
     private let events = EKEventStore()
@@ -76,7 +68,10 @@ final class ApplePlanning: ObservableObject {
         return events.events(matching: predicate).filter { $0.status != .canceled && $0.startDate < interval.end && $0.endDate > interval.start }
             .map {
                 AgendaEvent(id: "\($0.calendarItemIdentifier)/\($0.startDate.timeIntervalSinceReferenceDate)",
-                            title: $0.title ?? "Calendar event", start: $0.startDate, end: $0.endDate, allDay: $0.isAllDay)
+                            title: $0.title ?? "Calendar event", start: $0.startDate, end: $0.endDate, allDay: $0.isAllDay,
+                            reservesTime: $0.availability != .free && $0.attendees?.contains {
+                                $0.isCurrentUser && $0.participantStatus == .declined
+                            } != true)
             }
             .sorted { lhs, rhs in
                 if lhs.allDay != rhs.allDay { return lhs.allDay }

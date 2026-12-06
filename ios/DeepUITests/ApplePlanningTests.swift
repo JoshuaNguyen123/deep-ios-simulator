@@ -105,6 +105,51 @@ final class ApplePlanningTests: XCTestCase {
         #endif
     }
 
+    @MainActor
+    func testStartShorterSessionBeforeCalendarEvent() async throws {
+        #if !targetEnvironment(simulator)
+        throw XCTSkip("This test creates a temporary simulator event.")
+        #else
+        continueAfterFailure = false
+        let events = EKEventStore()
+        let granted = try await events.requestFullAccessToEvents()
+        XCTAssertTrue(granted)
+        let event = EKEvent(eventStore: events)
+        event.calendar = try XCTUnwrap(events.defaultCalendarForNewEvents)
+        event.title = "Office hours"
+        event.startDate = Date().addingTimeInterval(12 * 60 + 30)
+        event.endDate = event.startDate.addingTimeInterval(30 * 60)
+        try events.save(event, span: .thisEvent)
+        defer { try? events.remove(event, span: .thisEvent) }
+
+        let app = XCUIApplication()
+        app.launchEnvironment["DEEP_UI_TEST_JOURNAL"] = UUID().uuidString
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        app.buttons["Plan"].tap()
+        app.buttons["Calendar and Reminders"].tap()
+        app.buttons["Connect Calendar"].tap()
+        XCTAssertTrue(app.buttons["Disconnect Calendar"].waitForExistence(timeout: 8))
+        app.navigationBars["Connections"].buttons.element(boundBy: 0).tap()
+        app.navigationBars["Plan"].buttons.element(boundBy: 0).tap()
+        let title = app.textFields["today.quickTitle"]
+        title.tap()
+        title.typeText("Review problem set")
+        let fit = app.buttons["focus.fitBeforeEvent"]
+        XCTAssertTrue(fit.waitForExistence(timeout: 8))
+        XCTAssertTrue(fit.label.contains("Office hours"))
+        photograph(app, "Fit a focus block before class")
+        fit.tap()
+        let pause = app.buttons["Pause"]
+        XCTAssertTrue(pause.waitForExistence(timeout: 8))
+        pause.tap()
+        let value = try XCTUnwrap(app.descendants(matching: .any)["session.countdown"].value as? String)
+        let firstNumber = try XCTUnwrap(value.split(whereSeparator: { !$0.isNumber }).first.flatMap { Int($0) })
+        XCTAssertTrue((1...12).contains(firstNumber), "Fitted countdown: " + value)
+        XCTAssertTrue(app.staticTexts["Review problem set"].exists)
+        #endif
+    }
+
     private func photograph(_ app: XCUIApplication, _ title: String) {
         let image = XCTAttachment(screenshot: app.screenshot())
         image.name = title

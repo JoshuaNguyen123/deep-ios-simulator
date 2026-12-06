@@ -29,13 +29,13 @@ struct TodayView: View {
                     Section {
                         if let live {
                             TodayFeature(title: live.title, actionTitle: "Return to focus", symbol: "timer",
-                                         headingFocus: $headingFocused) { _ in tab = .focus }
+                                         headingFocus: $headingFocused) { _, _ in tab = .focus }
                         } else if let task = selected ?? continuation {
                             let pickup = store.journal.pickup(for: task)
                             TodayFeature(title: task.title, note: pickup == task.title ? nil : pickup,
                                          actionTitle: continuation == nil ? "Begin focus" : "Continue",
                                          symbol: "play.fill", minutes: task.minutes,
-                                         headingFocus: $headingFocused) { duration in
+                                         headingFocus: $headingFocused) { duration, _ in
                                 let saved = store.change { journal in
                                     if continuation != nil { journal.continueTask(taskID: task.id, minutes: duration, at: .now) }
                                     else { journal.begin(taskID: task.id, minutes: duration, at: .now) }
@@ -44,9 +44,10 @@ struct TodayView: View {
                             }.id(task.id)
                         } else {
                             TodayFeature(title: "What will you work on?", draft: $quickTitle, actionTitle: "Start focus",
-                                         symbol: "play.fill", minutes: 25, headingFocus: $headingFocused) { duration in
+                                         symbol: "play.fill", minutes: 25, headingFocus: $headingFocused) { duration, preferred in
                                 let saved = store.change {
-                                    $0.addTask(title: quickTitle, minutes: duration ?? 25, steps: [], startImmediately: true, now: .now)
+                                    $0.addTask(title: quickTitle, minutes: preferred ?? 25, steps: [], startImmediately: true,
+                                               initialBlockMinutes: duration, now: .now)
                                 }
                                 if saved, store.journal.active != nil { quickTitle = ""; tab = .focus }
                             }
@@ -139,6 +140,7 @@ struct TodayView: View {
 }
 
 private struct TodayFeature: View {
+    @EnvironmentObject private var store: JournalStore
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.verticalSizeClass) private var verticalSize
@@ -149,7 +151,7 @@ private struct TodayFeature: View {
     let symbol: String
     var minutes: Int? = nil
     let headingFocus: AccessibilityFocusState<Bool>.Binding
-    let action: (Int?) -> Void
+    let action: (_ blockMinutes: Int?, _ preferredMinutes: Int?) -> Void
     @State private var chosenMinutes: Int?
     @State private var customDuration = false
 
@@ -169,7 +171,7 @@ private struct TodayFeature: View {
                     .background(.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
                     .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(.white.opacity(0.35)).allowsHitTesting(false) }
                     .padding(.top, 12)
-                    .submitLabel(.go).onSubmit { if canStart { action(duration) } }
+                    .submitLabel(.go).onSubmit { if canStart { action(duration, duration) } }
                     .accessibilityLabel("Task name").accessibilityIdentifier("today.quickTitle")
             }
             if let note {
@@ -180,7 +182,7 @@ private struct TodayFeature: View {
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
                 : AnyLayout(HStackLayout(spacing: 12))
             layout {
-                Button { action(duration) } label: {
+                Button { action(duration, duration) } label: {
                     Label(actionTitle, systemImage: symbol).font(.headline)
                 }
                 .nativeActionStyle().buttonBorderShape(.capsule).controlSize(.large)
@@ -210,6 +212,9 @@ private struct TodayFeature: View {
                 }
             }
             .padding(.top, 16)
+            if store.journal.calendarEnabled == true, let duration, canStart {
+                CalendarFitButton(targetMinutes: duration) { fitted in action(fitted, duration) }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .foregroundStyle(.white).padding(.horizontal, 18)

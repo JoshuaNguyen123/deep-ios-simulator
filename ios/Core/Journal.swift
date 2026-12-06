@@ -202,16 +202,16 @@ struct Journal: Codable, Equatable {
     }
 
     mutating func addTask(title: String, minutes: Int, steps: [String], destination: TaskDestination = .today,
-                          selectForFocus: Bool = true, startImmediately: Bool = false, now: Date) {
+                          selectForFocus: Bool = true, startImmediately: Bool = false, initialBlockMinutes: Int? = nil, now: Date) {
         let text = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, (1...720).contains(minutes), !startImmediately || (active == nil && destination == .today) else { return }
+        guard !text.isEmpty, (1...720).contains(minutes), !startImmediately || (active == nil && destination == .today && (1...720).contains(initialBlockMinutes ?? minutes)) else { return }
         let checklist = steps.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }.map { TaskStep(text: $0, done: false) }
         let task = FocusTask(id: UUID().uuidString, title: text, day: destination.day(relativeTo: now),
                              minutes: minutes, steps: checklist, done: false)
         tasks.append(task)
         if destination == .today && selectForFocus { selectedID = task.id }
-        if startImmediately { begin(taskID: task.id, at: now) }
+        if startImmediately { begin(taskID: task.id, minutes: initialBlockMinutes, at: now) }
     }
 
     mutating func moveTask(_ id: String, to destination: TaskDestination, at now: Date) {
