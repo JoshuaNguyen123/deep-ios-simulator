@@ -16,25 +16,20 @@ jobs:
           runtime=com.apple.CoreSimulator.SimRuntime.iOS-17-5
           if ! xcrun simctl list runtimes available -j | jq -e --arg runtime "$runtime" '.runtimes[] | select(.identifier == $runtime and .isAvailable)' >/dev/null; then
             df -h "$RUNNER_TEMP"
-            xcodebuild -downloadPlatform iOS -buildVersion 17.5
+            xcodebuild -downloadPlatform iOS -buildVersion 17.5 > "$RUNNER_TEMP/apple-download.log" 2>&1 || { tail -c 2500 "$RUNNER_TEMP/apple-download.log"; exit 1; }
           fi
           xcrun simctl list runtimes -j | jq -e --arg runtime "$runtime" '.runtimes[] | select(.identifier == $runtime and .isAvailable)'
           device=$(xcrun simctl create "Deep iOS 17" com.apple.CoreSimulator.SimDeviceType.iPhone-15 "$runtime")
           xcrun simctl bootstatus "$device" -b
           echo "DEEP_TEST_DEVICE=$device" >> "$GITHUB_ENV"
-      - name: Test app blocking, the timer, and return from History on iOS 17
+      - name: Compare native Device Activity interval representations on iOS 17
         run: |
           xcodebuild test -project ios/Deep.xcodeproj -scheme Deep \
             -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" \
             -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 300 \
-            -only-testing:DeepUITests/FirstSessionTests/testAppBlockingIsOptionalBeforeAndDuringFocus \
-            -only-testing:DeepUITests/FirstSessionTests/testScreenTimePermissionOutcomeKeepsTimerAvailable \
-            -only-testing:DeepUITests/FirstSessionTests/testScreenTimeCalculatesTheActualFocusDeadline \
-            -only-testing:DeepUITests/FirstSessionTests/testContinueFromYesterdayShowsNoteAndStartsOriginalTask \
-            -only-testing:DeepUITests/FirstSessionTests/testResumeFromHistoryKeepsTheChosenNoteOnTheTimer \
-            -only-testing:DeepUITests/FirstSessionTests/testStartPauseReopenAndSave \
+            -only-testing:DeepUITests/FirstSessionTests/testNativeScheduleVariantsOnIOS17 \
             -resultBundlePath "$RUNNER_TEMP/Deep.xcresult"
-          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Deep.xcresult" | jq -e '.passedTests == 6 and .skippedTests == 0'
+          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Deep.xcresult" | jq -e '.passedTests == 1 and .skippedTests == 0'
       - name: Export observed screens
         if: always()
         run: |

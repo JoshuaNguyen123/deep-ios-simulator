@@ -189,6 +189,36 @@ final class FirstSessionTests: XCTestCase {
         XCTAssertEqual(pickup.value as? String, "Check the first citation.")
     }
 
+    func testNativeScheduleVariantsOnIOS17() throws {
+        let now = Date()
+        let zone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        var rows = ["Now: " + String(describing: now)]
+        let dated: Set<Calendar.Component> = [.year, .month, .day, .hour, .minute, .second]
+        let clock: Set<Calendar.Component> = [.hour, .minute, .second]
+        for (kind, units) in [("dated-zoned", dated.union([.calendar, .timeZone])), ("dated-plain", dated),
+                              ("clock-zoned", clock.union([.calendar, .timeZone])), ("clock-plain", clock),
+                              ("dow-clock", clock.union([.weekday])), ("ymd-minute", dated.subtracting([.second]))] {
+            for (label, start, end) in [("short-backdated", -905, 60), ("long-current", 0, 1500),
+                                        ("long-past", -30, 1500), ("long-future", 4, 1500),
+                                        ("short-with-warning", 4, 1100), ("half-day-future", 4, 43200)] {
+                let startDate = now.addingTimeInterval(Double(start))
+                let endDate = now.addingTimeInterval(Double(end))
+                let candidate = DeviceActivitySchedule(intervalStart: calendar.dateComponents(units, from: startDate),
+                    intervalEnd: calendar.dateComponents(units, from: endDate), repeats: false,
+                    warningTime: label == "short-with-warning" ? DateComponents(second: 1040) : nil)
+                let span = candidate.nextInterval.map { "start=\(Int($0.start.timeIntervalSince(now))) end=\(Int($0.end.timeIntervalSince(now)))" } ?? "nil"
+                rows.append("\(kind) \(label) \(span)")
+            }
+        }
+        let report = XCTAttachment(string: rows.joined(separator: "\n"))
+        report.name = "Actual iOS 17 schedule intervals"
+        report.lifetime = .keepAlways
+        add(report)
+        print(rows.joined(separator: "\n"))
+    }
+
     func testScreenTimeCalculatesTheActualFocusDeadline() throws {
         let now = Date()
         let original = NSTimeZone.default
