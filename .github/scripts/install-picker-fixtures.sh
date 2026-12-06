@@ -34,6 +34,7 @@ info=dict(CFBundleIdentifier="org.example.deepqa."+variant, CFBundleExecutable="
           CFBundleDisplayName=title, CFBundleVersion="1",CFBundleShortVersionString="1.0",MinimumOSVersion="17.0",
           CFBundlePackageType="APPL", CFBundleDevelopmentRegion="en",CFBundleInfoDictionaryVersion="6.0",
           CFBundleSupportedPlatforms=["iPhoneSimulator"],UIDeviceFamily=[1], UILaunchScreen={},
+          UIApplicationSceneManifest={"UIApplicationSupportsMultipleScenes":False,"UISceneConfigurations":{}},
           LSApplicationCategoryType="public.app-category."+category)
 with open(path,"wb") as f:plistlib.dump(info,f)
 PY

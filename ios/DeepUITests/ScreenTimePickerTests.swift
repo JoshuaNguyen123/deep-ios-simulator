@@ -28,10 +28,17 @@ final class ScreenTimePickerTests: XCTestCase {
         let reading = XCUIApplication(bundleIdentifier: "org.example.deepqa.ReadingBreak")
         let control = XCUIApplication(bundleIdentifier: "org.example.deepqa.DeskNotes")
         let messages = XCUIApplication(bundleIdentifier: "com.apple.MobileSMS")
+        func turnPage(in ordinary: XCUIApplication) throws {
+            let button = ordinary.buttons["fixture.open"]
+            XCTAssertTrue(button.waitForExistence(timeout: 8))
+            let page = ordinary.staticTexts["fixture.page"]
+            let before = try XCTUnwrap(Int(page.label.split(separator: " ").last.map(String.init) ?? ""))
+            button.tap()
+            XCTAssertEqual(page.label, "Page " + String(before + 1))
+        }
         for ordinary in [control, reading] {
             ordinary.launch()
-            ordinary.buttons["fixture.open"].tap()
-            XCTAssertTrue(ordinary.staticTexts["Page 1"].exists || ordinary.staticTexts["fixture.page"].label == "Page 1")
+            try turnPage(in: ordinary)
         }
         messages.activate()
         let app = XCUIApplication()
@@ -127,10 +134,7 @@ final class ScreenTimePickerTests: XCTestCase {
         app.buttons["Start focus, 25 minutes"].tap()
         XCTAssertTrue(app.buttons["App blocking on"].waitForExistence(timeout: 8))
         control.activate()
-        let controlButton = control.buttons["fixture.open"]
-        XCTAssertTrue(controlButton.waitForExistence(timeout: 8))
-        controlButton.tap()
-        XCTAssertEqual(control.staticTexts["fixture.page"].label, "Page 2")
+        try turnPage(in: control)
         record(control, "Unselected Desk Notes during focus")
         target.activate()
         let restriction = NSPredicate(format: "label CONTAINS[c] 'restrict' OR label CONTAINS[c] 'time limit' OR label CONTAINS[c] 'block' OR label CONTAINS[c] 'limited'")
@@ -148,8 +152,7 @@ final class ScreenTimePickerTests: XCTestCase {
             XCTAssertEqual(XCTWaiter.wait(for: [released], timeout: 8), .completed)
         }
         if picked == "Reading Break" {
-            target.buttons["fixture.open"].tap()
-            XCTAssertEqual(target.staticTexts["fixture.page"].label, "Page 2")
+            try turnPage(in: target)
         }
         record(target, "Selected " + picked + " after pause")
         app.activate()
