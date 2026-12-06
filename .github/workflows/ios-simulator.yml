@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   screen-time:
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -15,7 +15,7 @@ jobs:
       - name: Build and prepare the iPhone simulator
         id: build
         env:
-          DEEP_COMPACT_IOS18: 'false'
+          DEEP_COMPACT_IOS18: 'true'
         shell: bash
         run: |
           xcodebuild -version
@@ -66,11 +66,14 @@ jobs:
             (
               while ! grep -F -q -e 'Tap "Allow with Face ID" Button' -e 'Tap "Allow with Touch ID" Button' "$consent_log"; do sleep 1; done
               echo "The test tapped the system biometric approval button."
-              for delay in 1 2 2 3 4; do
-                sleep "$delay"
-                echo "Performing the simulator's matching biometric gesture."
-                "$utility" --byId "$DEEP_TEST_DEVICE" --biometricMatch || true
+              mkdir -p "$RUNNER_TEMP/Consent-screen"
+              for attempt in 1 2 3; do
+                sleep 2
+                xcrun simctl io "$DEEP_TEST_DEVICE" screenshot "$RUNNER_TEMP/Consent-screen/after-$attempt.png" 2>/dev/null || true
+                echo "Performing the compact simulator's matching Touch ID gesture."
+                "$utility" --byId "$DEEP_TEST_DEVICE" --matchFinger &
               done
+              wait
             ) &
             watcher=$!
             trap 'kill "$watcher" 2>/dev/null || true' EXIT
@@ -81,6 +84,12 @@ jobs:
             -derivedDataPath "$derived" -parallel-testing-enabled NO -test-timeouts-enabled YES \
             -default-test-execution-time-allowance 240 -only-testing:DeepUITests/ScreenTimePickerTests \
             -resultBundlePath "$RUNNER_TEMP/ScreenTime.xcresult" 2>&1 | tee "$consent_log"
+      - name: Record the native authorization outcome
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          xcrun simctl spawn "$DEEP_TEST_DEVICE" log show --last 4m --style compact --level info \
+            --predicate 'process == "familycontrolsagent" OR subsystem == "com.apple.FamilyControls" OR subsystem == "com.apple.LocalAuthentication"' \
+            | tail -200 > "$RUNNER_TEMP/Consent-diagnostics.txt" || true
       - name: Exercise the monitor in Deep's simulator App Group
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
@@ -104,6 +113,8 @@ jobs:
         with:
           name: iPhone-Screen-Time-verification
           path: |
+            ${{ runner.temp }}/Consent-screen
+            ${{ runner.temp }}/Consent-diagnostics.txt
             ${{ runner.temp }}/Deep.xcresult
             ${{ runner.temp }}/Deep-screenshots
             ${{ runner.temp }}/Planning.xcresult

@@ -1,3 +1,4 @@
+import LocalAuthentication
 import XCTest
 
 final class ScreenTimePickerTests: XCTestCase {
@@ -17,6 +18,13 @@ final class ScreenTimePickerTests: XCTestCase {
             throw XCTSkip("Run the separate Screen Time verification.")
         }
         continueAfterFailure = false
+        let local = LAContext()
+        for policy in [LAPolicy.deviceOwnerAuthentication, .deviceOwnerAuthenticationWithBiometrics] {
+            var error: NSError?
+            let available = local.canEvaluatePolicy(policy, error: &error)
+            print("Simulator owner authentication policy", policy.rawValue, "available", available,
+                  "biometry", local.biometryType.rawValue, "error", error?.code ?? 0)
+        }
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
         safari.activate()
         let app = XCUIApplication()
