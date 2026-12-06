@@ -448,6 +448,39 @@ final class FirstSessionTests: XCTestCase {
         XCTAssertTrue(app.buttons["Resume"].exists)
     }
 
+    func testFullLengthBackgroundSession() throws {
+        guard ProcessInfo.processInfo.environment["DEEP_LONG_FOCUS_TEST"] == "1" else {
+            throw XCTSkip("Run explicitly to exercise a real 25-minute background interval.")
+        }
+        executionTimeAllowance = 35 * 60
+        let app = launch()
+        let title = app.textFields["today.quickTitle"]
+        title.tap()
+        title.typeText("Read the methods section")
+        app.buttons["Start focus, 25 minutes"].tap()
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 8))
+        XCUIDevice.shared.press(.home)
+        XCTAssertNotEqual(app.state, .runningForeground)
+
+        let deadline = expectation(description: "An ordinary focus block elapses outside Deep")
+        DispatchQueue.global().asyncAfter(deadline: .now() + 25 * 60 + 3) { deadline.fulfill() }
+        wait(for: [deadline], timeout: 26 * 60)
+        app.activate()
+        let save = app.buttons["Save for next time"]
+        XCTAssertTrue(save.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["25 min"].exists)
+        photograph(app, "Twenty-five minutes after leaving Deep")
+        save.tap()
+        app.tabBars.buttons["History"].tap()
+        let rows = app.descendants(matching: .any).matching(identifier: "history.entry")
+        XCTAssertEqual(rows.count, 1)
+        XCTAssertTrue(rows.firstMatch.label.contains("Read the methods section"))
+        app.terminate()
+        app.launch()
+        app.tabBars.buttons["History"].tap()
+        XCTAssertEqual(rows.count, 1)
+    }
+
     func testTimerOpensReviewAtItsDeadline() {
         let app = launch()
         addTask("Read a page", in: app)

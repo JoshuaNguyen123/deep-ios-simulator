@@ -7,6 +7,10 @@ on:
         description: Test on a compact iPhone SE with iOS 18
         type: boolean
         default: false
+      full_length_background:
+        description: Run only the real-time 25-minute background session
+        type: boolean
+        default: false
   push:
     branches: [main, deep/iphone-simulator]
     paths:
@@ -22,9 +26,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        appearance: [light, dark]
+        appearance: ${{ fromJSON(inputs.full_length_background && '["light"]' || '["light","dark"]') }}
     runs-on: ${{ inputs.compact_ios18 && 'macos-15' || 'macos-26' }}
-    timeout-minutes: 35
+    timeout-minutes: ${{ inputs.full_length_background && 60 || 35 }}
     steps:
       - uses: actions/checkout@v4
       - name: Test the journal and countdown
@@ -76,23 +80,35 @@ jobs:
           done
           echo "DEEP_TEST_DEVICE=$device_id" >> "$GITHUB_ENV"
       - name: Verify the Apple planning round trip
+        if: ${{ !inputs.full_length_background }}
         run: |
           xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep \
             -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" \
             -parallel-testing-enabled NO -only-testing:DeepUITests/ApplePlanningTests \
             -resultBundlePath "$RUNNER_TEMP/Planning.xcresult"
       - name: Test focus, history and accessibility
+        if: ${{ !inputs.full_length_background }}
         run: |
           xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep \
             -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" \
             -parallel-testing-enabled NO -skip-testing:DeepUITests/ApplePlanningTests \
             -resultBundlePath "$RUNNER_TEMP/Deep.xcresult"
+      - name: Verify a full-length session while Deep is backgrounded
+        if: inputs.full_length_background
+        env:
+          TEST_RUNNER_DEEP_LONG_FOCUS_TEST: '1'
+        run: |
+          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep \
+            -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" \
+            -parallel-testing-enabled NO -maximum-test-execution-time-allowance 2100 \
+            -only-testing:DeepUITests/FirstSessionTests/testFullLengthBackgroundSession \
+            -resultBundlePath "$RUNNER_TEMP/Deep.xcresult"
       - name: Package the tested iPhone simulator app
-        if: success() && matrix.appearance == 'light' && github.event_name == 'workflow_dispatch'
+        if: success() && !inputs.full_length_background && matrix.appearance == 'light' && github.event_name == 'workflow_dispatch'
         run: |
           ditto -c -k --keepParent "$RUNNER_TEMP/Deep-build/Build/Products/Debug-iphonesimulator/Deep.app" "$RUNNER_TEMP/Deep-Simulator.zip"
       - name: Keep the simulator app
-        if: success() && matrix.appearance == 'light' && github.event_name == 'workflow_dispatch'
+        if: success() && !inputs.full_length_background && matrix.appearance == 'light' && github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: Deep-iPhone-Simulator
