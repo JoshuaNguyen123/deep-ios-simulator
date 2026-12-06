@@ -391,5 +391,24 @@ final class FirstSessionTests: XCTestCase {
         begin.tap()
         XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Save for next time"].waitForExistence(timeout: 80))
+        app.buttons["Keep going for 5 minutes"].tap()
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
+        app.buttons["Pause"].tap()
+        let timer = app.descendants(matching: .any)["session.countdown"]
+        let oldValue = timer.value as? String
+        app.buttons["Session options"].tap()
+        app.buttons["Add 5 minutes"].tap()
+        XCTAssertTrue(app.buttons["Resume"].exists)
+        XCTAssertNotEqual(timer.value as? String, oldValue)
+        let extendedValue = timer.value as? String
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.buttons["Resume"].waitForExistence(timeout: 5))
+        XCTAssertEqual(timer.value as? String, extendedValue)
+        app.buttons["Session options"].tap()
+        app.buttons["Finish session"].tap()
+        app.buttons["Finish task"].tap()
+        app.tabBars.buttons["History"].tap()
+        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "history.entry").count, 1)
     }
 }

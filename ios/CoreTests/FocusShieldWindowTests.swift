@@ -30,6 +30,39 @@ final class FocusShieldWindowTests: XCTestCase {
         XCTAssertNil(FocusShieldWindow(focus, at: window.deadline))
     }
 
+    func testExtensionMovesDeadlineAndPreservesRecordedWork() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        var focus = ActiveFocus(task: task, minutes: 1, now: now)
+        let firstDeadline = now.addingTimeInterval(60)
+        focus.extendFiveMinutes(at: now.addingTimeInterval(30))
+        XCTAssertEqual(FocusShieldWindow(focus, at: now)?.end.date, firstDeadline.addingTimeInterval(300))
+        XCTAssertEqual(focus.entry(at: now.addingTimeInterval(30), note: "").seconds, 30)
+        let afterReview = now.addingTimeInterval(3900)
+        focus.extendFiveMinutes(at: afterReview)
+        XCTAssertEqual(focus.entry(at: afterReview, note: "").seconds, 360)
+        XCTAssertEqual(FocusShieldWindow(focus, at: afterReview)?.end.date, afterReview.addingTimeInterval(300))
+        XCTAssertEqual(focus.targetSeconds, 660)
+        XCTAssertEqual(task.minutes, 25)
+    }
+
+    func testExtensionRespectsPauseFinishAndMaximum() {
+        let now = Date()
+        var focus = ActiveFocus(task: task, minutes: 715, now: now)
+        focus.clock = .paused(remaining: 50)
+        focus.extendFiveMinutes(at: now)
+        XCTAssertEqual(focus.clock, .paused(remaining: 350))
+        XCTAssertNil(FocusShieldWindow(focus, at: now))
+        XCTAssertFalse(focus.canExtend)
+        let atLimit = focus
+        focus.extendFiveMinutes(at: now)
+        XCTAssertEqual(focus, atLimit)
+        var stopped = ActiveFocus(task: task, now: now)
+        stopped.clock = .finished(at: now, remaining: 50)
+        let finished = stopped
+        stopped.extendFiveMinutes(at: now)
+        XCTAssertEqual(stopped, finished)
+    }
+
     func testOnlyRunningClockProducesAShieldWindow() {
         let now = Date()
         var focus = ActiveFocus(task: task, now: now)

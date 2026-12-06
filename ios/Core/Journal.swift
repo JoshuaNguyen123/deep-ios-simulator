@@ -73,7 +73,7 @@ struct ActiveFocus: Codable, Equatable, Identifiable {
     let taskID: String
     let title: String
     let startedAt: Date
-    let targetSeconds: Int
+    private(set) var targetSeconds: Int
     var clock: Clock
 
     init(task: FocusTask, minutes: Int? = nil, now: Date) {
@@ -82,6 +82,26 @@ struct ActiveFocus: Codable, Equatable, Identifiable {
         startedAt = now
         targetSeconds = (minutes ?? task.minutes) * 60
         clock = .running(until: now.addingTimeInterval(Double(targetSeconds)))
+    }
+
+    var canExtend: Bool {
+        if case .finished = clock { return false }
+        return targetSeconds <= 12 * 3600 - 300
+    }
+
+    mutating func extendFiveMinutes(at now: Date) {
+        guard canExtend else { return }
+        switch clock {
+        case let .running(until):
+            // If the bell already rang, count the new five minutes from the
+            // tap. Time spent at Review is never credited as focused work.
+            clock = .running(until: max(now, until).addingTimeInterval(300))
+        case let .paused(remaining):
+            clock = .paused(remaining: remaining + 300)
+        case .finished:
+            return
+        }
+        targetSeconds += 300
     }
 
     func remaining(at now: Date) -> TimeInterval {

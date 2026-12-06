@@ -9,14 +9,14 @@ struct FocusView: View {
     @AppStorage("deep.showClockFace") private var showClockFace = false
     @State private var sheet: SessionSheet?
     @State private var requestingAlerts = false
-    @State private var elapsedSessionID: String?
+    @State private var elapsedFocus: ActiveFocus?
     @State private var day = Journal.dayKey(.now)
 
     var body: some View {
         NavigationStack {
             Group {
                 if let focus = store.journal.active {
-                    if elapsedSessionID == focus.id || focus.endDate(at: .now) != nil {
+                    if elapsedFocus == focus || focus.endDate(at: .now) != nil {
                         ReviewSession(focus: focus, tab: $tab).id(focus.id).navigationTitle("Review session")
                     } else {
                         let task = store.journal.tasks.first { $0.id == focus.taskID }
@@ -25,7 +25,7 @@ struct FocusView: View {
                                 store.change { $0.pauseOrResume(at: .now) }
                             }
                             .onChange(of: focus.endDate(at: tick.date), initial: true) { _, end in
-                                if end != nil { elapsedSessionID = focus.id }
+                                if end != nil { elapsedFocus = focus }
                             }
                         }
                         .safeAreaInset(edge: .bottom) {
@@ -44,6 +44,13 @@ struct FocusView: View {
                                 Menu {
                                     Button("Finish session", systemImage: "checkmark") {
                                         store.change { $0.finish(at: .now) }
+                                    }
+                                    if focus.canExtend {
+                                        Button("Add 5 minutes", systemImage: "plus.circle") {
+                                            store.change { journal in
+                                                if journal.active?.id == focus.id { journal.active?.extendFiveMinutes(at: .now) }
+                                            }
+                                        }
                                     }
                                     if let task, !task.steps.isEmpty || task.note != nil || task.link != nil || task.dueDay != nil {
                                         Button("Task details", systemImage: "list.bullet") { sheet = .details }
@@ -299,6 +306,13 @@ private struct ReviewSession: View {
                 }
                 .padding(.vertical, 8).listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())
+                if focus.canExtend {
+                    Button("Keep going for 5 minutes") {
+                        store.change { journal in
+                            if journal.active == focus { journal.active?.extendFiveMinutes(at: .now) }
+                        }
+                    }
+                }
             } header: {
                 Text("Session complete")
             }
