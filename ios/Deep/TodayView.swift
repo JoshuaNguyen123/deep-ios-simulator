@@ -304,35 +304,55 @@ struct AddTaskView: View {
             Form {
                 Section("Task") {
                     TextField("What will you work on?", text: $title).focused($typingTitle)
+                        .submitLabel(isJot ? .done : .return)
+                        .onSubmit { if isJot { add() } }
                     Picker("Schedule", selection: $destination) {
                         ForEach(TaskDestination.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                     }
                     .pickerStyle(.menu).accessibilityIdentifier("task.schedule")
-                    LabeledContent("Focus time") {
-                        TextField("Minutes", value: $minutes, format: .number)
-                            .keyboardType(.numberPad).multilineTextAlignment(.trailing).frame(width: 60)
-                        Text("min").foregroundStyle(.secondary)
-                    }
+                    if !isJot { focusTime }
                 }
-                Section("Checklist") {
-                    TextField("One step per line", text: $steps, axis: .vertical).lineLimit(3...12)
-                        .accessibilityIdentifier("task.steps")
+                if isJot {
+                    DisclosureGroup("Focus time and checklist") { focusTime; checklist }
+                } else {
+                    Section("Checklist") { checklist }
                 }
             }
             .navigationTitle(isJot ? "Jot a task" : "New task").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Add") {
-                        if store.change({ $0.addTask(title: title, minutes: minutes, steps: steps.components(separatedBy: .newlines),
-                                                     destination: destination, selectForFocus: !isJot, now: .now) }) {
-                            onAdd()
-                            dismiss()
-                        }
-                    }.disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !(1...720).contains(minutes))
+                    Button("Add", action: add).disabled(!canAdd)
                 }
             }
             .onAppear { typingTitle = true }
+        }
+    }
+
+    private var focusTime: some View {
+        LabeledContent("Focus time") {
+            TextField("Minutes", value: $minutes, format: .number)
+                .keyboardType(.numberPad).multilineTextAlignment(.trailing).frame(width: 60)
+            Text("min").foregroundStyle(.secondary)
+        }
+    }
+
+    private var checklist: some View {
+        TextField("One step per line", text: $steps, axis: .vertical).lineLimit(3...12)
+            .accessibilityIdentifier("task.steps")
+    }
+
+    private var canAdd: Bool {
+        !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (1...720).contains(minutes)
+    }
+
+    private func add() {
+        guard canAdd else { return }
+        if store.change({ $0.addTask(title: title, minutes: minutes, steps: steps.components(separatedBy: .newlines),
+                                     destination: destination, selectForFocus: !isJot, now: .now) }) {
+            title = ""
+            onAdd()
+            dismiss()
         }
     }
 }

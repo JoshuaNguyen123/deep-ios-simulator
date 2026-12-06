@@ -48,7 +48,9 @@ struct FocusView: View {
                                 Button { tab = .today } label: { Label("Back to Today", systemImage: "chevron.down") }
                                     .accessibilityHint("Leaves the session running or paused")
                             }
-                            ToolbarItem(placement: .topBarTrailing) {
+                            ToolbarItemGroup(placement: .topBarTrailing) {
+                                Button { sheet = .jot } label: { Label("Jot a task", systemImage: "square.and.pencil") }
+                                    .accessibilityHint("Capture a task without leaving the timer")
                                 Menu {
                                     Button("Finish session", systemImage: "checkmark") {
                                         store.change { $0.finish(at: .now) }
@@ -63,7 +65,6 @@ struct FocusView: View {
                                     if let task, !task.steps.isEmpty || task.note != nil || task.link != nil || task.dueDay != nil || store.journal.pickup(for: task) != task.title {
                                         Button("Task details", systemImage: "list.bullet") { sheet = .details }
                                     }
-                                    Button("Jot a task", systemImage: "square.and.pencil") { sheet = .jot }
                                     if store.journal.openTasks(on: day).contains(where: { $0.id != focus.taskID }) {
                                         Button("Switch task", systemImage: "arrow.left.arrow.right") { sheet = .switchTask }
                                     }
@@ -109,7 +110,7 @@ struct FocusView: View {
                         TaskDetailsSheet(taskID: focus.taskID).presentationDragIndicator(.visible)
                     }
                 case .jot:
-                    if store.journal.active != nil { AddTaskView(isJot: true).presentationDragIndicator(.visible) }
+                    if store.journal.active != nil { AddTaskView(destination: .later, isJot: true).presentationDragIndicator(.visible) }
                 }
             }
         }

@@ -44,15 +44,12 @@ final class FirstSessionTests: XCTestCase {
         let countdown = app.descendants(matching: .any)["session.countdown"]
         let pausedValue = countdown.value as? String
         XCTAssertNotNil(pausedValue)
-        app.buttons["Session options"].tap()
         app.buttons["Jot a task"].tap()
         let title = app.textFields["What will you work on?"]
         title.tap()
         title.typeText("Check the archive")
-        app.buttons["task.schedule"].tap()
-        app.buttons["Later"].tap()
         photograph(app, "Jot during focus")
-        app.navigationBars["Jot a task"].buttons["Add"].tap()
+        title.typeText("\n")
         XCTAssertTrue(app.buttons["Resume"].waitForExistence(timeout: 5))
         XCTAssertEqual(countdown.value as? String, pausedValue)
         app.terminate()
