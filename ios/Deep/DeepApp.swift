@@ -83,13 +83,18 @@ final class FocusNotificationDelegate: NSObject, UIApplicationDelegate, UNUserNo
         return true
     }
 
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                            withCompletionHandler completionHandler: @escaping @Sendable () -> Void) {
         let request = response.notification.request
-        guard request.identifier == FocusCompletionAlert.identifier,
-              response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
+        let open = request.identifier == FocusCompletionAlert.identifier &&
+            response.actionIdentifier == UNNotificationDefaultActionIdentifier
         // Alerts scheduled by older versions carry no session ID.
         let id = request.content.userInfo[FocusCompletionAlert.sessionKey] as? String ?? ""
-        await MainActor.run { openedSessionID = id }
+        Task { @MainActor in
+            if open { openedSessionID = id }
+            // UIKit snapshots the scene when this callback completes.
+            completionHandler()
+        }
     }
 }
 

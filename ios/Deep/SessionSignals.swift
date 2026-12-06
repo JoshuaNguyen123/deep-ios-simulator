@@ -20,9 +20,9 @@ final class SessionSignals {
             let center = UNUserNotificationCenter.current()
             let alertID = FocusCompletionAlert.identifier
             center.removePendingNotificationRequests(withIdentifiers: [alertID])
-            center.removeDeliveredNotifications(withIdentifiers: [alertID])
             let now = Date()
             let current = focus.flatMap { $0.endDate(at: now) == nil ? $0 : nil }
+            if current != nil || focus == nil { center.removeDeliveredNotifications(withIdentifiers: [alertID]) }
             if let current, case let .running(until) = current.clock, alertsEnabled {
                 let content = UNMutableNotificationContent()
                 content.title = "Focus block complete"

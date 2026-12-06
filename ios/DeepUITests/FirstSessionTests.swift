@@ -222,7 +222,11 @@ final class FirstSessionTests: XCTestCase {
         issue.tap()
         let enabled = app.switches["Block during focus"]
         XCTAssertTrue(enabled.waitForExistence(timeout: 5))
-        enabled.tap()
+        enabled.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        let turnedOff = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            !enabled.exists || (enabled.value as? String) == "0"
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [turnedOff], timeout: 5), .completed)
         app.navigationBars["App blocking"].buttons["Done"].tap()
         XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
         XCTAssertFalse(issue.exists)
