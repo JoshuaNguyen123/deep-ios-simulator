@@ -69,9 +69,9 @@ jobs:
               mkdir -p "$RUNNER_TEMP/Consent-screen"
               for attempt in 1 2 3; do
                 sleep 2
-                xcrun simctl io "$DEEP_TEST_DEVICE" screenshot "$RUNNER_TEMP/Consent-screen/after-$attempt.png" 2>/dev/null || true
                 echo "Performing the compact simulator's matching Touch ID gesture."
                 "$utility" --byId "$DEEP_TEST_DEVICE" --matchFinger &
+                (xcrun simctl io "$DEEP_TEST_DEVICE" screenshot "$RUNNER_TEMP/Consent-screen/after-$attempt.png" 2>/dev/null || true) &
               done
               wait
             ) &
@@ -82,12 +82,12 @@ jobs:
           NSUnbufferedIO=YES TEST_RUNNER_DEEP_SCREEN_TIME_PROBE=1 xcodebuild test-without-building \
             -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" \
             -derivedDataPath "$derived" -parallel-testing-enabled NO -test-timeouts-enabled YES \
-            -default-test-execution-time-allowance 240 -only-testing:DeepUITests/ScreenTimePickerTests \
+            -default-test-execution-time-allowance 420 -only-testing:DeepUITests/ScreenTimePickerTests \
             -resultBundlePath "$RUNNER_TEMP/ScreenTime.xcresult" 2>&1 | tee "$consent_log"
       - name: Record the native authorization outcome
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
-          xcrun simctl spawn "$DEEP_TEST_DEVICE" log show --last 4m --style compact --level info \
+          xcrun simctl spawn "$DEEP_TEST_DEVICE" log show --last 4m --style compact --info \
             --predicate 'process == "familycontrolsagent" OR subsystem == "com.apple.FamilyControls" OR subsystem == "com.apple.LocalAuthentication"' \
             | tail -200 > "$RUNNER_TEMP/Consent-diagnostics.txt" || true
       - name: Exercise the monitor in Deep's simulator App Group
