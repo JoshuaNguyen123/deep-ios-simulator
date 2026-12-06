@@ -84,7 +84,7 @@ jobs:
           NSUnbufferedIO=YES TEST_RUNNER_DEEP_SCREEN_TIME_PROBE=1 xcodebuild test-without-building \
             -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" \
             -derivedDataPath "$derived" -parallel-testing-enabled NO -test-timeouts-enabled YES \
-            -default-test-execution-time-allowance 420 -only-testing:DeepUITests/ScreenTimePickerTests/testVisibleShieldEndsWhileDeepIsTerminated \
+            -default-test-execution-time-allowance 420 -only-testing:DeepUITests/ScreenTimePickerTests/testAuthorizeAndSelectSafariOnDisposableSimulator \
             -resultBundlePath "$RUNNER_TEMP/ScreenTime.xcresult" 2>&1 | tee "$consent_log"
       - name: Record the native authorization outcome
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}

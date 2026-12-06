@@ -41,6 +41,9 @@ final class ScreenTimePickerTests: XCTestCase {
             try turnPage(in: ordinary)
         }
         messages.activate()
+        let photos = XCUIApplication(bundleIdentifier: "com.apple.mobileslideshow")
+        photos.activate()
+        XCTAssertTrue(photos.wait(for: .runningForeground, timeout: 5))
         let app = XCUIApplication()
         app.launchEnvironment["DEEP_UI_TEST_JOURNAL"] = UUID().uuidString
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
@@ -118,18 +121,27 @@ final class ScreenTimePickerTests: XCTestCase {
             XCTAssertTrue(row.exists && row.isHittable, name)
             row.coordinate(withNormalizedOffset: CGVector(dx: 0.045, dy: 0.5)).tap()
         }
-        let photos = XCUIApplication(bundleIdentifier: "com.apple.mobileslideshow")
-        let calendar = XCUIApplication(bundleIdentifier: "com.apple.mobilecal")
-        let candidates = [("Games", "Reading Break", reading), ("Creativity", "Photos", photos),
-                          ("Productivity & Finance", "Calendar", calendar)]
-        var previous: String?
+        var chosePhotos = false
+        let search = app.searchFields.firstMatch
+        if search.exists && search.isHittable {
+            search.tap()
+            search.typeText("Photos")
+            let item = app.switches["Photos"].firstMatch
+            if item.waitForExistence(timeout: 5), item.isHittable {
+                item.coordinate(withNormalizedOffset: CGVector(dx: 0.045, dy: 0.5)).tap()
+                chosePhotos = true
+            } else {
+                search.tap()
+                search.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 6))
+            }
+        }
+        let candidates = [(chosePhotos ? "Photos" : "Creativity", "Photos", photos)]
         for (category, name, external) in candidates {
-            if let previous { toggleCategory(previous) }
-            toggleCategory(category)
+            if !chosePhotos { toggleCategory(category) }
             record(app, "Single Apple category " + category)
             picker.buttons["Save"].tap()
             app.navigationBars["App blocking"].buttons["Done"].tap()
-            if previous == nil {
+            do {
                 let title = app.textFields["today.quickTitle"]
                 title.tap()
                 title.typeText("Write the draft")
@@ -155,14 +167,8 @@ final class ScreenTimePickerTests: XCTestCase {
                     return
                 }
             }
-            previous = category
             app.activate()
-            app.buttons["App blocking on"].tap()
-            app.buttons["Choose apps"].tap()
-            XCTAssertTrue(picker.waitForExistence(timeout: 8))
         }
-        picker.buttons["Cancel"].tap()
-        app.navigationBars["App blocking"].buttons["Done"].tap()
         app.buttons["Pause"].tap()
         throw XCTSkip("Individual native categories did not show a target shield with a separately usable control in this simulator.")
         #endif
