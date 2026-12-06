@@ -3,6 +3,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct HistoryView: View {
+    let openFocus: () -> Void
     @EnvironmentObject private var store: JournalStore
     @Environment(\.calendar) private var calendar
     @Environment(\.timeZone) private var timeZone
@@ -84,7 +85,7 @@ struct HistoryView: View {
             .navigationTitle("History")
             .navigationDestination(for: String.self) { id in
                 if let entry = store.journal.sessions.first(where: { $0.id == id }) {
-                    SessionNoteEditor(entry: entry)
+                    SessionNoteEditor(entry: entry, openFocus: openFocus)
                 }
             }
             .toolbar {
@@ -129,8 +130,11 @@ private struct SessionNoteEditor: View {
     @State private var note: String
     let entry: FocusEntry
 
-    init(entry: FocusEntry) {
+    let openFocus: () -> Void
+
+    init(entry: FocusEntry, openFocus: @escaping () -> Void) {
         self.entry = entry
+        self.openFocus = openFocus
         _note = State(initialValue: entry.note ?? "")
     }
 
@@ -151,6 +155,23 @@ private struct SessionNoteEditor: View {
                         .tint(FocusStyle.metal)
                         .accessibilityLabel("Where should I pick up?")
                         .accessibilityIdentifier("history.note")
+                }
+                if let id = entry.taskID, let task = store.journal.tasks.first(where: { $0.id == id && !$0.done }),
+                   store.journal.active == nil || store.journal.active?.taskID == id {
+                    let running = store.journal.active != nil
+                    let title = running ? "Return to focus" : (task.day == Journal.dayKey(.now) ? "Resume task" : "Move to Today and resume")
+                    Button {
+                        let saved = store.change { journal in
+                            journal.updateSessionNote(id: entry.id, note: note)
+                            journal.startPlannedTask(id, at: .now)
+                        }
+                        if saved, store.journal.active?.taskID == id {
+                            dismiss()
+                            openFocus()
+                        }
+                    } label: { Label(title, systemImage: "play.fill") }
+                    .nativeActionStyle().controlSize(.large)
+                    .accessibilityHint("Keeps this note and opens the task’s focus session")
                 }
             }
             .frame(maxWidth: 540, alignment: .leading)

@@ -112,7 +112,7 @@ struct RootView: View {
                         .tabItem { Label("Today", systemImage: "sun.max") }.tag(AppTab.today)
                     FocusView(tab: $tab, alertsEnabled: $alertsEnabled)
                         .tabItem { Label("Focus", systemImage: "timer") }.tag(AppTab.focus)
-                    HistoryView()
+                    HistoryView(openFocus: { tab = .focus })
                         .tabItem { Label("History", systemImage: "clock.arrow.circlepath") }.tag(AppTab.history)
                 }
             }

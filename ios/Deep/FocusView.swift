@@ -58,7 +58,7 @@ struct FocusView: View {
                                             }
                                         }
                                     }
-                                    if let task, !task.steps.isEmpty || task.note != nil || task.link != nil || task.dueDay != nil {
+                                    if let task, !task.steps.isEmpty || task.note != nil || task.link != nil || task.dueDay != nil || store.journal.pickup(for: task) != task.title {
                                         Button("Task details", systemImage: "list.bullet") { sheet = .details }
                                     }
                                     Button("Jot a task", systemImage: "square.and.pencil") { sheet = .jot }
@@ -226,6 +226,10 @@ struct TaskDetailsSheet: View {
                                 }
                             }
                         }
+                    }
+                    let pickup = store.journal.pickup(for: task)
+                    if pickup != task.title && pickup != task.note && !task.steps.contains(where: { !$0.done && $0.text == pickup }) {
+                        Section("Where to pick up") { Text(pickup) }
                     }
                     if !task.steps.isEmpty {
                         Section("Checklist") {

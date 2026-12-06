@@ -240,6 +240,10 @@ final class FirstSessionTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Revise the introduction"].exists)
         photograph(app, "Focus on one task")
         app.buttons["Session options"].tap()
+        app.buttons["Task details"].tap()
+        XCTAssertTrue(app.staticTexts["Compare the two sources in paragraph three."].waitForExistence(timeout: 5))
+        app.navigationBars["Task details"].buttons["Done"].tap()
+        app.buttons["Session options"].tap()
         app.buttons["Finish session"].tap()
         let note = app.descendants(matching: .any).matching(identifier: "review.nextStep").firstMatch
         note.tap()
