@@ -1,6 +1,6 @@
 import Foundation
 
-struct AgendaEvent: Identifiable {
+struct AgendaEvent: Identifiable, Equatable {
     let id: String
     let title: String
     let start: Date

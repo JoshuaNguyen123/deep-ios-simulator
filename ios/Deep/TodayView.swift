@@ -1,12 +1,16 @@
+import EventKit
 import SwiftUI
 
 struct TodayView: View {
     @EnvironmentObject private var store: JournalStore
+    @EnvironmentObject private var planning: ApplePlanning
+    @Environment(\.scenePhase) private var scenePhase
     @Binding var tab: AppTab
     @State private var configuringBlocking = false
     @State private var adding = false
     @SceneStorage("deep.dismissedPickup") private var dismissedPickup = ""
     @State private var earlierExpanded = false
+    @State private var calendarEvents: [AgendaEvent] = []
     @SceneStorage("deep.quickStartTitle") private var quickTitle = ""
     @AccessibilityFocusState private var headingFocused: Bool
 
@@ -29,12 +33,14 @@ struct TodayView: View {
                     Section {
                         if let live {
                             TodayFeature(title: live.title, actionTitle: "Return to focus", symbol: "timer",
+                                         calendarEvents: $calendarEvents, date: timeline.date,
                                          headingFocus: $headingFocused) { _, _ in tab = .focus }
                         } else if let task = selected ?? continuation {
                             let pickup = store.journal.pickup(for: task)
                             TodayFeature(title: task.title, note: pickup == task.title ? nil : pickup,
                                          actionTitle: continuation == nil ? "Begin focus" : "Continue",
                                          symbol: "play.fill", minutes: task.minutes,
+                                         calendarEvents: $calendarEvents, date: timeline.date,
                                          headingFocus: $headingFocused) { duration, _ in
                                 let saved = store.change { journal in
                                     if continuation != nil { journal.continueTask(taskID: task.id, minutes: duration, at: .now) }
@@ -44,7 +50,8 @@ struct TodayView: View {
                             }.id(task.id)
                         } else {
                             TodayFeature(title: "What will you work on?", draft: $quickTitle, actionTitle: "Start focus",
-                                         symbol: "play.fill", minutes: 25, headingFocus: $headingFocused) { duration, preferred in
+                                         symbol: "play.fill", minutes: 25, calendarEvents: $calendarEvents,
+                                         date: timeline.date, headingFocus: $headingFocused) { duration, preferred in
                                 let saved = store.change {
                                     $0.addTask(title: quickTitle, minutes: preferred ?? 25, steps: [], startImmediately: true,
                                                initialBlockMinutes: duration, now: .now)
@@ -120,6 +127,7 @@ struct TodayView: View {
                     }
                 }
                 .listStyle(.insetGrouped)
+                .task(id: store.journal.calendarEnabled == true ? day : nil) { reloadCalendar() }
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
                         NavigationLink { PlanView() } label: { Label("Plan", systemImage: "calendar") }
@@ -131,16 +139,25 @@ struct TodayView: View {
                 }
             }
             .navigationTitle("Today")
+            .onChange(of: scenePhase) { _, phase in if phase == .active { reloadCalendar() } }
+            .onReceive(NotificationCenter.default.publisher(for: .EKEventStoreChanged).receive(on: RunLoop.main)) { _ in
+                if scenePhase == .active { reloadCalendar() }
+            }
             .sheet(isPresented: $configuringBlocking) { BlockingSettings() }
             .sheet(isPresented: $adding) {
                 AddTaskView(initialTitle: quickTitle) { quickTitle = "" }.presentationDragIndicator(.visible)
             }
         }
     }
+
+    private func reloadCalendar() {
+        let next = store.journal.calendarEnabled == true ? planning.focusEvents(at: .now) : []
+        if calendarEvents != next { calendarEvents = next }
+    }
 }
 
 private struct TodayFeature: View {
-    @EnvironmentObject private var store: JournalStore
+    @EnvironmentObject private var planning: ApplePlanning
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.verticalSizeClass) private var verticalSize
@@ -150,6 +167,8 @@ private struct TodayFeature: View {
     let actionTitle: String
     let symbol: String
     var minutes: Int? = nil
+    @Binding var calendarEvents: [AgendaEvent]
+    let date: Date
     let headingFocus: AccessibilityFocusState<Bool>.Binding
     let action: (_ blockMinutes: Int?, _ preferredMinutes: Int?) -> Void
     @State private var chosenMinutes: Int?
@@ -212,8 +231,20 @@ private struct TodayFeature: View {
                 }
             }
             .padding(.top, 16)
-            if store.journal.calendarEnabled == true, let duration, canStart {
-                CalendarFitButton(targetMinutes: duration) { fitted in action(fitted, duration) }
+            if let duration, canStart, let gap = FocusGap.beforeNextEvent(in: calendarEvents, at: date, targetMinutes: duration) {
+                Button {
+                    let now = Date()
+                    let events = planning.focusEvents(at: now)
+                    if calendarEvents != events { calendarEvents = events }
+                    if let current = FocusGap.beforeNextEvent(in: events, at: now, targetMinutes: duration),
+                       current.event.id == gap.event.id { action(current.minutes, duration) }
+                } label: {
+                    Label("Fit \(gap.minutes) min before \(gap.event.title)", systemImage: "calendar.badge.clock")
+                        .font(.subheadline).multilineTextAlignment(.leading).frame(minHeight: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("focus.fitBeforeEvent")
+                .accessibilityHint("Starts one shorter focus session")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

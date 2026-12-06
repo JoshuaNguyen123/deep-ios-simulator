@@ -63,7 +63,18 @@ final class ApplePlanning: ObservableObject {
     }
 
     func agenda(on day: Date) -> [AgendaEvent] {
-        guard hasAccess(.event), let interval = Calendar.autoupdatingCurrent.dateInterval(of: .day, for: day) else { return [] }
+        guard let interval = Calendar.autoupdatingCurrent.dateInterval(of: .day, for: day) else { return [] }
+        return agenda(in: interval)
+    }
+
+    func focusEvents(at date: Date) -> [AgendaEvent] {
+        let calendar = Calendar.autoupdatingCurrent
+        guard let end = calendar.date(byAdding: .day, value: 2, to: calendar.startOfDay(for: date)) else { return [] }
+        return agenda(in: DateInterval(start: date, end: end))
+    }
+
+    private func agenda(in interval: DateInterval) -> [AgendaEvent] {
+        guard hasAccess(.event) else { return [] }
         let predicate = events.predicateForEvents(withStart: interval.start, end: interval.end, calendars: nil)
         return events.events(matching: predicate).filter { $0.status != .canceled && $0.startDate < interval.end && $0.endDate > interval.start }
             .map {
