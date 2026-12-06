@@ -66,6 +66,8 @@ struct HistoryView: View {
                                             }
                                         }
                                         .padding(.vertical, 4)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .contentShape(Rectangle())
                                     }
                                     .accessibilityIdentifier("history.entry")
                                     .accessibilityHint("Opens the pickup note for editing")

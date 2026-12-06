@@ -131,7 +131,11 @@ final class FirstSessionTests: XCTestCase {
         let eveningEntry = app.descendants(matching: .any).matching(identifier: "history.entry")
             .matching(NSPredicate(format: "label CONTAINS %@", "Read the field notes")).firstMatch
         if !eveningEntry.isHittable { app.swipeUp() }
-        eveningEntry.tap()
+        // Use the empty trailing portion of the row, as a user can after closing the keyboard.
+        let keyboardGone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"),
+                                                      object: app.keyboards.firstMatch)
+        wait(for: [keyboardGone], timeout: 5)
+        eveningEntry.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)).tap()
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         XCTAssertEqual(field.value as? String, "Return to the last interview.")
         photograph(app, "Evening session note")
