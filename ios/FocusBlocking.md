@@ -2,6 +2,17 @@
 
 Open the shield on Today or **Session options → App blocking** during a session. Allow individual Screen Time access, choose apps in Apple’s picker, and save. Deep keeps the selected tokens on the device. Pausing releases the shields, resuming reapplies them, and finishing early releases them before session review. Turning off **Block during focus** keeps the selection for later.
 
+## Try the simulator build
+
+A passing manual **iPhone simulator** workflow uploads **Deep-iPhone-Simulator** from the light-appearance run. Unzip the artifact and its inner `Deep-Simulator.zip`. With a compatible iPhone simulator booted on a Mac, install and open the app from the folder containing `Deep.app`.
+
+```sh
+xcrun simctl install booted Deep.app
+xcrun simctl launch booted com.example.DeepFocus
+```
+
+The manual workflow also offers a compact iOS 18 configuration. Simulator tests cover the permission flow, timer, calendar fitting, session recovery and Screen Time schedule calculation. Physical-device testing establishes whether iOS shields and releases another installed app.
+
 ## Signing on an iPhone
 
 Set the project build setting `DEEP_BUNDLE_IDENTIFIER` to your registered app identifier. The monitor uses the suffix `.FocusMonitor`. Set the development team for the app and extensions. Register the App Group from `DEEP_APP_GROUP` and enable that group and Family Controls for both Deep and DeepFocusMonitor. Both targets already point to the shared entitlements file. The Lock Screen widget uses its existing capabilities. TestFlight and App Store distribution require Apple’s Family Controls distribution approval for the app and its Screen Time extension. [Apple’s distribution instructions](https://developer.apple.com/documentation/familycontrols/requesting-the-family-controls-entitlement)

@@ -68,7 +68,9 @@ jobs:
           test "$("$plist" -c 'Print :DeepAppGroup' "$monitor/Info.plist")" = "$group"
           xcrun simctl install "$device_id" "$app"
           xcrun simctl install "$device_id" "$products/DeepUITests-Runner.app"
-          for bundle in com.example.DeepFocus com.example.DeepFocus.UITests.xctrunner; do
+          app_id=$("$plist" -c 'Print :CFBundleIdentifier' "$app/Info.plist")
+          runner_id=$("$plist" -c 'Print :CFBundleIdentifier' "$products/DeepUITests-Runner.app/Info.plist")
+          for bundle in "$app_id" "$runner_id"; do
             xcrun simctl privacy "$device_id" grant calendar "$bundle"
             xcrun simctl privacy "$device_id" grant reminders "$bundle"
           done
