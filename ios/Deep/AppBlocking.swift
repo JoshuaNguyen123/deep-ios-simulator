@@ -33,6 +33,13 @@ final class AppBlocking: ObservableObject {
         } catch { problem = "Deep couldn’t save the selection. Please choose the apps again." }
     }
 
+    func forgetRevokedSelection() {
+        guard !selection.isEmptySelection || enabled else { return }
+        UserDefaults.standard.removeObject(forKey: Self.selectionKey)
+        selection = FamilyActivitySelection()
+        setEnabled(false)
+    }
+
     func setEnabled(_ value: Bool) {
         enabled = value
         UserDefaults.standard.set(value, forKey: Self.enabledKey)
@@ -63,6 +70,7 @@ final class AppBlocking: ObservableObject {
                 let store = FocusShieldStore.settings
                 store.shield.applications = selection.applicationTokens.isEmpty ? nil : selection.applicationTokens
                 store.shield.applicationCategories = selection.categoryTokens.isEmpty ? nil : .specific(selection.categoryTokens)
+                store.shield.webDomainCategories = selection.categoryTokens.isEmpty ? nil : .specific(selection.categoryTokens)
                 store.shield.webDomains = selection.webDomainTokens.isEmpty ? nil : selection.webDomainTokens
             }
             armedFocus = focus
@@ -140,7 +148,7 @@ struct BlockingSettings: View {
                         }.disabled(asking)
                     }
                 } footer: {
-                    Text("Choose the apps to shield while a focus timer runs. Pausing or finishing the session releases them.")
+                    Text("Screen Time shields the apps, categories and websites you select while a focus timer runs. Pausing or finishing releases them.")
                 }
                 if let text = message ?? blocking.problem {
                     Section {
@@ -178,12 +186,10 @@ struct BlockingSettings: View {
         asking = true
         defer { asking = false }
         do {
+            blocking.forgetRevokedSelection()
             try await access.requestAuthorization(for: .individual)
             message = nil
             if access.authorizationStatus == .approved {
-                // Revoking Family Controls invalidates the old opaque tokens.
-                // Ask for a fresh selection after reauthorization.
-                blocking.save(FamilyActivitySelection())
                 draft = FamilyActivitySelection()
                 picking = true
             }

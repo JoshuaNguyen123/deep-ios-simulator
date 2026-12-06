@@ -119,7 +119,10 @@ struct RootView: View {
         }
         .environmentObject(planning)
         .environmentObject(blocking)
-        .onChange(of: screenTime.authorizationStatus) { _, _ in syncBlocking() }
+        .onChange(of: screenTime.authorizationStatus) { previous, current in
+            if previous == .approved && current != .approved { blocking.forgetRevokedSelection() }
+            syncBlocking()
+        }
         .onChange(of: blocking.selection) { _, _ in syncBlocking() }
         .onChange(of: blocking.enabled) { _, _ in syncBlocking() }
         .onOpenURL { url in
@@ -176,6 +179,7 @@ struct RootView: View {
     }
 
     private func syncBlocking() {
+        if screenTime.authorizationStatus == .denied { blocking.forgetRevokedSelection() }
         blocking.sync(store.loadFailed ? nil : store.journal.active, authorized: screenTime.authorizationStatus == .approved)
     }
 
