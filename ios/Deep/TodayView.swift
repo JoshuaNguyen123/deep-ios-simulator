@@ -3,6 +3,7 @@ import SwiftUI
 struct TodayView: View {
     @EnvironmentObject private var store: JournalStore
     @Binding var tab: AppTab
+    @State private var configuringBlocking = false
     @State private var adding = false
     @State private var earlierExpanded = false
     @SceneStorage("deep.quickStartTitle") private var quickTitle = ""
@@ -94,11 +95,13 @@ struct TodayView: View {
                         NavigationLink { PlanView() } label: { Label("Plan", systemImage: "calendar") }
                     }
                     ToolbarItem(placement: .topBarTrailing) {
+                        Button { configuringBlocking = true } label: { Label("App blocking", systemImage: "shield") }
                         Button { adding = true } label: { Label("Add a task", systemImage: "plus") }
                     }
                 }
             }
             .navigationTitle("Today")
+            .sheet(isPresented: $configuringBlocking) { BlockingSettings() }
             .sheet(isPresented: $adding) {
                 AddTaskView(initialTitle: quickTitle) { quickTitle = "" }.presentationDragIndicator(.visible)
             }

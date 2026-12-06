@@ -59,6 +59,15 @@
 				);
 			};
 		};
+		0A201D009EDD314843FB521F /* embedRef */ = {
+			isa = PBXBuildFile;
+			fileRef = 0FC1D11363997F3CEA638A52;
+			settings = {
+				ATTRIBUTES = (
+					RemoveHeadersOnCopy,
+				);
+			};
+		};
 		F436CB024E8B1E229B0B8746 /* widgetShared/FocusActivity.swift */ = {
 			isa = PBXBuildFile;
 			fileRef = 26E5E6F9696C2DE4929162D3;
@@ -87,6 +96,18 @@
 			isa = PBXBuildFile;
 			fileRef = 74F4A0CDFB11F9E282CE6A1A;
 		};
+		09F9DCC7A9F6F209DC391003 /* AppBlocking.swift */ = {
+			isa = PBXBuildFile; fileRef = 000085013A02852372159CB9;
+		};
+		4DC3AF4AE184EA3B52E1A7CC /* FocusMonitor.swift */ = {
+			isa = PBXBuildFile; fileRef = 5638F262913D1762E1F4D330;
+		};
+		DD9B52DD54505E50B39C5E95 /* FocusShieldStore.swift */ = {
+			isa = PBXBuildFile; fileRef = 733AA03FDD44BF8E5018A0A8;
+		};
+		68957037D5695BCAC6843994 /* FocusShieldStore.swift */ = {
+			isa = PBXBuildFile; fileRef = 733AA03FDD44BF8E5018A0A8;
+		};
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -96,6 +117,13 @@
 			proxyType = 1;
 			remoteGlobalIDString = 8AC140CEB6CA8D6E51A987A9;
 			remoteInfo = DeepLockScreen;
+		};
+		4FEDD489852FEBFE08E0AF54 /* proxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 244210E48437B6556980A702;
+			proxyType = 1;
+			remoteGlobalIDString = 9796809F7DAE482D3123C165;
+			remoteInfo = DeepFocusMonitor;
 		};
 		73B69D2BCB0D23FBB61E5EB9 /* testAppProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -113,6 +141,7 @@
 			dstPath = "";
 			dstSubfolderSpec = 13;
 			files = (
+				0A201D009EDD314843FB521F,
 				A3A861F23688FACE44E8D467,
 			);
 			name = "Embed App Extensions";
@@ -225,6 +254,13 @@
 			path = DeepLockScreen.appex;
 			sourceTree = BUILT_PRODUCTS_DIR;
 		};
+		0FC1D11363997F3CEA638A52 /* monitor-product */ = {
+			isa = PBXFileReference;
+			explicitFileType = "wrapper.app-extension";
+			includeInIndex = 0;
+			path = DeepFocusMonitor.appex;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
 		0A99D63D4A5EC173C6A7E9BB /* tests-product */ = {
 			isa = PBXFileReference;
 			explicitFileType = wrapper.cfbundle;
@@ -256,6 +292,21 @@
 			path = ApplePlanningTests.swift;
 			sourceTree = "<group>";
 		};
+		000085013A02852372159CB9 /* AppBlocking.swift */ = {
+			isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppBlocking.swift"; sourceTree = "<group>";
+		};
+		5638F262913D1762E1F4D330 /* FocusMonitor.swift */ = {
+			isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FocusMonitor.swift"; sourceTree = "<group>";
+		};
+		733AA03FDD44BF8E5018A0A8 /* FocusShieldStore.swift */ = {
+			isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FocusShieldStore.swift"; sourceTree = "<group>";
+		};
+		0200D2EE1D9E39E5E4FB440D /* FocusMonitor-Info.plist */ = {
+			isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "FocusMonitor-Info.plist"; sourceTree = "<group>";
+		};
+		3EEFAFD0C061C4A5C4DDF4DA /* FocusShield.entitlements */ = {
+			isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "FocusShield.entitlements"; sourceTree = "<group>";
+		};
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -273,12 +324,20 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		8CCE19CB840534DC607118C1 /* monitorframeworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
 		2DEE4C2F009909DDE2ACEBD3 /* groupDeep */ = {
 			isa = PBXGroup;
 			children = (
+				000085013A02852372159CB9,
 				7D9AC54C02EDA6954CA2325E,
 				97213161EED9BE8DF3897D8F,
 				60CC4688B57742E1FCC4A3C0,
@@ -296,6 +355,7 @@
 		4E3AF4C53DB87563328655DF /* groupShared */ = {
 			isa = PBXGroup;
 			children = (
+				733AA03FDD44BF8E5018A0A8,
 				26E5E6F9696C2DE4929162D3,
 			);
 			sourceTree = "<group>";
@@ -319,9 +379,20 @@
 			sourceTree = "<group>";
 			path = LockScreen;
 		};
+		56F9EF3DC3B4F847038D814F /* groupFocusMonitor */ = {
+			isa = PBXGroup;
+			children = (
+				5638F262913D1762E1F4D330,
+
+			);
+			sourceTree = "<group>";
+			path = FocusMonitor;
+		};
 		79B4CA8D1B9DE26599B7E261 /* groupConfig */ = {
 			isa = PBXGroup;
 			children = (
+				3EEFAFD0C061C4A5C4DDF4DA,
+				0200D2EE1D9E39E5E4FB440D,
 				9F1C542B10A779EB6C6C5E71,
 				4FF2CAEF0F8B6A1E7F3AB7E3,
 			);
@@ -340,6 +411,7 @@
 		75C4DA5A019819CC795449BD /* groupProducts */ = {
 			isa = PBXGroup;
 			children = (
+				0FC1D11363997F3CEA638A52,
 				681C948D238C526E9E3424E0,
 				BE4175710B03A81B1E49027A,
 				0A99D63D4A5EC173C6A7E9BB,
@@ -350,6 +422,7 @@
 		AD936FCBED631FA67E05C3EA /* group */ = {
 			isa = PBXGroup;
 			children = (
+				56F9EF3DC3B4F847038D814F,
 				2DEE4C2F009909DDE2ACEBD3,
 				4E3AF4C53DB87563328655DF,
 				67FC4D93BDDF0CE5DFFDC2B8,
@@ -375,6 +448,7 @@
 			buildRules = (
 			);
 			dependencies = (
+				8CA24B8D08711C806DE4C387,
 				F26350DAFE3F19AABFD69AC4,
 			);
 			name = Deep;
@@ -397,6 +471,23 @@
 			name = DeepLockScreen;
 			productName = DeepLockScreen;
 			productReference = BE4175710B03A81B1E49027A;
+			productType = "com.apple.product-type.app-extension";
+		};
+		9796809F7DAE482D3123C165 /* monitor */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 45E419AA3BD0723F32FC17C3;
+			buildPhases = (
+				72BCF3DC12AA32F470A06EAD,
+				8CCE19CB840534DC607118C1,
+				66FBF69C3F2653BD1314EE2C,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = DeepFocusMonitor;
+			productName = DeepFocusMonitor;
+			productReference = 0FC1D11363997F3CEA638A52;
 			productType = "com.apple.product-type.app-extension";
 		};
 		59830EBC3A4184110566BF1A /* tests */ = {
@@ -445,6 +536,7 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
+				9796809F7DAE482D3123C165,
 				A172CEDCAE47474B615C54D5,
 				8AC140CEB6CA8D6E51A987A9,
 				59830EBC3A4184110566BF1A,
@@ -468,6 +560,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		66FBF69C3F2653BD1314EE2C /* monitorresources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -475,6 +574,8 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				DD9B52DD54505E50B39C5E95,
+				09F9DCC7A9F6F209DC391003,
 				07F99B9C2A7A92E4CAC14B85,
 				228DBE5DF74BCE10025BBAE2,
 				6978A3AB36A70F511EED5CA4,
@@ -500,6 +601,17 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		72BCF3DC12AA32F470A06EAD /* monitorsources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				68957037D5695BCAC6843994,
+				4DC3AF4AE184EA3B52E1A7CC,
+
+
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		E6ED56AB314E3DD3E605699F /* testsSources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -516,6 +628,11 @@
 			isa = PBXTargetDependency;
 			target = 8AC140CEB6CA8D6E51A987A9;
 			targetProxy = 1241936D4DD3AAD68FE7BFBD;
+		};
+		8CA24B8D08711C806DE4C387 /* dependency */ = {
+			isa = PBXTargetDependency;
+			target = 9796809F7DAE482D3123C165;
+			targetProxy = 4FEDD489852FEBFE08E0AF54;
 		};
 		E4B19D753F6913819C354712 /* testAppDependency */ = {
 			isa = PBXTargetDependency;
@@ -557,6 +674,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "Config/App-Info.plist";
+				CODE_SIGN_ENTITLEMENTS = Config/FocusShield.entitlements;
 				MARKETING_VERSION = 0.1.0;
 				CURRENT_PROJECT_VERSION = 1;
 				PRODUCT_NAME = Deep;
@@ -575,6 +693,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "Config/App-Info.plist";
+				CODE_SIGN_ENTITLEMENTS = Config/FocusShield.entitlements;
 				MARKETING_VERSION = 0.1.0;
 				CURRENT_PROJECT_VERSION = 1;
 				PRODUCT_NAME = Deep;
@@ -606,6 +725,26 @@
 			};
 			name = Debug;
 		};
+		7BF84014C51F43D547F033C4 /* monitorDebug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CODE_SIGN_ENTITLEMENTS = Config/FocusShield.entitlements;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "Config/FocusMonitor-Info.plist";
+				MARKETING_VERSION = 0.1.0;
+				CURRENT_PROJECT_VERSION = 1;
+				PRODUCT_NAME = DeepFocusMonitor;
+				PRODUCT_BUNDLE_IDENTIFIER = com.example.DeepFocus.FocusMonitor;
+				TARGETED_DEVICE_FAMILY = 1;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				SKIP_INSTALL = YES;
+			};
+			name = Debug;
+		};
 		D20A933185A2F18535D467E0 /* widgetRelease */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -616,6 +755,26 @@
 				CURRENT_PROJECT_VERSION = 1;
 				PRODUCT_NAME = DeepLockScreen;
 				PRODUCT_BUNDLE_IDENTIFIER = com.example.DeepFocus.LockScreen;
+				TARGETED_DEVICE_FAMILY = 1;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				SKIP_INSTALL = YES;
+			};
+			name = Release;
+		};
+		83F90804E1A7D5EB7E3DA68D /* monitorRelease */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CODE_SIGN_ENTITLEMENTS = Config/FocusShield.entitlements;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "Config/FocusMonitor-Info.plist";
+				MARKETING_VERSION = 0.1.0;
+				CURRENT_PROJECT_VERSION = 1;
+				PRODUCT_NAME = DeepFocusMonitor;
+				PRODUCT_BUNDLE_IDENTIFIER = com.example.DeepFocus.FocusMonitor;
 				TARGETED_DEVICE_FAMILY = 1;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
@@ -681,6 +840,15 @@
 			buildConfigurations = (
 				9AD757328FBA0087E54990FE,
 				D20A933185A2F18535D467E0,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		45E419AA3BD0723F32FC17C3 /* cfgmonitor */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				7BF84014C51F43D547F033C4,
+				83F90804E1A7D5EB7E3DA68D,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

@@ -1,4 +1,5 @@
 import EventKit
+import FamilyControls
 import SwiftUI
 import UserNotifications
 
@@ -89,6 +90,8 @@ struct RootView: View {
     @AppStorage("deep.focusAlerts") private var alertsEnabled = false
     @State private var tab: AppTab = .today
     @State private var signals = SessionSignals()
+    @ObservedObject private var screenTime = AuthorizationCenter.shared
+    @StateObject private var blocking = AppBlocking()
     @StateObject private var planning = ApplePlanning()
     @State private var opened = false
     @State private var linkedTask: FocusTask?
@@ -115,6 +118,10 @@ struct RootView: View {
             }
         }
         .environmentObject(planning)
+        .environmentObject(blocking)
+        .onChange(of: screenTime.authorizationStatus) { _, _ in syncBlocking() }
+        .onChange(of: blocking.selection) { _, _ in syncBlocking() }
+        .onChange(of: blocking.enabled) { _, _ in syncBlocking() }
         .onOpenURL { url in
             guard let id = ReminderTaskURL.taskID(url), !store.loadFailed else { return }
             if let task = store.journal.tasks.first(where: { $0.id == id }) { linkedTask = task }
@@ -146,7 +153,12 @@ struct RootView: View {
         } message: { Text(store.message ?? "") }
     }
 
+    private func syncBlocking() {
+        blocking.sync(store.loadFailed ? nil : store.journal.active, authorized: screenTime.authorizationStatus == .approved)
+    }
+
     private func reconcile() {
+        syncBlocking()
         if !store.loadFailed {
             signals.sync(store.journal.active, alertsEnabled: alertsEnabled, foreground: scenePhase == .active)
         }

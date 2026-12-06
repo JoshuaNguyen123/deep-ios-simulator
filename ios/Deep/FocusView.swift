@@ -3,6 +3,7 @@ import UserNotifications
 
 struct FocusView: View {
     @EnvironmentObject private var store: JournalStore
+    @EnvironmentObject private var blocking: AppBlocking
     @Binding var tab: AppTab
     @Binding var alertsEnabled: Bool
     @AppStorage("deep.showClockFace") private var showClockFace = false
@@ -27,6 +28,12 @@ struct FocusView: View {
                                 if end != nil { elapsedSessionID = focus.id }
                             }
                         }
+                        .safeAreaInset(edge: .bottom) {
+                            if let problem = blocking.problem {
+                                Button { sheet = .blocking } label: { Text(problem).font(.footnote) }
+                                    .padding(.horizontal)
+                            }
+                        }
                         .toolbar(.hidden, for: .tabBar)
                         .toolbar {
                             ToolbarItem(placement: .topBarLeading) {
@@ -46,6 +53,7 @@ struct FocusView: View {
                                         Button("Switch task", systemImage: "arrow.left.arrow.right") { sheet = .switchTask }
                                     }
                                     Divider()
+                                    Button("App blocking", systemImage: "shield") { sheet = .blocking }
                                     Toggle("Clock face", isOn: $showClockFace)
                                         .menuActionDismissBehavior(.enabled)
                                     Toggle("Notify when finished", isOn: Binding(get: { alertsEnabled }, set: setAlerts))
@@ -71,6 +79,8 @@ struct FocusView: View {
             .sheet(item: $sheet) { destination in
                 if let focus = store.journal.active {
                     switch destination {
+                    case .blocking:
+                        BlockingSettings()
                     case .switchTask:
                         SwitchTaskView(sessionID: focus.id).presentationDragIndicator(.visible)
                     case .details:
@@ -100,7 +110,7 @@ struct FocusView: View {
 }
 
 private enum SessionSheet: String, Identifiable {
-    case switchTask, details, jot
+    case switchTask, details, jot, blocking
     var id: Self { self }
 }
 
