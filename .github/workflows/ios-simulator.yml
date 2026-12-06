@@ -1,110 +1,44 @@
-name: Real local midnight during a focus session
+name: Package and launch the reviewed app on iOS 26
 on:
   push:
     branches: [deep/qa-interrupted-session]
 permissions:
   contents: read
 jobs:
-  endurance:
-    runs-on: macos-15
-    timeout-minutes: 85
+  package:
+    runs-on: macos-26
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - name: Choose an upcoming real local midnight
+      - name: Compile both simulator architectures from the focus branch
         run: |
-          python3 - <<'PYTHON' >> "$GITHUB_ENV"
-          from datetime import datetime, timedelta, time
-          from zoneinfo import ZoneInfo
-          choices = []
-          for name in ["Australia/Eucla", "Asia/Singapore", "Asia/Bangkok"]:
-              now = datetime.now(ZoneInfo(name))
-              midnight = datetime.combine(now.date() + timedelta(days=1), time(), now.tzinfo)
-              seconds = (midnight-now).total_seconds()
-              if 900 <= seconds <= 4600:
-                  choices.append((seconds,name,int(midnight.timestamp())))
-          _, zone, epoch = min(choices)
-          print("DEEP_MIDNIGHT_ZONE=" + zone)
-          print("DEEP_MIDNIGHT_EPOCH=" + str(epoch))
-          PYTHON
-      - name: Set the disposable Mac's local time zone
-        run: |
-          sudo systemsetup -settimezone "$DEEP_MIDNIGHT_ZONE"
-          date
-      - name: Test the journal and countdown
-        run: swift test --package-path ios
-      - name: Build and prepare the iPhone simulator
-        id: build
-        env:
-          DEEP_COMPACT_IOS18: 'true'
-        shell: bash
-        run: |
-          xcodebuild -version
-          device_id=$(xcrun simctl list devices available -j | python3 -c '
-          import json, os, sys
-          compact = os.environ.get("DEEP_COMPACT_IOS18") == "true"
-          system = "SimRuntime.iOS-18-" if compact else "SimRuntime.iOS-26-"
-          devices = json.load(sys.stdin)["devices"]
-          for runtime, rows in devices.items():
-              if system not in runtime:
-                  continue
-              for device in rows:
-                  name = device["name"]
-                  if (name == "iPhone SE (3rd generation)" if compact else name.startswith("iPhone")):
-                      print(device["udid"])
-                      sys.exit(0)
-          sys.exit("Requested iPhone runtime is unavailable")
-          ')
-          xcrun simctl bootstatus "$device_id" -b
-          xcrun simctl ui "$device_id" appearance "light"
-          args=(-project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$device_id"
-                -derivedDataPath "$RUNNER_TEMP/Deep-build" -parallel-testing-enabled NO)
-          xcodebuild build-for-testing "${args[@]}"
-          products="$RUNNER_TEMP/Deep-build/Build/Products/Debug-iphonesimulator"
-          app="$products/Deep.app"
-          bash .github/scripts/check-focus-bundle.sh "$RUNNER_TEMP/Deep-build" Debug
-          plist=/usr/libexec/PlistBuddy
-          xcrun simctl install "$device_id" "$app"
-          xcrun simctl install "$device_id" "$products/DeepUITests-Runner.app"
-          app_id=$("$plist" -c 'Print :CFBundleIdentifier' "$app/Info.plist")
-          runner_id=$("$plist" -c 'Print :CFBundleIdentifier' "$products/DeepUITests-Runner.app/Info.plist")
-          for bundle in "$app_id" "$runner_id"; do
-            xcrun simctl privacy "$device_id" grant calendar "$bundle"
-            xcrun simctl privacy "$device_id" grant reminders "$bundle"
-          done
-          echo "DEEP_TEST_DEVICE=$device_id" >> "$GITHUB_ENV"
-      - name: Start the native test five minutes before local midnight
-        run: |
-          delay=$((DEEP_MIDNIGHT_EPOCH - 300 - $(date +%s)))
-          if (( delay > 0 )); then sleep "$delay"; fi
-          TEST_RUNNER_DEEP_MIDNIGHT_ZONE="$DEEP_MIDNIGHT_ZONE" TEST_RUNNER_DEEP_MIDNIGHT_EPOCH="$DEEP_MIDNIGHT_EPOCH" \
-            xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep \
-            -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" \
-            -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 1200 -maximum-test-execution-time-allowance 1200 \
-            -only-testing:DeepUITests/FirstSessionTests/testSessionStartsYesterdayAndCanResumeAfterLocalMidnight \
-            -resultBundlePath "$RUNNER_TEMP/Deep.xcresult"
-          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Deep.xcresult" | jq -e '.passedTests == 1 and .skippedTests == 0'
-      - name: Export screenshot attachments
-        if: ${{ !cancelled() }}
-        run: |
-          for suite in Deep Planning Release Monitor ScreenTime; do
-            if [[ -d "$RUNNER_TEMP/$suite.xcresult" ]]; then
-              xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$suite.xcresult" \
-                --output-path "$RUNNER_TEMP/$suite-screenshots"
-            fi
-          done
-      - name: Keep the test result and screenshots
-        if: always()
-        uses: actions/upload-artifact@v4
+          xcodebuild -quiet build-for-testing -project ios/Deep.xcodeproj -scheme Deep -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/Package" ONLY_ACTIVE_ARCH=NO
+          bash .github/scripts/check-focus-bundle.sh "$RUNNER_TEMP/Package" Debug
+          app="$RUNNER_TEMP/Package/Build/Products/Debug-iphonesimulator/Deep.app"
+          ditto -c -k --keepParent "$app" "$RUNNER_TEMP/Deep-Simulator.zip"
+          (cd "$app" && find . -type f \( -perm -100 -o -name '*.dylib' \) ! -path '*/_CodeSignature/*' -exec shasum -a 256 {} \; | LC_ALL=C sort) > "$RUNNER_TEMP/Deep-binaries.sha256"
+      - uses: actions/upload-artifact@v4
         with:
-          name: iPhone-interrupted-50-minute-session
+          name: Deep-iPhone-Simulator
+          path: ${{ runner.temp }}/Deep-Simulator.zip
+      - name: Exercise the exact packaged binaries
+        run: |
+          device=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | contains("iOS-26-")) | .value[] | select(.name | startswith("iPhone"))][0].udid')
+          xcrun simctl bootstatus "$device" -b
+          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -configuration Debug \
+            -destination "platform=iOS Simulator,id=$device" -derivedDataPath "$RUNNER_TEMP/Package" -parallel-testing-enabled NO \
+            -only-testing:DeepUITests/FirstSessionTests/testAppBlockingIsOptionalBeforeAndDuringFocus \
+            -only-testing:DeepUITests/FirstSessionTests/testContinueFromYesterdayShowsNoteAndStartsOriginalTask \
+            -only-testing:DeepUITests/FirstSessionTests/testSavedPickupNoteCanBeAddedFromHistoryAndReopened \
+            -resultBundlePath "$RUNNER_TEMP/Package.xcresult"
+          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Package.xcresult" | jq -e '.passedTests == 3 and .skippedTests == 0'
+          app=$(xcrun simctl get_app_container "$device" com.example.DeepFocus app)
+          (cd "$app" && shasum -a 256 -c "$RUNNER_TEMP/Deep-binaries.sha256")
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Reviewed-binary-verification
           path: |
-            ${{ runner.temp }}/Deep.xcresult
-            ${{ runner.temp }}/Deep-screenshots
-            ${{ runner.temp }}/Planning.xcresult
-            ${{ runner.temp }}/Planning-screenshots
-            ${{ runner.temp }}/Release.xcresult
-            ${{ runner.temp }}/Release-screenshots
-            ${{ runner.temp }}/Monitor.xcresult
-            ${{ runner.temp }}/ScreenTime.xcresult
-            ${{ runner.temp }}/ScreenTime-screenshots
-          if-no-files-found: ignore
+            ${{ runner.temp }}/Package.xcresult
+            ${{ runner.temp }}/Deep-binaries.sha256

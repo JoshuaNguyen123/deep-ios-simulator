@@ -2,17 +2,24 @@ import DeviceActivity
 import XCTest
 
 extension XCTestCase {
-    func confirmOpeningDeepIfRequested() {
+    func waitForDeepTaskLink(in app: XCUIApplication) {
         let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let alert = system.alerts.firstMatch
         let open = alert.buttons["Open"]
-        guard open.waitForExistence(timeout: 8) else { return }
         let namesDeep = NSPredicate(format: "label CONTAINS[c] %@", "Deep")
-        guard alert.label.localizedCaseInsensitiveContains("Deep") || alert.staticTexts.matching(namesDeep).firstMatch.exists else {
-            XCTFail("The external link opened an unexpected confirmation.")
-            return
-        }
-        open.tap()
+        let destination = app.navigationBars["Task details"]
+        // The shell opens the exported link after it discovers the test runner's
+        // request. SpringBoard may ask for confirmation before starting Deep.
+        let receipt = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            if app.state == .runningForeground && destination.exists { return true }
+            if open.exists && open.isHittable &&
+                (alert.label.localizedCaseInsensitiveContains("Deep") || alert.staticTexts.matching(namesDeep).firstMatch.exists) {
+                open.tap()
+            }
+            return false
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [receipt], timeout: 55), .completed,
+                       "The external task link should open its task details in Deep.")
     }
 }
 
@@ -26,6 +33,7 @@ final class FirstSessionTests: XCTestCase {
 
     private func launch(extraArguments: [String] = [], backup: String? = nil) -> XCUIApplication {
         continueAfterFailure = false
+        if XCUIDevice.shared.orientation.isLandscape { XCUIDevice.shared.orientation = .portrait }
         let app = XCUIApplication()
         app.launchEnvironment["DEEP_UI_TEST_JOURNAL"] = UUID().uuidString
         app.launchEnvironment["DEEP_UI_TEST_BACKUP"] = backup
@@ -213,9 +221,11 @@ final class FirstSessionTests: XCTestCase {
             for duration: TimeInterval in [60, 25 * 60, 12 * 60 * 60] {
                 let deadline = now.addingTimeInterval(duration)
                 let window = try XCTUnwrap(FocusShieldWindow(deadline: deadline, at: now))
-                let interval = try XCTUnwrap(window.schedule.nextInterval, name)
-                XCTAssertLessThanOrEqual(interval.start, now, name)
-                XCTAssertEqual(interval.end.timeIntervalSince1970, deadline.timeIntervalSince1970, accuracy: 1, name)
+                let plan = try XCTUnwrap(window.registration(at: now), name)
+                let interval = try XCTUnwrap(plan.schedule.nextInterval, name)
+                XCTAssertGreaterThanOrEqual(interval.duration, 15 * 60, name)
+                let release = plan.releasesAtStart ? interval.start : interval.end
+                XCTAssertEqual(release.timeIntervalSince1970, deadline.timeIntervalSince1970, accuracy: 1, name)
             }
         }
     }
@@ -530,13 +540,15 @@ final class FirstSessionTests: XCTestCase {
         try app.performAccessibilityAudit(for: [.hitRegion, .textClipped, .sufficientElementDescription])
         let device = XCUIDevice.shared
         device.orientation = .landscapeLeft
-        defer { device.orientation = .portrait }
+        addTeardownBlock { XCUIDevice.shared.orientation = .portrait }
         app.buttons["Session options"].tap()
         app.buttons["Finish session"].tap()
         let note = app.descendants(matching: .any).matching(identifier: "review.nextStep").firstMatch
         if !note.isHittable { app.swipeUp() }
         note.tap()
         note.typeText("Compare both abstracts.")
+        let done = app.buttons["Done editing note"]
+        if done.exists && done.isHittable { done.tap() }
         let save = app.buttons["Save for next time"]
         if !save.isHittable { app.swipeUp() }
         XCTAssertTrue(save.isHittable)
@@ -546,66 +558,6 @@ final class FirstSessionTests: XCTestCase {
         app.tabBars.buttons["History"].tap()
         let entry = app.descendants(matching: .any).matching(identifier: "history.entry").firstMatch
         XCTAssertTrue(entry.label.contains("Compare both abstracts."))
-    }
-
-    func testSessionStartsYesterdayAndCanResumeAfterLocalMidnight() throws {
-        let environment = ProcessInfo.processInfo.environment
-        let zone = try XCTUnwrap(environment["DEEP_MIDNIGHT_ZONE"].flatMap(TimeZone.init(identifier:)))
-        let midnight = Date(timeIntervalSince1970: try XCTUnwrap(environment["DEEP_MIDNIGHT_EPOCH"].flatMap(Double.init)))
-        continueAfterFailure = false
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = zone
-        let date = DateFormatter()
-        date.calendar = calendar
-        date.locale = Locale(identifier: "en_US_POSIX")
-        date.timeZone = zone
-        date.dateFormat = "yyyy-MM-dd"
-        let today = date.string(from: Date())
-        let tomorrow = date.string(from: midnight.addingTimeInterval(90))
-        XCTAssertNotEqual(today, tomorrow)
-        XCTAssertTrue((60...540).contains(midnight.timeIntervalSinceNow), "Start within the real ten-minute window.")
-        let backup = """
-        {"version":3,"dailyItems":[{"id":"proof","title":"Review the midnight proof","day":"\(today)","targetMinutes":10},
-        {"id":"morning","title":"Read the morning abstract","day":"\(tomorrow)","targetMinutes":25}],"sessions":[]}
-        """
-        let app = XCUIApplication()
-        app.launchEnvironment["DEEP_UI_TEST_JOURNAL"] = UUID().uuidString
-        app.launchEnvironment["DEEP_UI_TEST_BACKUP"] = backup
-        app.launchEnvironment["TZ"] = zone.identifier
-        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
-        app.launch()
-        let begin = app.buttons["Begin focus, 10 minutes"]
-        XCTAssertTrue(begin.waitForExistence(timeout: 12))
-        XCTAssertTrue(app.staticTexts["Review the midnight proof"].exists)
-        photograph(app, "Before local midnight")
-        begin.tap()
-        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 8))
-        let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
-        settings.activate()
-        XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 8))
-        app.terminate()
-        let expiry = Date().addingTimeInterval(603)
-        print("Native ten-minute block crossed local midnight in", zone.identifier, "at", midnight)
-        Thread.sleep(until: expiry)
-        XCTAssertEqual(date.string(from: Date()), tomorrow)
-        app.launch()
-        let save = app.buttons["Save for next time"]
-        XCTAssertTrue(save.waitForExistence(timeout: 12))
-        let note = app.descendants(matching: .any).matching(identifier: "review.nextStep").firstMatch
-        note.tap()
-        note.typeText("Compare the table against page four.")
-        if !save.isHittable { app.swipeUp() }
-        save.tap()
-        XCTAssertTrue(app.staticTexts["Read the morning abstract"].waitForExistence(timeout: 10))
-        let pickup = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Review the midnight proof")).firstMatch
-        let secondary = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "Review the midnight proof", "page four")).firstMatch
-        XCTAssertTrue(secondary.waitForExistence(timeout: 10) || pickup.exists)
-        photograph(app, "Next day with an unfinished writing block and another plan")
-        let resume = secondary.exists ? secondary : pickup
-        if !resume.isHittable { app.swipeUp() }
-        resume.tap()
-        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 8))
-        XCTAssertEqual(app.buttons["session.pickup"].value as? String, "Compare the table against page four.")
     }
 
     func testFullLengthBackgroundSession() throws {

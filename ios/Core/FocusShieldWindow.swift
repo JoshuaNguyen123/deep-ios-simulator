@@ -9,6 +9,7 @@ import DeviceActivity
 struct FocusShieldWindow {
     let start: DateComponents
     let end: DateComponents
+    let releaseWindowEnd: DateComponents
     let deadline: Date
 
     init?(deadline: Date, at now: Date) {
@@ -23,11 +24,25 @@ struct FocusShieldWindow {
         let units: Set<Calendar.Component> = [.calendar, .timeZone, .year, .month, .day, .hour, .minute, .second]
         start = calendar.dateComponents(units, from: startDate)
         end = calendar.dateComponents(units, from: endDate)
+        releaseWindowEnd = calendar.dateComponents(units, from: endDate.addingTimeInterval(16 * 60))
     }
 
     #if os(iOS)
-    var schedule: DeviceActivitySchedule {
-        DeviceActivitySchedule(intervalStart: start, intervalEnd: end, repeats: false)
+    func registration(at now: Date) -> (schedule: DeviceActivitySchedule, releasesAtStart: Bool)? {
+        guard deadline > now else { return nil }
+        let current = DeviceActivitySchedule(intervalStart: start, intervalEnd: end, repeats: false)
+        if let interval = current.nextInterval, interval.start <= now,
+           abs(interval.end.timeIntervalSince(deadline)) <= 1 {
+            return (current, false)
+        }
+
+        // Some system versions only report intervals which have not started.
+        // Apply shields now and use a future interval's start as the release.
+        let future = DeviceActivitySchedule(intervalStart: end, intervalEnd: releaseWindowEnd, repeats: false)
+        if let interval = future.nextInterval, abs(interval.start.timeIntervalSince(deadline)) <= 1 {
+            return (future, true)
+        }
+        return nil
     }
     #endif
 }

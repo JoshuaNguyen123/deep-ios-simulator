@@ -16,7 +16,7 @@ final class ReleaseUpgradeTests: XCTestCase {
         let request = FileManager.default.temporaryDirectory.appendingPathComponent(requestID.uuidString)
         defer { try? FileManager.default.removeItem(at: request) }
         try Data("deepfocus://task?id=A495218E-84A0-4386-8FFE-366A9693ADA5".utf8).write(to: request, options: .atomic)
-        confirmOpeningDeepIfRequested()
+        waitForDeepTaskLink(in: app)
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20))
         XCTAssertTrue(app.navigationBars["Task details"].waitForExistence(timeout: 12))
         XCTAssertTrue(app.staticTexts["Revise the methods section"].exists)
