@@ -187,14 +187,18 @@ final class FirstSessionTests: XCTestCase {
 
     func testFirstLaunchStartsDirectlyFromToday() {
         let app = launch()
-        let start = app.buttons["Start 25 min"]
+        let start = app.buttons["Start focus, 25 minutes"]
         let title = app.textFields["today.quickTitle"]
         XCTAssertTrue(start.waitForExistence(timeout: 5))
         XCTAssertFalse(start.isEnabled)
         photograph(app, "First session setup")
         title.tap()
         title.typeText("Revise the introduction")
-        start.tap()
+        app.buttons["session.duration"].tap()
+        app.buttons["10 min"].tap()
+        let shorter = app.buttons["Start focus, 10 minutes"]
+        XCTAssertTrue(shorter.isEnabled)
+        shorter.tap()
         XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Revise the introduction"].exists)
         app.terminate()

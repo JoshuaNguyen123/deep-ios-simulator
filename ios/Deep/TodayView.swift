@@ -43,10 +43,10 @@ struct TodayView: View {
                                 if saved, store.journal.active?.taskID == task.id { tab = .focus }
                             }.id(task.id)
                         } else {
-                            TodayFeature(title: "What will you work on?", draft: $quickTitle, actionTitle: "Start 25 min",
-                                         symbol: "play.fill", headingFocus: $headingFocused) { _ in
+                            TodayFeature(title: "What will you work on?", draft: $quickTitle, actionTitle: "Start focus",
+                                         symbol: "play.fill", minutes: 25, headingFocus: $headingFocused) { duration in
                                 let saved = store.change {
-                                    $0.addTask(title: quickTitle, minutes: 25, steps: [], startImmediately: true, now: .now)
+                                    $0.addTask(title: quickTitle, minutes: duration ?? 25, steps: [], startImmediately: true, now: .now)
                                 }
                                 if saved, store.journal.active != nil { quickTitle = ""; tab = .focus }
                             }
@@ -187,7 +187,7 @@ private struct TodayFeature: View {
                 .disabled(!canStart)
                 .environment(\.colorScheme, .dark)
                 .accessibilityLabel(duration.map { "\(actionTitle), \(spokenMinutes($0))" } ?? actionTitle)
-                .accessibilityHint(minutes == nil ? "" : "Starts \(title)")
+                .accessibilityHint(draft == nil ? "Starts \(title)" : "Starts the task you entered")
                 if let minutes, let duration {
                     if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
                     Menu {
