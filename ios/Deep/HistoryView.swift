@@ -45,10 +45,8 @@ struct HistoryView: View {
                                     WeekHistorySummary(days: DailyFocusTotal.lastSevenDays(
                                         ending: timeline.date, calendar: calendar, entriesByDay: byDay))
                                 }
-                                .listRowBackground(
-                                    Color(uiColor: .secondarySystemGroupedBackground)
-                                        .overlay(FocusStyle.slate.opacity(0.07))
-                                )
+                                .listRowBackground(Color.clear)
+                                .listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 0, trailing: 4))
                             }
                         }
                         ForEach(byDay.keys.sorted(by: >), id: \.self) { day in
@@ -61,13 +59,10 @@ struct HistoryView: View {
                                             Text("\(entry.startedAt, style: .time) · \(durationLabel(entry.seconds))")
                                                 .font(.subheadline).foregroundStyle(.secondary)
                                             if let note = entry.note {
-                                                HStack(alignment: .firstTextBaseline, spacing: 7) {
-                                                    Image(systemName: "quote.opening")
-                                                        .font(.caption).foregroundStyle(FocusStyle.metal)
-                                                        .accessibilityHidden(true)
-                                                    Text(note).fixedSize(horizontal: false, vertical: true)
-                                                }
-                                                .padding(.top, 3)
+                                                Text(note)
+                                                    .font(.callout).foregroundStyle(.secondary)
+                                                    .fixedSize(horizontal: false, vertical: true)
+                                                    .padding(.top, 3)
                                             }
                                         }
                                         .padding(.vertical, 4)
@@ -138,19 +133,30 @@ private struct SessionNoteEditor: View {
     }
 
     var body: some View {
-        Form {
-            Section {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 21) {
                 SessionNoteHeader(entry: entry)
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
+                Divider()
+                VStack(alignment: .leading, spacing: 9) {
+                    Text("Where should I pick up?")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                    TextField("Optional note", text: $note, axis: .vertical)
+                        .textFieldStyle(.plain)
+                        .font(.body).lineSpacing(3)
+                        .lineLimit(4...12)
+                        .tint(FocusStyle.metal)
+                        .accessibilityLabel("Where should I pick up?")
+                        .accessibilityIdentifier("history.note")
+                }
             }
-            Section("Where should I pick up?") {
-                TextField("Optional note", text: $note, axis: .vertical)
-                    .lineLimit(4...12)
-                    .tint(FocusStyle.metal)
-                    .accessibilityIdentifier("history.note")
-            }
+            .frame(maxWidth: 540, alignment: .leading)
+            .padding(.horizontal, 24).padding(.top, 12).padding(.bottom, 32)
+            .frame(maxWidth: .infinity)
         }
+        .background(Color(uiColor: .systemBackground))
+        .scrollDismissesKeyboard(.interactively)
         .navigationTitle("Session note")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -165,99 +171,134 @@ private struct SessionNoteEditor: View {
 }
 
 private struct SessionNoteHeader: View {
-    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.calendar) private var calendar
+    @Environment(\.timeZone) private var timeZone
+    @Environment(\.dynamicTypeSize) private var typeSize
     let entry: FocusEntry
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(entry.startedAt.formatted(date: .abbreviated, time: .shortened))
-                .font(.subheadline.weight(.medium))
+        let hour = calendar.dateComponents(in: timeZone, from: entry.startedAt).hour ?? 12
+        VStack(alignment: .leading, spacing: 8) {
+            HorizonPrint(hour: hour)
+                .frame(height: typeSize.isAccessibilitySize ? 54 : 94)
+                .padding(.bottom, 12)
             Text(entry.title)
-                .font(.system(.title, design: .serif, weight: .semibold))
+                .font(.system(.largeTitle, design: .serif, weight: .medium))
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
-            Label(durationLabel(entry.seconds), systemImage: "timer")
-                .font(.subheadline.weight(.medium))
-                .padding(.top, 4)
+            Text("\(entry.startedAt.formatted(date: .abbreviated, time: .shortened)) · \(durationLabel(entry.seconds))")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
         }
-        .foregroundStyle(.white)
-        .padding(.horizontal, 20).padding(.bottom, 17).padding(.top, 42)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background {
-            GeometryReader { geometry in
-                Image("BlueHour").resizable().scaledToFill()
-                    .frame(width: geometry.size.width, height: geometry.size.height)
-                    .clipped()
-                    .overlay {
-                        LinearGradient(colors: [
-                            FocusStyle.night.opacity(contrast == .increased ? 0.92 : 0.73),
-                            FocusStyle.night.opacity(0.18)
-                        ], startPoint: .bottomLeading, endPoint: .topTrailing)
-                    }
-                    .overlay {
-                        LinearGradient(colors: [.clear, FocusStyle.night.opacity(0.82)],
-                                       startPoint: .top, endPoint: .bottom)
-                    }
+    }
+}
+
+/// A two-ridge print. The session's local start hour sets the position of its disc.
+private struct HorizonPrint: View {
+    @Environment(\.colorScheme) private var scheme
+    let hour: Int
+
+    var body: some View {
+        Canvas { context, size in
+            let dark = scheme == .dark
+            let paper = dark ? Color(red: 0.12, green: 0.16, blue: 0.18)
+                             : Color(red: 0.95, green: 0.93, blue: 0.88)
+            let farInk = dark ? Color(red: 0.25, green: 0.33, blue: 0.34)
+                              : Color(red: 0.68, green: 0.73, blue: 0.68)
+            let nearInk = dark ? Color(red: 0.47, green: 0.55, blue: 0.51)
+                               : Color(red: 0.28, green: 0.37, blue: 0.35)
+            let w = size.width, h = size.height
+            let bounds = CGRect(origin: .zero, size: size)
+            context.fill(Path(bounds), with: .color(paper))
+
+            let daylight = (6..<18).contains(hour)
+            let progress = CGFloat((hour + 18) % 12) / 11
+            let diameter = h * 0.27
+            let disc = CGRect(x: w * (0.18 + progress * 0.62) - diameter / 2,
+                              y: h * (0.25 - 0.15 * sin(progress * .pi)),
+                              width: diameter, height: diameter)
+            context.fill(Path(ellipseIn: disc), with: .color(daylight ? FocusStyle.metal : farInk))
+
+            var distant = Path()
+            distant.move(to: CGPoint(x: 0, y: h * 0.69))
+            distant.addQuadCurve(to: CGPoint(x: 0.43*w, y: 0.40*h), control: CGPoint(x: 0.26*w, y: 0.31*h))
+            distant.addQuadCurve(to: CGPoint(x: w, y: 0.34*h), control: CGPoint(x: 0.78*w, y: 0.59*h))
+            distant.addLine(to: CGPoint(x: w, y: h))
+            distant.addLine(to: CGPoint(x: 0, y: h))
+            distant.closeSubpath()
+            context.fill(distant, with: .color(farInk))
+
+            var crest = Path()
+            crest.move(to: CGPoint(x: 0, y: 0.49*h))
+            crest.addCurve(to: CGPoint(x: w, y: 0.58*h), control1: CGPoint(x: 0.36*w, y: 0.41*h),
+                           control2: CGPoint(x: 0.58*w, y: 1.22*h))
+            var hillside = crest
+            hillside.addLine(to: CGPoint(x: w, y: h))
+            hillside.addLine(to: CGPoint(x: 0, y: h))
+            hillside.closeSubpath()
+            context.fill(hillside, with: .color(nearInk))
+
+            var cuts = context
+            cuts.clip(to: hillside)
+            for _ in 0..<5 {
+                cuts.translateBy(x: 0, y: h * 0.084)
+                cuts.stroke(crest, with: .color(paper.opacity(0.55)), lineWidth: 0.65)
             }
-            .accessibilityHidden(true)
         }
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
     }
 }
 
 private struct WeekHistorySummary: View {
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @ScaledMetric(relativeTo: .body) private var plotHeight: CGFloat = 70
+    @ScaledMetric(relativeTo: .body) private var plotHeight: CGFloat = 56
     let days: [DailyFocusTotal]
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            if !typeSize.isAccessibilitySize {
-                HStack(alignment: .center, spacing: 16) {
-                    total.fixedSize(horizontal: true, vertical: false)
-                    plot.frame(minWidth: 138)
-                }
-            }
-            VStack(alignment: .leading, spacing: 12) {
-                total
-                plot
-            }
+        let seconds = days.reduce(0) { $0 + $1.seconds }
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Last 7 days").font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+            Text(durationLabel(seconds))
+                .font(.system(.largeTitle, design: .serif, weight: .medium))
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel("Total focused time")
+                .accessibilityValue(durationLabel(seconds))
+            plot.padding(.top, 6)
         }
-        .padding(.vertical, 8)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("history.week")
     }
 
-    private var total: some View {
-        let seconds = days.reduce(0) { $0 + $1.seconds }
-        return VStack(alignment: .leading, spacing: 5) {
-            Text("Last 7 days").font(.subheadline.weight(.medium))
-                .foregroundStyle(.secondary)
-            Text(durationLabel(seconds))
-                .font(.system(.title, design: .serif, weight: .semibold))
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityLabel("Total focused time")
-                .accessibilityValue(durationLabel(seconds))
-        }
-    }
-
     private var plot: some View {
         Chart(days) { item in
-            BarMark(
-                x: .value("Day", item.day, unit: .day),
-                y: .value("Focused minutes", Double(item.seconds) / 60),
-                width: .ratio(0.55)
-            )
-            .cornerRadius(4)
-            .foregroundStyle(item.day == days.last?.day ? FocusStyle.metal : FocusStyle.slate)
-            .accessibilityLabel(item.day.formatted(.dateTime.weekday(.wide).month().day()))
-            .accessibilityValue(durationLabel(item.seconds))
+            let x = PlottableValue.value("Day", item.day)
+            let y = PlottableValue.value("Focused minutes", Double(item.seconds) / 60)
+            AreaMark(x: x, y: y)
+                .interpolationMethod(.monotone)
+                .foregroundStyle(LinearGradient(colors: [FocusStyle.slate.opacity(0.22),
+                                                         FocusStyle.slate.opacity(0.03)],
+                                                startPoint: .top, endPoint: .bottom))
+                .accessibilityHidden(true)
+            LineMark(x: x, y: y)
+                .interpolationMethod(.monotone)
+                .lineStyle(StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+                .foregroundStyle(FocusStyle.slate)
+                .accessibilityHidden(true)
+            PointMark(x: x, y: y)
+                .symbolSize(item.day == days.last?.day ? 35 : 12)
+                .foregroundStyle(item.day == days.last?.day ? FocusStyle.metal : FocusStyle.slate)
+                .accessibilityLabel(item.day.formatted(.dateTime.weekday(.wide).month().day()))
+                .accessibilityValue(durationLabel(item.seconds))
         }
         .chartXAxis {
-            AxisMarks(values: .stride(by: .day)) {
-                AxisValueLabel(format: .dateTime.weekday(.narrow), centered: true)
+            AxisMarks(values: days.map(\.day)) { value in
+                if let day = value.as(Date.self) {
+                    AxisValueLabel { Text(day, format: .dateTime.weekday(.narrow)) }
+                }
             }
         }
+        .chartXScale(range: .plotDimension(startPadding: 8, endPadding: 8))
         .chartYAxis(.hidden)
         .chartYScale(domain: 0...max(1, Double(days.map(\.seconds).max() ?? 0) / 60))
         .frame(height: plotHeight)

@@ -101,15 +101,16 @@ final class FirstSessionTests: XCTestCase {
     func testSavedPickupNoteCanBeAddedFromHistoryAndReopened() throws {
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: .now)
-        func stamp(_ daysAgo: Int) throws -> Int {
+        func stamp(_ daysAgo: Int, hour: Int) throws -> Int {
             let day = try XCTUnwrap(calendar.date(byAdding: .day, value: -daysAgo, to: today))
-            return Int(day.timeIntervalSince1970 * 1_000)
+            let date = try XCTUnwrap(calendar.date(bySettingHour: hour, minute: 15, second: 0, of: day))
+            return Int(date.timeIntervalSince1970 * 1_000)
         }
         let backup = """
         {"version":3,"dailyItems":[],"sessions":[
-        {"id":"draft","task":"Revise the introduction","startedAt":\(try stamp(0)),"durationSeconds":1500},
-        {"id":"reading","task":"Read the field notes","startedAt":\(try stamp(2)),"durationSeconds":2700,"notes":"Return to the last interview."},
-        {"id":"outline","task":"Outline the first chapter","startedAt":\(try stamp(4)),"durationSeconds":1800}]}
+        {"id":"draft","task":"Revise the introduction","startedAt":\(try stamp(1, hour: 9)),"durationSeconds":1500},
+        {"id":"reading","task":"Read the field notes","startedAt":\(try stamp(3, hour: 21)),"durationSeconds":2700,"notes":"Return to the last interview."},
+        {"id":"outline","task":"Outline the first chapter","startedAt":\(try stamp(5, hour: 14)),"durationSeconds":1800}]}
         """
         let app = launch(backup: backup)
         app.tabBars.buttons["History"].tap()
@@ -126,6 +127,14 @@ final class FirstSessionTests: XCTestCase {
         save.tap()
         XCTAssertTrue(entry.waitForExistence(timeout: 5))
         XCTAssertTrue(entry.label.contains("Read the margin notes."))
+
+        let eveningEntry = app.descendants(matching: .any).matching(identifier: "history.entry")
+            .matching(NSPredicate(format: "label CONTAINS %@", "Read the field notes")).firstMatch
+        if !eveningEntry.isHittable { app.swipeUp() }
+        eveningEntry.tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertEqual(field.value as? String, "Return to the last interview.")
+        photograph(app, "Evening session note")
 
         app.terminate()
         app.launch()
