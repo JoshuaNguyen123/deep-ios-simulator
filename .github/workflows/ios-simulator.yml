@@ -2,6 +2,11 @@ name: iPhone simulator
 
 on:
   workflow_dispatch:
+    inputs:
+      compact_ios18:
+        description: Test on a compact iPhone SE with iOS 18
+        type: boolean
+        default: false
   push:
     branches: [main, deep/iphone-simulator]
     paths:
@@ -18,17 +23,33 @@ jobs:
       fail-fast: false
       matrix:
         appearance: [light, dark]
-    runs-on: macos-26
+    runs-on: ${{ inputs.compact_ios18 && 'macos-15' || 'macos-26' }}
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - name: Test the journal and countdown
         run: swift test --package-path ios
       - name: Build and prepare the iPhone simulator
+        env:
+          DEEP_COMPACT_IOS18: ${{ inputs.compact_ios18 }}
         shell: bash
         run: |
           xcodebuild -version
-          device_id=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; devices=json.load(sys.stdin)["devices"]; print(next(d["udid"] for runtime, rows in devices.items() if "SimRuntime.iOS-26-" in runtime for d in rows if d["name"].startswith("iPhone")))')
+          device_id=$(xcrun simctl list devices available -j | python3 -c '
+          import json, os, sys
+          compact = os.environ.get("DEEP_COMPACT_IOS18") == "true"
+          system = "SimRuntime.iOS-18-" if compact else "SimRuntime.iOS-26-"
+          devices = json.load(sys.stdin)["devices"]
+          for runtime, rows in devices.items():
+              if system not in runtime:
+                  continue
+              for device in rows:
+                  name = device["name"]
+                  if (name == "iPhone SE (3rd generation)" if compact else name.startswith("iPhone")):
+                      print(device["udid"])
+                      sys.exit(0)
+          sys.exit("Requested iPhone runtime is unavailable")
+          ')
           xcrun simctl bootstatus "$device_id" -b
           xcrun simctl ui "$device_id" appearance "${{ matrix.appearance }}"
           args=(-project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$device_id"
