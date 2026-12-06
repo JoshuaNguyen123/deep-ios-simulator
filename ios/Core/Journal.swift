@@ -115,6 +115,8 @@ struct Journal: Codable, Equatable {
     var tasks: [FocusTask] = []
     var sessions: [FocusEntry] = []
     var selectedID: String?
+    var reminders: ReminderSettings?
+    var calendarEnabled: Bool?
     var active: ActiveFocus?
 
     static func dayKey(_ date: Date, zone: TimeZone = .current) -> String {

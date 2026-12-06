@@ -71,6 +71,22 @@
 			isa = PBXBuildFile;
 			fileRef = A37625497D19DBE731B07E32;
 		};
+		3C3A16F0B8830329C6315FAA /* ReminderSync.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = 816A9FB1F105749EB2294F78;
+		};
+		AB9D30C3FF0429E60FD98EF9 /* ApplePlanning.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = 13F9F5BD4007DD59C96B7256;
+		};
+		2FECFE6C56E6140329CC9F6E /* PlanningConnections.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = 3FB7CF9CD4BA38B0A030B771;
+		};
+		1EC0048D86431258649F25E8 /* ApplePlanningTests.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = 74F4A0CDFB11F9E282CE6A1A;
+		};
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -216,6 +232,30 @@
 			path = DeepUITests.xctest;
 			sourceTree = BUILT_PRODUCTS_DIR;
 		};
+		816A9FB1F105749EB2294F78 /* Core/ReminderSync.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = ReminderSync.swift;
+			sourceTree = "<group>";
+		};
+		13F9F5BD4007DD59C96B7256 /* Deep/ApplePlanning.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = ApplePlanning.swift;
+			sourceTree = "<group>";
+		};
+		3FB7CF9CD4BA38B0A030B771 /* Deep/PlanningConnections.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = PlanningConnections.swift;
+			sourceTree = "<group>";
+		};
+		74F4A0CDFB11F9E282CE6A1A /* DeepUITests/ApplePlanningTests.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = ApplePlanningTests.swift;
+			sourceTree = "<group>";
+		};
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -247,6 +287,8 @@
 				24DD046787982734A8613399,
 				AE9F89F17D000B92EBA0A3F8,
 				44AA38135F074938ACD15E6B,
+				3FB7CF9CD4BA38B0A030B771,
+				13F9F5BD4007DD59C96B7256,
 			);
 			sourceTree = "<group>";
 			path = Deep;
@@ -263,6 +305,7 @@
 			isa = PBXGroup;
 			children = (
 				8F4C2DE87CC6C844FB86E554,
+				816A9FB1F105749EB2294F78,
 				8A341B798D7D591B01B42805,
 			);
 			sourceTree = "<group>";
@@ -289,6 +332,7 @@
 			isa = PBXGroup;
 			children = (
 				A37625497D19DBE731B07E32,
+				74F4A0CDFB11F9E282CE6A1A,
 			);
 			sourceTree = "<group>";
 			path = DeepUITests;
@@ -438,8 +482,11 @@
 				47E96728233A04B0E2F15D50,
 				D7077FB114A6D6C29512FBE3,
 				A3A24EFA491F49E6A31D846C,
+				2FECFE6C56E6140329CC9F6E,
+				AB9D30C3FF0429E60FD98EF9,
 				A0E00279EE9973C50D52D285,
 				8537F4FCAFD8944F8BF3178B,
+				3C3A16F0B8830329C6315FAA,
 				F93E0285052F463DC1C9B503,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -458,6 +505,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				CB30683E87C50ECC11C08F55,
+				1EC0048D86431258649F25E8,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -581,6 +629,8 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "Verify Calendar with a temporary simulator event.";
+				INFOPLIST_KEY_NSRemindersFullAccessUsageDescription = "Verify sync with a temporary simulator list.";
 				PRODUCT_NAME = DeepUITests;
 				PRODUCT_BUNDLE_IDENTIFIER = com.example.DeepFocus.UITests;
 				TEST_TARGET_NAME = Deep;
@@ -594,6 +644,8 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "Verify Calendar with a temporary simulator event.";
+				INFOPLIST_KEY_NSRemindersFullAccessUsageDescription = "Verify sync with a temporary simulator list.";
 				PRODUCT_NAME = DeepUITests;
 				PRODUCT_BUNDLE_IDENTIFIER = com.example.DeepFocus.UITests;
 				TEST_TARGET_NAME = Deep;

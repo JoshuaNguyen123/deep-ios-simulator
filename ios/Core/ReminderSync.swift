@@ -1,0 +1,99 @@
+import Foundation
+
+struct ReminderFields: Codable, Equatable {
+    var title: String
+    var day: String?
+    var done: Bool
+
+    init(title: String, day: String?, done: Bool) {
+        self.title = title
+        self.day = day
+        self.done = done
+    }
+
+    init(_ task: FocusTask) {
+        self.init(title: task.title, day: task.day, done: task.done)
+    }
+
+    // Edits to different fields combine. Reminders wins simultaneous edits to the same field.
+    func merged(local: Self, remote: Self) -> Self {
+        Self(title: remote.title == title ? local.title : remote.title,
+             day: remote.day == day ? local.day : remote.day,
+             done: remote.done == done ? local.done : remote.done)
+    }
+}
+
+struct ReminderRecord {
+    var id: String
+    var externalID: String
+    var originTaskID: String?
+    var fields: ReminderFields
+}
+
+struct ReminderLink: Codable, Equatable {
+    var itemID: String
+    var externalID: String
+    var previous: ReminderFields
+}
+
+struct ReminderSettings: Codable, Equatable {
+    var listID: String?
+    var links: [String: [String: ReminderLink]] = [:]
+}
+
+struct ReminderWrite {
+    var taskID: String
+    var itemID: String?
+    var fields: ReminderFields
+}
+
+extension Journal {
+    /// Called after a complete, successful read of one writable list. Apply to a draft;
+    /// publish that draft to the journal only after EventKit commits its batch.
+    mutating func reconcileReminders(_ records: [ReminderRecord], listID: String) -> [ReminderWrite] {
+        guard var settings = reminders, settings.listID == listID else { return [] }
+        var links = settings.links[listID] ?? [:]
+        let byID = Dictionary(uniqueKeysWithValues: records.map { ($0.id, $0) })
+        let byExternal = Dictionary(grouping: records, by: \.externalID)
+        let byOrigin = Dictionary(grouping: records, by: \.originTaskID)
+        let linkedIDs = Set(links.values.map(\.itemID))
+        var claimed = Set<String>()
+        var writes: [ReminderWrite] = []
+
+        for index in tasks.indices {
+            let task = tasks[index]
+            let link = links[task.id]
+            let direct = link.flatMap { byID[$0.itemID] }
+            let external = link.flatMap { $0.externalID.isEmpty ? nil : byExternal[$0.externalID] }
+            let recovered = byOrigin[task.id]?.first { !linkedIDs.contains($0.id) && !claimed.contains($0.id) }
+            let unique = external?.count == 1 ? external?.first : nil
+            let remote = direct ?? unique.flatMap { linkedIDs.contains($0.id) ? nil : $0 } ?? recovered
+            guard let remote, claimed.insert(remote.id).inserted else {
+                // A removed or moved reminder stays detached. Keep its Deep task and its history.
+                if link == nil && !task.done && active?.taskID != task.id {
+                    writes.append(ReminderWrite(taskID: task.id, itemID: nil, fields: ReminderFields(task)))
+                }
+                continue
+            }
+            guard active?.taskID != task.id else { continue }
+            let local = ReminderFields(task)
+            let merged = link?.previous.merged(local: local, remote: remote.fields) ?? local
+            tasks[index].title = merged.title
+            tasks[index].day = merged.day
+            tasks[index].done = merged.done
+            links[task.id] = ReminderLink(itemID: remote.id, externalID: remote.externalID, previous: merged)
+            if remote.fields != merged {
+                writes.append(ReminderWrite(taskID: task.id, itemID: remote.id, fields: merged))
+            }
+        }
+        for remote in records where !claimed.contains(remote.id) && !remote.fields.done {
+            let id = UUID().uuidString
+            tasks.append(FocusTask(id: id, title: remote.fields.title, day: remote.fields.day,
+                                   minutes: 25, steps: [], done: false))
+            links[id] = ReminderLink(itemID: remote.id, externalID: remote.externalID, previous: remote.fields)
+        }
+        settings.links[listID] = links
+        reminders = settings
+        return writes
+    }
+}

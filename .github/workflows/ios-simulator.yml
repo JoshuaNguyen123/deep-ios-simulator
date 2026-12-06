@@ -31,9 +31,17 @@ jobs:
           device_id=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; devices=json.load(sys.stdin)["devices"]; print(next(d["udid"] for runtime, rows in devices.items() if "SimRuntime.iOS-26-" in runtime for d in rows if d["name"].startswith("iPhone")))')
           xcrun simctl bootstatus "$device_id" -b
           xcrun simctl ui "$device_id" appearance "${{ matrix.appearance }}"
-          xcodebuild test -project ios/Deep.xcodeproj -scheme Deep \
-            -destination "platform=iOS Simulator,id=$device_id" \
-            -parallel-testing-enabled NO -resultBundlePath "$RUNNER_TEMP/Deep.xcresult"
+          args=(-project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$device_id"
+                -derivedDataPath "$RUNNER_TEMP/Deep-build" -parallel-testing-enabled NO)
+          xcodebuild build-for-testing "${args[@]}"
+          products="$RUNNER_TEMP/Deep-build/Build/Products/Debug-iphonesimulator"
+          xcrun simctl install "$device_id" "$products/Deep.app"
+          xcrun simctl install "$device_id" "$products/DeepUITests-Runner.app"
+          for bundle in com.example.DeepFocus com.example.DeepFocus.UITests.xctrunner; do
+            xcrun simctl privacy "$device_id" grant calendar "$bundle"
+            xcrun simctl privacy "$device_id" grant reminders "$bundle"
+          done
+          xcodebuild test-without-building "${args[@]}" -resultBundlePath "$RUNNER_TEMP/Deep.xcresult"
       - name: Export screenshot attachments
         if: ${{ !cancelled() }}
         run: |

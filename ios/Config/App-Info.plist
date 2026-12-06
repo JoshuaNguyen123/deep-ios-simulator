@@ -22,6 +22,10 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Show upcoming events in your plan so you can choose when to focus.</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>Sync task titles, planned dates and completion with the Reminders list you choose.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>

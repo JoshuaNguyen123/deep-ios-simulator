@@ -42,12 +42,18 @@ struct PlanView: View {
                         }
                     }
                 }
+                if store.journal.calendarEnabled == true && destination != .later {
+                    CalendarAgenda(destination: destination, now: timeline.date)
+                }
             }
             .listStyle(.insetGrouped)
         }
         .navigationTitle("Plan")
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                NavigationLink { PlanningConnections() } label: {
+                    Label("Calendar and Reminders", systemImage: "link")
+                }
                 Button { adding = true } label: { Label("Add planned task", systemImage: "plus") }
             }
         }

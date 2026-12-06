@@ -1,3 +1,4 @@
+import EventKit
 import SwiftUI
 import UserNotifications
 
@@ -88,6 +89,7 @@ struct RootView: View {
     @AppStorage("deep.focusAlerts") private var alertsEnabled = false
     @State private var tab: AppTab = .today
     @State private var signals = SessionSignals()
+    @StateObject private var planning = ApplePlanning()
     @State private var opened = false
 
     var body: some View {
@@ -111,16 +113,27 @@ struct RootView: View {
                 }
             }
         }
+        .environmentObject(planning)
         .onAppear {
             if !opened {
                 if store.journal.active != nil { tab = .focus }
                 opened = true
             }
             reconcile()
+            planning.refresh(store)
         }
         .onChange(of: store.journal.active) { _, _ in reconcile() }
+        .onChange(of: store.journal.tasks) { _, _ in planning.refresh(store) }
+        .onChange(of: store.journal.active?.taskID) { _, _ in planning.refresh(store) }
+        .onChange(of: store.journal.reminders?.listID) { _, _ in planning.refresh(store) }
+        .onReceive(NotificationCenter.default.publisher(for: .EKEventStoreChanged).receive(on: RunLoop.main)) { _ in
+            if scenePhase == .active { planning.refresh(store) }
+        }
         .onChange(of: alertsEnabled) { _, _ in reconcile() }
-        .onChange(of: scenePhase) { _, phase in if phase == .active { reconcile() } }
+        .onChange(of: scenePhase) { _, phase in if phase == .active {
+            reconcile()
+            planning.refresh(store)
+        } }
         .alert("Deep", isPresented: Binding(get: { store.message != nil }, set: { if !$0 { store.message = nil } })) {
             Button("OK") { store.message = nil }
         } message: { Text(store.message ?? "") }

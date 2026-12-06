@@ -1,0 +1,99 @@
+import EventKit
+import XCTest
+
+final class ApplePlanningTests: XCTestCase {
+    @MainActor
+    func testPlanReadsCalendarAndSyncsOneRemindersList() async throws {
+        continueAfterFailure = false
+        let events = EKEventStore()
+        // The simulator workflow grants this test runner access to its disposable stores.
+        let canUseCalendar = try await events.requestFullAccessToEvents()
+        let canUseReminders = try await events.requestFullAccessToReminders()
+        XCTAssertTrue(canUseCalendar)
+        XCTAssertTrue(canUseReminders)
+        let local = events.sources.first { $0.sourceType == .local }
+        let list = EKCalendar(for: .reminder, eventStore: events)
+        list.title = "Writing " + String(UUID().uuidString.prefix(5))
+        list.source = try XCTUnwrap(events.defaultCalendarForNewReminders()?.source ?? local)
+        try events.saveCalendar(list, commit: true)
+        defer { try? events.removeCalendar(list, commit: true) }
+        let reminder = EKReminder(eventStore: events)
+        reminder.title = "Check the references"
+        reminder.calendar = list
+        try events.save(reminder, commit: true)
+        let incomingID = reminder.calendarItemIdentifier
+
+        let tomorrow = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: .now)))
+        let event = EKEvent(eventStore: events)
+        event.calendar = try XCTUnwrap(events.defaultCalendarForNewEvents)
+        event.title = "Editorial review"
+        event.startDate = try XCTUnwrap(Calendar.current.date(byAdding: .hour, value: 10, to: tomorrow))
+        event.endDate = event.startDate.addingTimeInterval(1800)
+        try events.save(event, span: .thisEvent)
+        defer { try? events.remove(event, span: .thisEvent) }
+
+        let app = XCUIApplication()
+        app.launchEnvironment["DEEP_UI_TEST_JOURNAL"] = UUID().uuidString
+        app.launchEnvironment["DEEP_UI_TEST_BACKUP"] = #"{"version":3,"dailyItems":[],"later":[{"id":"deep-task","title":"Sketch the outline","targetMinutes":25}],"sessions":[]}"#
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        app.buttons["Plan"].tap()
+        let scope = app.segmentedControls.firstMatch
+        scope.buttons["Tomorrow"].tap()
+        let agenda = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Editorial review")).firstMatch
+        XCTAssertFalse(agenda.exists)
+        let connections = app.buttons["Calendar and Reminders"]
+        connections.tap()
+        app.buttons["Connect Calendar"].tap()
+        XCTAssertTrue(app.buttons["Disconnect Calendar"].waitForExistence(timeout: 8))
+        app.buttons["Choose a list"].tap()
+        let selected = app.buttons["reminders.list." + list.title]
+        XCTAssertTrue(selected.waitForExistence(timeout: 8))
+        selected.tap()
+        XCTAssertTrue(app.buttons["Disconnect Reminders"].waitForExistence(timeout: 8))
+        app.navigationBars["Connections"].buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(agenda.waitForExistence(timeout: 8))
+        photograph(app, "Plan with Apple Calendar")
+        scope.buttons["Later"].tap()
+        let incomingTitle = app.staticTexts["Check the references"]
+        XCTAssertTrue(incomingTitle.waitForExistence(timeout: 8))
+        XCTAssertFalse(agenda.exists)
+        photograph(app, "Tasks from Reminders")
+        app.buttons["Move Check the references"].tap()
+        app.buttons["Move to Tomorrow"].tap()
+
+        func readList() async -> [EKReminder] {
+            let predicate = events.predicateForReminders(in: [list])
+            return await withCheckedContinuation { resume in
+                events.fetchReminders(matching: predicate) { resume.resume(returning: $0 ?? []) }
+            }
+        }
+        var rows: [EKReminder] = []
+        for _ in 0..<20 {
+            rows = await readList()
+            if rows.contains(where: { $0.title == "Sketch the outline" }),
+               rows.first(where: { $0.calendarItemIdentifier == incomingID })?.dueDateComponents?.day != nil { break }
+            try await Task.sleep(nanoseconds: 300_000_000)
+        }
+        XCTAssertEqual(rows.filter { $0.title == "Sketch the outline" }.count, 1)
+        let changed = try XCTUnwrap(rows.first { $0.calendarItemIdentifier == incomingID })
+        XCTAssertEqual(changed.dueDateComponents?.day, Calendar.current.component(.day, from: tomorrow))
+        changed.title = "Review the references"
+        try events.save(changed, commit: true)
+        scope.buttons["Tomorrow"].tap()
+        XCTAssertTrue(app.staticTexts["Review the references"].waitForExistence(timeout: 10))
+        connections.tap()
+        app.buttons["Disconnect Reminders"].tap()
+        app.buttons["Disconnect Calendar"].tap()
+        app.navigationBars["Connections"].buttons.element(boundBy: 0).tap()
+        XCTAssertFalse(agenda.exists)
+        XCTAssertTrue(app.staticTexts["Review the references"].exists)
+    }
+
+    private func photograph(_ app: XCUIApplication, _ title: String) {
+        let image = XCTAttachment(screenshot: app.screenshot())
+        image.name = title
+        image.lifetime = .keepAlways
+        add(image)
+    }
+}
