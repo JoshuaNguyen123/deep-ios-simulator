@@ -1,6 +1,7 @@
 import DeviceActivity
 import FamilyControls
 import ManagedSettings
+import OSLog
 import SwiftUI
 
 @MainActor
@@ -33,10 +34,9 @@ final class AppBlocking: ObservableObject {
     }
 
     func forgetRevokedSelection() {
-        guard !selection.isEmptySelection || enabled else { return }
+        guard UserDefaults.standard.object(forKey: Self.selectionKey) != nil else { return }
         UserDefaults.standard.removeObject(forKey: Self.selectionKey)
         selection = FamilyActivitySelection()
-        setEnabled(false)
     }
 
     func setEnabled(_ value: Bool) {
@@ -48,7 +48,7 @@ final class AppBlocking: ObservableObject {
     func sync(_ focus: ActiveFocus?, authorized: Bool) {
         guard enabled, authorized, !selection.isEmptySelection, let window = FocusShieldWindow(focus, at: .now) else {
             if needsCleanup { clear() }
-            if enabled && selection.isEmptySelection {
+            if enabled && authorized && selection.isEmptySelection {
                 problem = "Your saved app selection is unavailable. Choose apps again to use blocking."
             } else if enabled, !authorized, FocusShieldWindow(focus, at: .now) != nil {
                 problem = "App blocking is off. Open App blocking to allow Screen Time access."
@@ -79,6 +79,7 @@ final class AppBlocking: ObservableObject {
             problem = nil
         } catch {
             clear()
+            Logger(subsystem: "Deep", category: "Screen Time").error("Could not protect the running focus session: \(error.localizedDescription, privacy: .private)")
             problem = "App blocking couldn’t start. Your timer is still running."
         }
     }
@@ -151,9 +152,11 @@ struct BlockingSettings: View {
         NavigationStack {
             Form {
                 Section {
+                    if blocking.enabled || (access.authorizationStatus == .approved && !blocking.selection.isEmptySelection) {
+                        Toggle("Block during focus", isOn: Binding(get: { blocking.enabled }, set: blocking.setEnabled))
+                    }
                     if access.authorizationStatus == .approved {
                         if !blocking.selection.isEmptySelection {
-                            Toggle("Block during focus", isOn: Binding(get: { blocking.enabled }, set: blocking.setEnabled))
                             LabeledContent("Apps", value: blocking.selection.applicationTokens.count.formatted())
                             if !blocking.selection.categoryTokens.isEmpty {
                                 LabeledContent("Categories", value: blocking.selection.categoryTokens.count.formatted())

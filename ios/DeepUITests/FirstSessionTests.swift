@@ -202,6 +202,24 @@ final class FirstSessionTests: XCTestCase {
         XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "history.entry").count, 1)
     }
 
+    func testPreviousOptInShowsThatFocusIsUnprotectedAndCanBeDisabled() {
+        let app = launch(extraArguments: ["-deep.shieldEnabled", "YES"])
+        let title = app.textFields["today.quickTitle"]
+        title.tap()
+        title.typeText("Prepare the outline")
+        app.buttons["Start focus, 25 minutes"].tap()
+        let issue = app.buttons["focus.blockingIssue"]
+        XCTAssertTrue(issue.waitForExistence(timeout: 5))
+        XCTAssertTrue(issue.label.contains("Screen Time access") || issue.label.contains("Choose apps again"))
+        issue.tap()
+        let enabled = app.switches["Block during focus"]
+        XCTAssertTrue(enabled.waitForExistence(timeout: 5))
+        enabled.tap()
+        app.navigationBars["App blocking"].buttons["Done"].tap()
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
+        XCTAssertFalse(issue.exists)
+    }
+
     func testScreenTimePermissionOutcomeKeepsTimerAvailable() throws {
         #if !targetEnvironment(simulator)
         throw XCTSkip("This test exercises Screen Time on a disposable simulator.")

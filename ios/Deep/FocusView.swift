@@ -30,8 +30,10 @@ struct FocusView: View {
                         }
                         .safeAreaInset(edge: .bottom) {
                             if let problem = blocking.problem {
-                                Button { sheet = .blocking } label: { Text(problem).font(.footnote) }
+                                Button { sheet = .blocking } label: { Text(problem).font(.footnote).frame(minHeight: 44) }
                                     .padding(.horizontal)
+                                    .accessibilityIdentifier("focus.blockingIssue")
+                                    .accessibilityHint("Open app blocking settings")
                             } else if blocking.armedFocus == focus {
                                 Button { sheet = .blocking } label: {
                                     Label("App blocking on", systemImage: "shield.fill")

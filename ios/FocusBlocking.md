@@ -28,7 +28,7 @@ Use a signed build and two ordinary apps, with one selected and one unselected. 
 | Leave Deep in the background until the timer expires, then use the phone | The selected app becomes available without reopening Deep. Repeat with a 25-minute block, a locked phone, and a terminated host app. |
 | Pause, resume, switch tasks, then finish early | Shields follow the running clock. After switching, a delayed callback for the old block leaves the current block protected. |
 | Replace the selection or turn blocking off while running | Only the current selection is shielded. Turning blocking off releases both test apps. The timer continues. |
-| Revoke Screen Time permission while a session runs | iOS removes the shields. The timer and session history remain available. Reauthorize and verify a fresh selection. |
+| Revoke Screen Time permission while a session runs | iOS removes the shields. The timer reports that blocking is off and continues counting. Reauthorize and choose apps again, or turn off **Block during focus**. |
 | Start a block that crosses midnight | The shield releases at the focus deadline on the following date. |
 
 The monitor receives interval-end callbacks when the device is in use. A foreground timer and reopening Deep also reconcile its named store against the saved session. [Device Activity callback timing](https://developer.apple.com/documentation/deviceactivity/deviceactivitymonitor/intervaldidend(for:))
