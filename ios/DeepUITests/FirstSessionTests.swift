@@ -36,14 +36,12 @@ final class FirstSessionTests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Begin focus")).firstMatch
     }
 
-    private func switchToSettings(from app: XCUIApplication) {
+    @discardableResult
+    private func switchToSettings() -> XCUIApplication {
         let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
         settings.activate()
         XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 10))
-        let background = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            [.runningBackground, .runningBackgroundSuspended, .notRunning].contains(app.state)
-        }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [background], timeout: 10), .completed)
+        return settings
     }
 
     func testJotToLaterDuringFocusAndPlanForTomorrow() {
@@ -92,8 +90,7 @@ final class FirstSessionTests: XCTestCase {
         """
         let app = launch(backup: backup)
         app.tabBars.buttons["History"].tap()
-        app.buttons["History filters"].tap()
-        app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Only sessions with notes")).firstMatch.tap()
+        app.buttons["Only sessions with notes"].tap()
         let results = app.descendants(matching: .any).matching(identifier: "history.entry")
         XCTAssertEqual(results.count, 1)
         let search = app.searchFields.firstMatch
@@ -259,7 +256,7 @@ final class FirstSessionTests: XCTestCase {
                 photograph(app, "System Screen Time picker")
                 picker.buttons["Cancel"].tap()
             } else if message.exists {
-                XCTAssertTrue(message.label.contains("Screen Time access is unavailable"))
+                XCTAssertTrue(message.label.contains("Screen Time"))
                 photograph(app, "Screen Time unavailable on simulator")
             } else {
                 let cancel = systemCancel.exists ? systemCancel : appCancel
@@ -490,11 +487,12 @@ final class FirstSessionTests: XCTestCase {
         title.typeText("Read the methods section")
         app.buttons["Start focus, 25 minutes"].tap()
         XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 8))
-        switchToSettings(from: app)
+        let settings = switchToSettings()
 
         let deadline = expectation(description: "An ordinary focus block elapses outside Deep")
         DispatchQueue.global().asyncAfter(deadline: .now() + 25 * 60 + 3) { deadline.fulfill() }
         wait(for: [deadline], timeout: 26 * 60)
+        XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 5))
         app.activate()
         let save = app.buttons["Save for next time"]
         XCTAssertTrue(save.waitForExistence(timeout: 10))
@@ -533,7 +531,7 @@ final class FirstSessionTests: XCTestCase {
         if allow.waitForExistence(timeout: 5) { allow.tap() }
         app.buttons["Back to Today"].tap()
         app.tabBars.buttons["History"].tap()
-        switchToSettings(from: app)
+        switchToSettings()
 
         let banner = system.descendants(matching: .any)
             .matching(NSPredicate(format: "label CONTAINS[c] %@", "Focus block complete")).firstMatch

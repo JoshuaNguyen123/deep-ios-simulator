@@ -226,9 +226,22 @@ struct BlockingSettings: View {
             if access.authorizationStatus == .approved {
                 draft = FamilyActivitySelection()
                 picking = true
+            } else if access.authorizationStatus == .denied {
+                message = "Screen Time access is off for Deep. You can allow access in Settings or continue using the timer."
             }
         } catch {
-            message = "Screen Time access is unavailable. Check Screen Time access for Deep in Settings, or continue with the timer alone."
+            switch error as? FamilyControlsError {
+            case .authorizationCanceled?:
+                message = "Screen Time access wasn’t granted. Your timer still works, and you can allow access here later."
+            case .authenticationMethodUnavailable?:
+                message = "Screen Time needs an iPhone passcode to allow app blocking. Set a passcode in Settings, then try again."
+            case .restricted?:
+                message = "This iPhone restricts Screen Time access for Deep. You can continue using the timer."
+            case .networkError?:
+                message = "Screen Time couldn’t connect. Try again when you have internet access."
+            default:
+                message = "Screen Time access is unavailable. Check Screen Time in Settings, or continue using the timer."
+            }
         }
     }
 }

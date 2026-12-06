@@ -91,12 +91,14 @@ struct HistoryView: View {
             .toolbar {
                 if !store.journal.sessions.isEmpty {
                     ToolbarItem(placement: .topBarLeading) {
-                        Menu {
-                            Toggle("Only sessions with notes", isOn: $notesOnly).menuActionDismissBehavior(.enabled)
+                        Button {
+                            notesOnly.toggle()
                         } label: {
-                            Image(systemName: notesOnly ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                            Label("Only sessions with notes", systemImage: notesOnly ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                                .frame(minWidth: 44, minHeight: 44)
                         }
-                        .accessibilityLabel("History filters").accessibilityValue(notesOnly ? "Only sessions with notes" : "All sessions")
+                        .accessibilityValue(notesOnly ? "On" : "Off")
+                        .accessibilityAddTraits(notesOnly ? .isSelected : [])
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
