@@ -48,7 +48,9 @@ final class AppBlocking: ObservableObject {
     func sync(_ focus: ActiveFocus?, authorized: Bool) {
         guard enabled, authorized, !selection.isEmptySelection, let window = FocusShieldWindow(focus, at: .now) else {
             if needsCleanup { clear() }
-            if enabled, !authorized, FocusShieldWindow(focus, at: .now) != nil {
+            if enabled && selection.isEmptySelection {
+                problem = "Your saved app selection is unavailable. Choose apps again to use blocking."
+            } else if enabled, !authorized, FocusShieldWindow(focus, at: .now) != nil {
                 problem = "App blocking is off. Open App blocking to allow Screen Time access."
             } else {
                 problem = nil
@@ -169,7 +171,8 @@ struct BlockingSettings: View {
                 if let text = message ?? blocking.problem {
                     Section {
                         Text(text).accessibilityIdentifier("blocking.message")
-                        if blocking.problem != nil && access.authorizationStatus == .approved {
+                        if blocking.problem != nil, access.authorizationStatus == .approved,
+                           !blocking.selection.isEmptySelection, FocusShieldWindow(journal.journal.active, at: .now) != nil {
                             Button("Retry blocking") { blocking.sync(journal.journal.active, authorized: access.authorizationStatus == .approved) }
                         }
                     }
