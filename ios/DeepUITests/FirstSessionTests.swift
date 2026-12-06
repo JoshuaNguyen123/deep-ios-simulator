@@ -424,6 +424,14 @@ final class FirstSessionTests: XCTestCase {
         finish.tap()
         let save = app.buttons["Save for next time"]
         XCTAssertTrue(save.waitForExistence(timeout: 5))
+        let noteField = app.descendants(matching: .any).matching(identifier: "review.nextStep").firstMatch
+        let note = "Compare the two abstracts."
+        noteField.tap()
+        noteField.typeText(note)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(noteField.waitForExistence(timeout: 8))
+        XCTAssertEqual(noteField.value as? String, note)
         photograph(app, "Review session")
         save.tap()
         app.tabBars.buttons["History"].tap()
@@ -432,6 +440,7 @@ final class FirstSessionTests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "history.week").firstMatch.exists)
         XCTAssertEqual(entries.count, 1)
         XCTAssertTrue(entries.firstMatch.label.contains("Revise the introduction"))
+        XCTAssertTrue(entries.firstMatch.label.contains(note))
         photograph(app, "Saved history")
     }
 
