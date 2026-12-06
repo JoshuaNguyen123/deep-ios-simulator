@@ -123,6 +123,9 @@
 		622E51ACC05077AAB519824A /* FocusGap.swift in Sources */ = {
 			isa = PBXBuildFile; fileRef = E760D98BD54601D1A3775500;
 		};
+		038F9FF8AD532C1702CE696D /* PrivacyInfo.xcprivacy in Resources */ = {
+			isa = PBXBuildFile; fileRef = AB81C55CD338A15281E556BA;
+		};
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -331,6 +334,9 @@
 		E760D98BD54601D1A3775500 /* FocusGap.swift */ = {
 			isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusGap.swift; sourceTree = "<group>";
 		};
+		AB81C55CD338A15281E556BA /* PrivacyInfo.xcprivacy */ = {
+			isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>";
+		};
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -363,6 +369,7 @@
 			children = (
 				000085013A02852372159CB9,
 				7D9AC54C02EDA6954CA2325E,
+				AB81C55CD338A15281E556BA,
 				97213161EED9BE8DF3897D8F,
 				60CC4688B57742E1FCC4A3C0,
 				371B27F07D685EC294FC5344,
@@ -577,6 +584,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				6752785EED0E38686FB0DD85,
+				038F9FF8AD532C1702CE696D,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

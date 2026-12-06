@@ -36,6 +36,7 @@ jobs:
           xcodebuild build-for-testing "${args[@]}"
           products="$RUNNER_TEMP/Deep-build/Build/Products/Debug-iphonesimulator"
           app="$products/Deep.app"
+          plutil -lint "$app/PrivacyInfo.xcprivacy"
           monitor="$app/PlugIns/DeepFocusMonitor.appex"
           test -x "$monitor/DeepFocusMonitor"
           plist=/usr/libexec/PlistBuddy
