@@ -53,11 +53,10 @@ final class AppBlocking: ObservableObject {
            center.activities.contains(scheduled) { return }
         if needsCleanup { clear() }
         let name = DeviceActivityName(FocusShieldStore.activityPrefix + UUID().uuidString)
-        let schedule = DeviceActivitySchedule(intervalStart: window.start, intervalEnd: window.end, repeats: false)
         do {
             needsCleanup = true
             UserDefaults.standard.set(true, forKey: Self.armedKey)
-            try center.startMonitoring(name, during: schedule)
+            try center.startMonitoring(name, during: window.schedule)
             scheduled = name
             try FocusShieldStore.lease().install(owner: name.rawValue) {
                 guard window.deadline > Date() else { throw CancellationError() }

@@ -117,6 +117,9 @@
 		8537AC91ECE9813AB980EE42 /* FocusShieldLease.swift in Sources */ = {
 			isa = PBXBuildFile; fileRef = 89ADE438C5BC9C90129AE555;
 		};
+		6AF8127A050631E082A617B1 /* FocusShieldWindow.swift in UI test Sources */ = {
+			isa = PBXBuildFile; fileRef = 2B70ECAD85EFC90123781234;
+		};
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -636,6 +639,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				6AF8127A050631E082A617B1,
 				CB30683E87C50ECC11C08F55,
 				1EC0048D86431258649F25E8,
 			);

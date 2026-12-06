@@ -1,4 +1,7 @@
 import Foundation
+#if os(iOS)
+import DeviceActivity
+#endif
 
 /// A nonrepeating Device Activity interval tied to the persisted focus clock.
 /// The date components include the absolute date and zone so midnight, travel
@@ -8,8 +11,8 @@ struct FocusShieldWindow {
     let end: DateComponents
     let deadline: Date
 
-    init?(_ focus: ActiveFocus?, at now: Date) {
-        guard case let .running(deadline) = focus?.clock, deadline > now else { return nil }
+    init?(deadline: Date, at now: Date) {
+        guard deadline > now else { return nil }
         self.deadline = deadline
         // The API accepts whole seconds and requires a 15-minute interval.
         // Backdate short intervals so they still end with the actual timer.
@@ -21,4 +24,10 @@ struct FocusShieldWindow {
         start = calendar.dateComponents(units, from: startDate)
         end = calendar.dateComponents(units, from: endDate)
     }
+
+    #if os(iOS)
+    var schedule: DeviceActivitySchedule {
+        DeviceActivitySchedule(intervalStart: start, intervalEnd: end, repeats: false)
+    }
+    #endif
 }

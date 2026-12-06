@@ -162,6 +162,17 @@ final class FirstSessionTests: XCTestCase {
         photograph(app, "Session note with accessibility text")
     }
 
+    func testScreenTimeCalculatesTheActualFocusDeadline() throws {
+        let now = Date()
+        for duration: TimeInterval in [60, 25 * 60, 12 * 60 * 60] {
+            let deadline = now.addingTimeInterval(duration)
+            let window = try XCTUnwrap(FocusShieldWindow(deadline: deadline, at: now))
+            let interval = try XCTUnwrap(window.schedule.nextInterval)
+            XCTAssertLessThanOrEqual(interval.start, now)
+            XCTAssertEqual(interval.end.timeIntervalSince1970, deadline.timeIntervalSince1970, accuracy: 1)
+        }
+    }
+
     func testAppBlockingIsOptionalBeforeAndDuringFocus() {
         let app = launch()
         app.buttons["App blocking"].tap()

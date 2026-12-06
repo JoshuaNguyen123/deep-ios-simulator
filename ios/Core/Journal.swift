@@ -130,6 +130,13 @@ struct ActiveFocus: Codable, Equatable, Identifiable {
     }
 }
 
+extension FocusShieldWindow {
+    init?(_ focus: ActiveFocus?, at now: Date) {
+        guard case let .running(deadline) = focus?.clock else { return nil }
+        self.init(deadline: deadline, at: now)
+    }
+}
+
 struct Journal: Codable, Equatable {
     var version = 1
     var tasks: [FocusTask] = []
