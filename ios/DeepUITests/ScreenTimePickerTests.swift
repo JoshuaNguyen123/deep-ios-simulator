@@ -32,7 +32,9 @@ final class ScreenTimePickerTests: XCTestCase {
             choose.tap()
         } else {
             app.buttons["Allow Screen Time access"].tap()
-            let affirmative = NSPredicate(format: "label IN %@", ["Allow", "Continue", "OK"])
+            let affirmative = NSPredicate(format: "label IN %@", [
+                "Allow", "Continue", "OK", "Allow with Passcode", "Allow with Face ID", "Allow with Touch ID"
+            ])
             let systemButton = system.buttons.matching(affirmative).firstMatch
             let appButton = app.buttons.matching(affirmative).firstMatch
             for step in 1...3 {
@@ -51,6 +53,10 @@ final class ScreenTimePickerTests: XCTestCase {
             record(app, "Screen Time approval outcome")
             record(system, "System state after approval request")
             if message.exists { throw XCTSkip("The simulator returned \(message.label)") }
+            let passcode = system.staticTexts.matching(NSPredicate(format: "label BEGINSWITH[c] %@", "Enter")).allElementsBoundByIndex
+            if passcode.contains(where: { $0.label.localizedCaseInsensitiveContains("passcode") }) {
+                throw XCTSkip("The simulator requested its device passcode before opening the picker.")
+            }
             throw XCTSkip("The simulator did not reach the activity picker after the available consent steps.")
         }
         record(app, "Authorized Screen Time picker")
