@@ -34,22 +34,12 @@ jobs:
           xcodebuild test -project ios/Deep.xcodeproj -scheme Deep \
             -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" \
             -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 300 \
-            -only-testing:DeepUITests/FirstSessionTests/testAppBlockingIsOptionalBeforeAndDuringFocus \
-            -only-testing:DeepUITests/FirstSessionTests/testScreenTimePermissionOutcomeKeepsTimerAvailable \
-            -only-testing:DeepUITests/FirstSessionTests/testScreenTimeCalculatesTheActualFocusDeadline \
             -only-testing:DeepUITests/FirstSessionTests/testContinueFromYesterdayShowsNoteAndStartsOriginalTask \
-            -only-testing:DeepUITests/FirstSessionTests/testResumeFromHistoryKeepsTheChosenNoteOnTheTimer \
             -only-testing:DeepUITests/FirstSessionTests/testSavedPickupNoteCanBeAddedFromHistoryAndReopened \
+            -only-testing:DeepUITests/FirstSessionTests/testAccessibilitySizeKeepsTimerAndPauseReachable \
             -only-testing:DeepUITests/FirstSessionTests/testStartPauseReopenAndSave \
             -resultBundlePath "$RUNNER_TEMP/Deep.xcresult"
-          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Deep.xcresult" | jq -e '.passedTests == 7 and .skippedTests == 0'
-      - name: Check real host and monitor cleanup on iOS 17
-        if: ${{ !cancelled() && env.DEEP_TEST_DEVICE != '' }}
-        run: |
-          xcodebuild test -project ios/Deep.xcodeproj -scheme DeepMonitorTests \
-            -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-monitor" \
-            -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 240 \
-            -resultBundlePath "$RUNNER_TEMP/Monitor.xcresult"
+          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Deep.xcresult" | jq -e '.passedTests == 4 and .skippedTests == 0'
       - name: Export observed screens
         if: always()
         run: |

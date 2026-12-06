@@ -406,12 +406,18 @@ private struct ReviewSession: View {
             }
             Section {
                 if remaining > 0 { Text(remaining == 1 ? "1 step remaining" : "\(remaining) steps remaining").foregroundStyle(.secondary) }
-                TextField("Where to pick up next", text: $note, axis: .vertical)
-                    .lineLimit(1...6)
+                TextEditor(text: $note)
                     .focused($writingNote)
-                    .frame(minHeight: 44, alignment: .leading)
-                    .contentShape(Rectangle())
-                    .simultaneousGesture(TapGesture().onEnded { writingNote = true })
+                    .frame(minHeight: 66)
+                    .overlay(alignment: .topLeading) {
+                        if note.isEmpty {
+                            Text("Where to pick up next")
+                                .foregroundStyle(.secondary)
+                                .padding(.top, 8).padding(.leading, 5)
+                                .allowsHitTesting(false).accessibilityHidden(true)
+                        }
+                    }
+                    .accessibilityLabel("Where to pick up next")
                     .accessibilityIdentifier("review.nextStep")
             }
             Section {

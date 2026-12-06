@@ -539,6 +539,8 @@ final class FirstSessionTests: XCTestCase {
         if !note.isHittable { app.swipeUp() }
         note.tap()
         note.typeText("Compare both abstracts.")
+        let done = app.buttons["Done editing note"]
+        if done.exists && done.isHittable { done.tap() }
         let save = app.buttons["Save for next time"]
         if !save.isHittable { app.swipeUp() }
         XCTAssertTrue(save.isHittable)
