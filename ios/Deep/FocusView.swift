@@ -206,17 +206,25 @@ struct TaskDetailsSheet: View {
     @EnvironmentObject private var store: JournalStore
     @Environment(\.dismiss) private var dismiss
     let taskID: String
-    var showSummary = false
+    var openFocus: (() -> Void)? = nil
 
     var body: some View {
         NavigationStack {
             List {
                 if let task = store.journal.tasks.first(where: { $0.id == taskID }) {
-                    if showSummary {
+                    if let openFocus {
                         Section {
                             Text(task.title).font(.headline)
                             LabeledContent("Planned", value: task.day ?? "Later")
                             LabeledContent("Status", value: task.done ? "Complete" : "Open")
+                            if store.journal.active != nil {
+                                Button("Return to current session", action: openFocus)
+                            } else if !task.done {
+                                Button(task.day == Journal.dayKey(.now) ? "Start focus" : "Move to Today and start") {
+                                    let saved = store.change { $0.startPlannedTask(task.id, at: .now) }
+                                    if saved, store.journal.active?.taskID == task.id { openFocus() }
+                                }
+                            }
                         }
                     }
                     if !task.steps.isEmpty {

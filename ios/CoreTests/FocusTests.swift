@@ -280,6 +280,23 @@ final class FocusTests: XCTestCase {
         XCTAssertEqual(book.pickup(for: writing), "Compare the abstracts")
     }
 
+    func testStartingLinkedPlannedWorkKeepsIdentityAndProtectsAnExistingSession() throws {
+        var book = Journal()
+        book.addTask(title: "Inspect the proof", minutes: 45, steps: ["Check assumptions"], destination: .later, now: start)
+        let planned = try XCTUnwrap(book.tasks.first)
+        book.addTask(title: "Outline the chapter", minutes: 10, steps: [], destination: .tomorrow, now: start)
+        let other = book.tasks[1]
+        book.startPlannedTask(planned.id, at: start)
+        XCTAssertEqual(book.active?.taskID, planned.id)
+        XCTAssertEqual(book.active?.targetSeconds, 2700)
+        let moved = try XCTUnwrap(book.tasks.first { $0.id == planned.id })
+        XCTAssertEqual(moved.steps, planned.steps)
+        XCTAssertEqual(moved.day, Journal.dayKey(start))
+        let running = book
+        book.startPlannedTask(other.id, at: start.addingTimeInterval(2))
+        XCTAssertEqual(book, running)
+    }
+
     func testScheduledWorkTakesPriorityAndCompletedOrFutureWorkIsNeverSuggested() {
         var book = Journal()
         let tomorrow = start.addingTimeInterval(86400)

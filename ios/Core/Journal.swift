@@ -257,6 +257,13 @@ struct Journal: Codable, Equatable {
         selectedID = taskID
     }
 
+    mutating func startPlannedTask(_ id: String, at now: Date) {
+        guard active == nil, let task = tasks.first(where: { $0.id == id && !$0.done }),
+              (1...720).contains(task.minutes) else { return }
+        moveTask(id, to: .today, at: now)
+        begin(taskID: id, at: now)
+    }
+
     mutating func pauseOrResume(at now: Date) {
         guard var focus = active, focus.endDate(at: now) == nil else { return }
         switch focus.clock {

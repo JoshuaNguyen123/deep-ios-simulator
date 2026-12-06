@@ -99,6 +99,9 @@ final class ApplePlanningTests: XCTestCase {
         app.open(taskLink)
         XCTAssertTrue(app.navigationBars["Task details"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.staticTexts["Sketch the outline"].exists)
+        app.buttons["Move to Today and start"].tap()
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Sketch the outline"].exists)
         #endif
     }
 

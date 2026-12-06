@@ -133,7 +133,12 @@ struct RootView: View {
             if let task = store.journal.tasks.first(where: { $0.id == id }) { linkedTask = task }
             else { store.message = "This task isn’t in this iPhone’s journal." }
         }
-        .sheet(item: $linkedTask) { TaskDetailsSheet(taskID: $0.id, showSummary: true) }
+        .sheet(item: $linkedTask) { task in
+            TaskDetailsSheet(taskID: task.id, openFocus: {
+                linkedTask = nil
+                tab = .focus
+            })
+        }
         .onAppear {
             if !opened {
                 if store.journal.active != nil { tab = .focus }
