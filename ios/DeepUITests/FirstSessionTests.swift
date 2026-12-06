@@ -213,9 +213,11 @@ final class FirstSessionTests: XCTestCase {
             for duration: TimeInterval in [60, 25 * 60, 12 * 60 * 60] {
                 let deadline = now.addingTimeInterval(duration)
                 let window = try XCTUnwrap(FocusShieldWindow(deadline: deadline, at: now))
-                let interval = try XCTUnwrap(window.schedule.nextInterval, name)
-                XCTAssertLessThanOrEqual(interval.start, now, name)
-                XCTAssertEqual(interval.end.timeIntervalSince1970, deadline.timeIntervalSince1970, accuracy: 1, name)
+                let plan = try XCTUnwrap(window.registration(at: now), name)
+                let interval = try XCTUnwrap(plan.schedule.nextInterval, name)
+                XCTAssertGreaterThanOrEqual(interval.duration, 15 * 60, name)
+                let release = plan.releasesAtStart ? interval.start : interval.end
+                XCTAssertEqual(release.timeIntervalSince1970, deadline.timeIntervalSince1970, accuracy: 1, name)
             }
         }
     }

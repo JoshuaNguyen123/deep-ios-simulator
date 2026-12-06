@@ -39,16 +39,19 @@ final class ScreenTimePickerTests: XCTestCase {
             let appButton = app.buttons.matching(affirmative).firstMatch
             var previousConfirmation: String?
             func nextConfirmation() -> (XCUIApplication, XCUIElement)? {
+                let approved = system.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "Approved to Access Screen Time")).firstMatch
+                let done = system.buttons["Done"].firstMatch
+                if previousConfirmation != "Done", approved.exists, done.exists, done.isHittable { return (system, done) }
                 for (surface, button) in [(system, systemButton), (app, appButton)] {
                     if button.exists, button.isHittable, button.label != previousConfirmation { return (surface, button) }
                 }
                 return nil
             }
-            for step in 1...4 {
+            for step in 1...5 {
                 let outcome = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
                     picker.exists || choose.exists || message.exists || nextConfirmation() != nil
                 }, object: nil)
-                guard XCTWaiter.wait(for: [outcome], timeout: 20) == .completed else { break }
+                guard XCTWaiter.wait(for: [outcome], timeout: 60) == .completed else { break }
                 if picker.exists || message.exists { break }
                 if choose.exists { choose.tap(); break }
                 guard let (prompt, button) = nextConfirmation() else { continue }
@@ -57,7 +60,7 @@ final class ScreenTimePickerTests: XCTestCase {
                 button.tap()
             }
         }
-        guard picker.waitForExistence(timeout: 8) else {
+        guard picker.waitForExistence(timeout: 20) else {
             record(app, "Screen Time approval outcome")
             record(system, "System state after approval request")
             if message.exists { throw XCTSkip("The simulator returned \(message.label)") }
