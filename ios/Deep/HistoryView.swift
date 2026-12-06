@@ -292,9 +292,11 @@ private struct WeekHistorySummary: View {
                 .accessibilityValue(durationLabel(item.seconds))
         }
         .chartXAxis {
-            AxisMarks(values: days.map(\.day)) { value in
+            AxisMarks(preset: .aligned, values: days.map(\.day)) { value in
                 if let day = value.as(Date.self) {
-                    AxisValueLabel { Text(day, format: .dateTime.weekday(.narrow)) }
+                    AxisValueLabel(centered: false, anchor: .top, collisionResolution: .disabled) {
+                        Text(day, format: .dateTime.weekday(.narrow))
+                    }
                 }
             }
         }
