@@ -15,6 +15,11 @@ on:
         description: Test the installed monitor and its shared App Group
         type: boolean
         default: false
+  pull_request:
+    paths:
+      - 'ios/**'
+      - '.github/workflows/ios-simulator.yml'
+      - '.github/scripts/check-focus-bundle.sh'
   push:
     branches: [main, deep/iphone-simulator]
     paths:
@@ -31,8 +36,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        appearance: ${{ fromJSON((inputs.full_length_background || inputs.monitor_callbacks) && '["light"]' || '["light","dark"]') }}
-    runs-on: ${{ inputs.compact_ios18 && 'macos-15' || 'macos-26' }}
+        include: >-
+          ${{ fromJSON((inputs.full_length_background || inputs.monitor_callbacks)
+            && '[{"appearance":"light","compact":false}]'
+            || github.event_name == 'pull_request'
+            && '[{"appearance":"light","compact":false},{"appearance":"dark","compact":true}]'
+            || '[{"appearance":"light","compact":false},{"appearance":"dark","compact":false}]') }}
+    runs-on: ${{ (matrix.compact || inputs.compact_ios18) && 'macos-15' || 'macos-26' }}
+    concurrency:
+      group: ios-simulator-${{ github.event.pull_request.number || github.run_id }}-${{ matrix.appearance }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     timeout-minutes: ${{ inputs.full_length_background && 60 || 45 }}
     steps:
       - uses: actions/checkout@v4
@@ -41,7 +54,7 @@ jobs:
       - name: Build and prepare the iPhone simulator
         id: build
         env:
-          DEEP_COMPACT_IOS18: ${{ inputs.compact_ios18 }}
+          DEEP_COMPACT_IOS18: ${{ matrix.compact || inputs.compact_ios18 }}
         shell: bash
         run: |
           xcodebuild -version
@@ -123,11 +136,11 @@ jobs:
             -resultBundlePath "$RUNNER_TEMP/Monitor.xcresult"
           xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Monitor.xcresult" | jq -e '.passedTests >= 1 and .failedTests == 0'
       - name: Package the tested iPhone simulator app
-        if: success() && !inputs.full_length_background && !inputs.monitor_callbacks && matrix.appearance == 'light' && github.event_name == 'workflow_dispatch'
+        if: success() && !inputs.full_length_background && !inputs.monitor_callbacks && matrix.appearance == 'light' && github.event_name != 'push'
         run: |
           ditto -c -k --keepParent "$RUNNER_TEMP/Deep-build/Build/Products/Debug-iphonesimulator/Deep.app" "$RUNNER_TEMP/Deep-Simulator.zip"
       - name: Recover an older journal in a separately identified Release build
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.full_length_background && !inputs.monitor_callbacks && !inputs.compact_ios18 && matrix.appearance == 'light' && github.event_name == 'workflow_dispatch' }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.full_length_background && !inputs.monitor_callbacks && !inputs.compact_ios18 && matrix.appearance == 'light' && github.event_name != 'push' }}
         run: |
           bundle=com.example.DeepFocus.ReleaseCheck
           group=group.com.example.DeepFocus.release-testing
@@ -152,7 +165,7 @@ jobs:
             -only-testing:DeepUITests/ReleaseUpgradeTests -resultBundlePath "$RUNNER_TEMP/Release.xcresult"
           xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Release.xcresult" | jq -e '.passedTests == 1 and .skippedTests == 0'
       - name: Keep the simulator app
-        if: success() && !inputs.full_length_background && !inputs.monitor_callbacks && matrix.appearance == 'light' && github.event_name == 'workflow_dispatch'
+        if: success() && !inputs.full_length_background && !inputs.monitor_callbacks && matrix.appearance == 'light' && github.event_name != 'push'
         uses: actions/upload-artifact@v4
         with:
           name: Deep-iPhone-Simulator
