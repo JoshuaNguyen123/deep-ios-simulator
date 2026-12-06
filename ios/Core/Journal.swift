@@ -73,6 +73,7 @@ struct ActiveFocus: Codable, Equatable, Identifiable {
     let taskID: String
     let title: String
     let startedAt: Date
+    var pickupEntryID: String?
     private(set) var targetSeconds: Int
     var clock: Clock
 
@@ -191,10 +192,18 @@ struct Journal: Codable, Equatable {
     }
 
     func pickup(for task: FocusTask) -> String {
+        if let active, active.taskID == task.id, let source = active.pickupEntryID,
+           let note = sessions.first(where: { $0.id == source && $0.taskID == task.id })?.note {
+            return note
+        }
         let identified = sessions.filter { $0.taskID == task.id }
-        let matching = identified.isEmpty ? sessions.filter {
-            $0.taskID == nil && $0.title.caseInsensitiveCompare(task.title) == .orderedSame
-        } : identified
+        // A title can identify old, unlinked entries only when it identifies one task.
+        let matching: [FocusEntry]
+        if identified.isEmpty && !tasks.contains(where: { $0.id != task.id && $0.title.caseInsensitiveCompare(task.title) == .orderedSame }) {
+            matching = sessions.filter { $0.taskID == nil && $0.title.caseInsensitiveCompare(task.title) == .orderedSame }
+        } else {
+            matching = identified
+        }
         if let step = task.steps.first(where: { !$0.done }) {
             return matching.max { $0.startedAt < $1.startedAt }?.note ?? step.text
         }
@@ -264,11 +273,14 @@ struct Journal: Codable, Equatable {
         selectedID = taskID
     }
 
-    mutating func startPlannedTask(_ id: String, at now: Date) {
+    mutating func startPlannedTask(_ id: String, from entryID: String? = nil, at now: Date) {
         guard active == nil, let task = tasks.first(where: { $0.id == id && !$0.done }),
               (1...720).contains(task.minutes) else { return }
         moveTask(id, to: .today, at: now)
         begin(taskID: id, at: now)
+        if let entryID, sessions.contains(where: { $0.id == entryID && $0.taskID == id && $0.note != nil }) {
+            active?.pickupEntryID = entryID
+        }
     }
 
     mutating func pauseOrResume(at now: Date) {

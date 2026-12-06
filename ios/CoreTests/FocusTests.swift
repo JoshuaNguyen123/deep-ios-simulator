@@ -131,6 +131,9 @@ final class FocusTests: XCTestCase {
         XCTAssertEqual(book.pickup(for: task), "Read the brief")
         book.sessions.append(entry(nil, "Legacy draft"))
         XCTAssertEqual(book.pickup(for: task), "Legacy draft")
+        book.addTask(title: task.title.lowercased(), minutes: 25, steps: ["Read the second brief"], now: start)
+        XCTAssertEqual(book.pickup(for: task), "Read the brief")
+        XCTAssertEqual(book.pickup(for: book.tasks[1]), "Read the second brief")
         var matching = entry(task.id, "This draft")
         matching.startedAt = start.addingTimeInterval(-60)
         book.sessions.append(matching)
@@ -295,6 +298,35 @@ final class FocusTests: XCTestCase {
         let running = book
         book.startPlannedTask(other.id, at: start.addingTimeInterval(2))
         XCTAssertEqual(book, running)
+    }
+
+    func testResumeFromAnOlderNoteKeepsTheExplicitStartingPointThroughRelaunch() throws {
+        var book = Journal()
+        book.addTask(title: "Review draft", minutes: 25, steps: [], destination: .later, now: start)
+        let task = try XCTUnwrap(book.tasks.first)
+        func entry(_ id: String, taskID: String, offset: Double) -> FocusEntry {
+            let date = start.addingTimeInterval(offset)
+            return FocusEntry(id: id, taskID: taskID, title: task.title, startedAt: date, endedAt: date,
+                              seconds: 60, note: id)
+        }
+        book.sessions = [entry("Margins", taskID: task.id, offset: -7200),
+                         entry("References", taskID: task.id, offset: -3600),
+                         entry("Unrelated", taskID: "another-task", offset: -60)]
+        XCTAssertEqual(book.pickup(for: task), "References")
+        var other = book
+        other.startPlannedTask(task.id, from: "Unrelated", at: start)
+        XCTAssertNil(other.active?.pickupEntryID)
+        XCTAssertEqual(other.pickup(for: task), "References")
+
+        book.startPlannedTask(task.id, from: "Margins", at: start)
+        book.pauseOrResume(at: start)
+        book = try JSONDecoder().decode(Journal.self, from: JSONEncoder().encode(book))
+        XCTAssertEqual(book.pickup(for: task), "Margins")
+        book.startPlannedTask(task.id, from: "References", at: start)
+        XCTAssertEqual(book.pickup(for: task), "Margins")
+        book.finish(at: start)
+        book.save(sessionID: try XCTUnwrap(book.active?.id), note: "Next paragraph", markDone: false, at: start)
+        XCTAssertEqual(book.pickup(for: task), "Next paragraph")
     }
 
     func testScheduledWorkTakesPriorityAndCompletedOrFutureWorkIsNeverSuggested() {
