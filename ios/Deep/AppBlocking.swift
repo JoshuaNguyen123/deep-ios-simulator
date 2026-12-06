@@ -156,15 +156,9 @@ struct BlockingSettings: View {
                         Toggle("Block during focus", isOn: Binding(get: { blocking.enabled }, set: blocking.setEnabled))
                     }
                     if access.authorizationStatus == .approved {
-                        if !blocking.selection.isEmptySelection {
-                            LabeledContent("Apps", value: blocking.selection.applicationTokens.count.formatted())
-                            if !blocking.selection.categoryTokens.isEmpty {
-                                LabeledContent("Categories", value: blocking.selection.categoryTokens.count.formatted())
-                            }
-                            if !blocking.selection.webDomainTokens.isEmpty {
-                                LabeledContent("Websites", value: blocking.selection.webDomainTokens.count.formatted())
-                            }
-                        }
+                        selectedItems("Apps", blocking.selection.applicationTokens) { Label($0) }
+                        selectedItems("Categories", blocking.selection.categoryTokens) { Label($0) }
+                        selectedItems("Websites", blocking.selection.webDomainTokens) { Label($0) }
                         Button("Choose apps") {
                             draft = blocking.selection
                             picking = true
@@ -206,6 +200,18 @@ struct BlockingSettings: View {
                             ToolbarItem(placement: .confirmationAction) { Button("Save") { blocking.save(draft); picking = false }.disabled(draft.exceedsShieldLimits) }
                         }
                 }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func selectedItems<Token: Hashable, ItemLabel: View>(_ title: LocalizedStringKey, _ tokens: Set<Token>,
+                                                                 @ViewBuilder label: @escaping (Token) -> ItemLabel) -> some View {
+        if !tokens.isEmpty {
+            DisclosureGroup {
+                ForEach(Array(tokens), id: \.self) { token in label(token) }
+            } label: {
+                LabeledContent(title, value: tokens.count.formatted())
             }
         }
     }
