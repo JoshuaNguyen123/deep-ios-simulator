@@ -3,12 +3,15 @@ import FamilyControls
 import ManagedSettings
 import OSLog
 import SwiftUI
+import UIKit
 
 @MainActor
 final class AppBlocking: ObservableObject {
     @Published private(set) var selection: FamilyActivitySelection
     @Published private(set) var enabled: Bool
     @Published private(set) var problem: String?
+    @Published private(set) var checkingAccess = false
+    private var accessRecovery = FocusAccessRecovery()
     private let center = DeviceActivityCenter()
     private var scheduled: DeviceActivityName?
     @Published private(set) var armedFocus: ActiveFocus?
@@ -43,6 +46,31 @@ final class AppBlocking: ObservableObject {
         enabled = value
         UserDefaults.standard.set(value, forKey: Self.enabledKey)
         problem = nil
+    }
+
+    func refreshAccessIfNeeded(for focus: ActiveFocus?, status: AuthorizationStatus,
+                               then reconcile: @escaping @MainActor () -> Void) -> Bool {
+        let decision = accessRecovery.decision(enabled: enabled, hasSelection: !selection.isEmptySelection,
+                                               running: FocusShieldWindow(focus, at: .now) != nil,
+                                               undetermined: status == .notDetermined)
+        switch decision {
+        case .reconcile: return false
+        case .wait: return true
+        case .request:
+            checkingAccess = true
+            Task { @MainActor in
+                do {
+                    try await AuthorizationCenter.shared.requestAuthorization(for: .individual)
+                } catch {
+                    if case .authorizationCanceled? = error as? FamilyControlsError { forgetRevokedSelection() }
+                }
+                accessRecovery.finish()
+                checkingAccess = false
+                // The user may have paused, switched tasks or finished while the system was responding.
+                reconcile()
+            }
+            return true
+        }
     }
 
     func sync(_ focus: ActiveFocus?, authorized: Bool) {
@@ -163,10 +191,15 @@ struct BlockingSettings: View {
                             draft = blocking.selection
                             picking = true
                         }
+                    } else if blocking.checkingAccess {
+                        ProgressView("Checking Screen Time access")
                     } else {
                         Button("Allow Screen Time access") {
                             Task { await requestAccess() }
                         }.disabled(asking)
+                        if access.authorizationStatus == .denied, let settings = URL(string: UIApplication.openSettingsURLString) {
+                            Link("Open Deep in Settings", destination: settings)
+                        }
                     }
                 } footer: {
                     Text("Screen Time shields the apps, categories and websites you select while a focus timer runs. Pausing or finishing releases them.")
@@ -183,6 +216,9 @@ struct BlockingSettings: View {
             }
             .navigationTitle("App blocking")
             .navigationBarTitleDisplayMode(.inline)
+            .onChange(of: access.authorizationStatus) { _, status in
+                if status == .approved { message = nil }
+            }
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .sheet(isPresented: $picking) {
                 NavigationStack {
@@ -217,21 +253,23 @@ struct BlockingSettings: View {
     }
 
     @MainActor private func requestAccess() async {
+        guard !asking else { return }
         asking = true
         defer { asking = false }
         do {
-            blocking.forgetRevokedSelection()
+            if access.authorizationStatus == .denied { blocking.forgetRevokedSelection() }
             try await access.requestAuthorization(for: .individual)
             message = nil
             if access.authorizationStatus == .approved {
-                draft = FamilyActivitySelection()
+                draft = blocking.selection
                 picking = true
             } else if access.authorizationStatus == .denied {
-                message = "Screen Time access is off for Deep. You can allow access in Settings or continue using the timer."
+                message = "Screen Time access is off. Check Screen Time Restrictions in Deep’s iPhone settings. You can keep using the timer."
             }
         } catch {
             switch error as? FamilyControlsError {
             case .authorizationCanceled?:
+                blocking.forgetRevokedSelection()
                 message = "Screen Time access wasn’t granted. Your timer still works, and you can allow access here later."
             case .authenticationMethodUnavailable?:
                 message = "Screen Time needs an iPhone passcode to allow app blocking. Set a passcode in Settings, then try again."

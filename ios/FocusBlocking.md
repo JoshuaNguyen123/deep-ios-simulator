@@ -1,6 +1,8 @@
 # Focus app blocking
 
-Open the shield on Today or Focus before a session, or choose **Session options → App blocking** while the timer runs. Allow individual Screen Time access, choose apps in Apple’s picker, and save. Expand **Apps**, **Categories** or **Websites** to review the selection. Apple displays its names and icons from tokens that stay on the device. Pausing releases the shields, resuming reapplies them, and finishing early releases them before session review. Turning off **Block during focus** keeps the selection for later.
+Open the shield on Today or Focus before a session, or choose **Session options → App blocking** while the timer runs. Allow individual Screen Time access, choose apps in Apple’s picker, and save. Expand **Apps**, **Categories** or **Websites** to review the selection. Deep stores the opaque selection tokens in local preferences. Apple renders their names and icons. Pausing releases the shields, resuming reapplies them, and finishing early releases them before session review. Turning off **Block during focus** keeps the selection for later.
+
+After relaunch, Deep checks a saved grant when a running session needs it. A pause or finish can still release the selection during that check. If you revoked access, open **App blocking** to reconnect and choose apps again. [Apple’s authorization lifecycle](https://developer.apple.com/documentation/familycontrols/authorizationcenter/authorizationstatus)
 
 ## Try the simulator build
 

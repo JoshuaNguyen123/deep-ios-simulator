@@ -228,8 +228,11 @@ struct RootView: View {
     }
 
     private func syncBlocking() {
-        if screenTime.authorizationStatus == .denied { blocking.forgetRevokedSelection() }
-        blocking.sync(store.loadFailed ? nil : store.journal.active, authorized: screenTime.authorizationStatus == .approved)
+        let status = screenTime.authorizationStatus
+        let focus = store.loadFailed ? nil : store.journal.active
+        if status == .denied { blocking.forgetRevokedSelection() }
+        guard !blocking.refreshAccessIfNeeded(for: focus, status: status, then: syncBlocking) else { return }
+        blocking.sync(focus, authorized: status == .approved)
     }
 
     private func reconcile() {

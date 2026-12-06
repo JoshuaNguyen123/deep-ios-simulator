@@ -29,7 +29,9 @@ struct FocusView: View {
                             }
                         }
                         .safeAreaInset(edge: .bottom) {
-                            if let problem = blocking.problem {
+                            if blocking.checkingAccess {
+                                ProgressView("Checking app blocking").font(.footnote)
+                            } else if let problem = blocking.problem {
                                 Button { sheet = .blocking } label: { Text(problem).font(.footnote).frame(minHeight: 44) }
                                     .padding(.horizontal)
                                     .accessibilityIdentifier("focus.blockingIssue")

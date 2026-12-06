@@ -31,3 +31,24 @@ struct FocusShieldWindow {
     }
     #endif
 }
+
+/// Screen Time starts each process with an undetermined authorization status.
+/// While a saved grant is being checked, leave a running block's monitor intact.
+struct FocusAccessRecovery {
+    enum Decision: Equatable { case request, wait, reconcile }
+    private enum Phase { case initial, checking, finished }
+    private var phase: Phase = .initial
+
+    mutating func decision(enabled: Bool, hasSelection: Bool, running: Bool, undetermined: Bool) -> Decision {
+        guard enabled, hasSelection, running, undetermined else { return .reconcile }
+        switch phase {
+        case .initial:
+            phase = .checking
+            return .request
+        case .checking: return .wait
+        case .finished: return .reconcile
+        }
+    }
+
+    mutating func finish() { phase = .finished }
+}

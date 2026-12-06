@@ -4,6 +4,32 @@ import XCTest
 final class FocusShieldWindowTests: XCTestCase {
     private let task = FocusTask(id: "read", title: "Read", day: nil, minutes: 25, steps: [], done: false)
 
+    func testColdAuthorizationRefreshRequiresAPreviouslyConfiguredRunningBlock() {
+        var recovery = FocusAccessRecovery()
+        for enabled in [false, true] {
+            for selected in [false, true] {
+                for running in [false, true] {
+                    for undetermined in [false, true] where !(enabled && selected && running && undetermined) {
+                        XCTAssertEqual(recovery.decision(enabled: enabled, hasSelection: selected, running: running,
+                                                         undetermined: undetermined), .reconcile)
+                    }
+                }
+            }
+        }
+        XCTAssertEqual(recovery.decision(enabled: true, hasSelection: true, running: true, undetermined: true), .request)
+        XCTAssertEqual(recovery.decision(enabled: true, hasSelection: true, running: true, undetermined: true), .wait)
+    }
+
+    func testPauseOptOutAndRevocationCanReleaseBeforeAnAuthorizationRefreshFinishes() {
+        var recovery = FocusAccessRecovery()
+        XCTAssertEqual(recovery.decision(enabled: true, hasSelection: true, running: true, undetermined: true), .request)
+        XCTAssertEqual(recovery.decision(enabled: true, hasSelection: true, running: false, undetermined: true), .reconcile)
+        XCTAssertEqual(recovery.decision(enabled: false, hasSelection: true, running: true, undetermined: true), .reconcile)
+        XCTAssertEqual(recovery.decision(enabled: true, hasSelection: false, running: true, undetermined: false), .reconcile)
+        recovery.finish()
+        XCTAssertEqual(recovery.decision(enabled: true, hasSelection: true, running: true, undetermined: true), .reconcile)
+    }
+
     func testShortBlockEndsAtActualDeadlineAcrossMidnight() throws {
         let beforeMidnight = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-06T23:59:40Z"))
         let now = beforeMidnight.addingTimeInterval(0.25)
