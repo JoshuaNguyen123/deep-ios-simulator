@@ -1,4 +1,4 @@
-name: iOS 17.5 real Screen Time approval and timed release
+name: iPhone Screen Time verification
 on:
   push:
     branches: [deep/qa-screen-time]
@@ -19,12 +19,21 @@ jobs:
         shell: bash
         run: |
           xcodebuild -version
-          runtime=com.apple.CoreSimulator.SimRuntime.iOS-17-5
-          if ! xcrun simctl list runtimes -j | jq -e --arg r "$runtime" '.runtimes[] | select(.identifier == $r and .isAvailable)' >/dev/null; then
-            xcodebuild -downloadPlatform iOS -buildVersion 17.5 > "$RUNNER_TEMP/apple-download.log" 2>&1 || { tail -c 2500 "$RUNNER_TEMP/apple-download.log"; exit 1; }
-          fi
-          kind=$(xcrun simctl list devicetypes -j | jq -er '.devicetypes[] | select(.name == "iPhone SE (3rd generation)") | .identifier')
-          device_id=$(xcrun simctl create "Deep Touch 17" "$kind" "$runtime")
+          device_id=$(xcrun simctl list devices available -j | python3 -c '
+          import json, os, sys
+          compact = os.environ.get("DEEP_COMPACT_IOS18") == "true"
+          system = "SimRuntime.iOS-18-" if compact else "SimRuntime.iOS-26-"
+          devices = json.load(sys.stdin)["devices"]
+          for runtime, rows in devices.items():
+              if system not in runtime:
+                  continue
+              for device in rows:
+                  name = device["name"]
+                  if (name == "iPhone SE (3rd generation)" if compact else name.startswith("iPhone")):
+                      print(device["udid"])
+                      sys.exit(0)
+          sys.exit("Requested iPhone runtime is unavailable")
+          ')
           xcrun simctl bootstatus "$device_id" -b
           xcrun simctl ui "$device_id" appearance "light"
           args=(-project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$device_id"
