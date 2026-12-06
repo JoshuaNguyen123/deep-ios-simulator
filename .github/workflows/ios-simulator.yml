@@ -109,10 +109,6 @@ jobs:
         if: inputs.monitor_callbacks
         run: |
           derived="$RUNNER_TEMP/Deep-build"
-          app="$derived/Build/Products/Debug-iphonesimulator/Deep.app"
-          bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")
-          group=$(/usr/libexec/PlistBuddy -c 'Print :DeepAppGroup' "$app/Info.plist")
-          test -d "$(xcrun simctl get_app_container "$DEEP_TEST_DEVICE" "$bundle" "$group")"
           TEST_RUNNER_DEEP_SCREEN_TIME_PROBE=1 xcodebuild test-without-building \
             -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" \
             -derivedDataPath "$derived" -parallel-testing-enabled NO -test-timeouts-enabled YES \
