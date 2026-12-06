@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Test the journal and countdown
         run: swift test --package-path ios
-      - name: Test the app on an iPhone simulator
+      - name: Build and prepare the iPhone simulator
         shell: bash
         run: |
           xcodebuild -version
@@ -41,13 +41,28 @@ jobs:
             xcrun simctl privacy "$device_id" grant calendar "$bundle"
             xcrun simctl privacy "$device_id" grant reminders "$bundle"
           done
-          xcodebuild test-without-building "${args[@]}" -resultBundlePath "$RUNNER_TEMP/Deep.xcresult"
+          echo "DEEP_TEST_DEVICE=$device_id" >> "$GITHUB_ENV"
+      - name: Verify the Apple planning round trip
+        run: |
+          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep \
+            -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" \
+            -parallel-testing-enabled NO -only-testing:DeepUITests/ApplePlanningTests \
+            -resultBundlePath "$RUNNER_TEMP/Planning.xcresult"
+      - name: Test focus, history and accessibility
+        run: |
+          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep \
+            -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" \
+            -parallel-testing-enabled NO -skip-testing:DeepUITests/ApplePlanningTests \
+            -resultBundlePath "$RUNNER_TEMP/Deep.xcresult"
       - name: Export screenshot attachments
         if: ${{ !cancelled() }}
         run: |
-          if [[ ! -d "$RUNNER_TEMP/Deep.xcresult" ]]; then exit 0; fi
-          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/Deep.xcresult" \
-            --output-path "$RUNNER_TEMP/Deep-screenshots"
+          for suite in Deep Planning; do
+            if [[ -d "$RUNNER_TEMP/$suite.xcresult" ]]; then
+              xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$suite.xcresult" \
+                --output-path "$RUNNER_TEMP/$suite-screenshots"
+            fi
+          done
       - name: Keep the test result and screenshots
         if: always()
         uses: actions/upload-artifact@v4
@@ -56,4 +71,6 @@ jobs:
           path: |
             ${{ runner.temp }}/Deep.xcresult
             ${{ runner.temp }}/Deep-screenshots
+            ${{ runner.temp }}/Planning.xcresult
+            ${{ runner.temp }}/Planning-screenshots
           if-no-files-found: ignore

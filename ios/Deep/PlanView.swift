@@ -4,6 +4,8 @@ struct PlanView: View {
     @EnvironmentObject private var store: JournalStore
     @State private var destination = TaskDestination.today
     @State private var adding = false
+    @State private var renamingTask: FocusTask?
+    @State private var titleDraft = ""
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { timeline in
@@ -29,6 +31,14 @@ struct PlanView: View {
                             Spacer()
                             if !inFocus {
                                 Menu {
+                                    Button("Rename") {
+                                        titleDraft = task.title
+                                        renamingTask = task
+                                    }
+                                    Button("Mark complete") {
+                                        store.change { $0.completePlannedTask(task.id) }
+                                    }
+                                    Divider()
                                     ForEach(TaskDestination.allCases.filter { $0 != destination }, id: \.self) { choice in
                                         Button("Move to \(choice.rawValue)") {
                                             store.change { $0.moveTask(task.id, to: choice, at: .now) }
@@ -37,7 +47,8 @@ struct PlanView: View {
                                 } label: {
                                     Image(systemName: "ellipsis.circle").frame(minWidth: 44, minHeight: 44)
                                 }
-                                .accessibilityLabel("Move \(task.title)")
+                                .accessibilityLabel("Options for \(task.title)")
+                                .accessibilityIdentifier("Move \(task.title)")
                             }
                         }
                     }
@@ -56,6 +67,14 @@ struct PlanView: View {
                 }
                 Button { adding = true } label: { Label("Add planned task", systemImage: "plus") }
             }
+        }
+        .alert("Rename task", isPresented: Binding(
+            get: { renamingTask != nil }, set: { if !$0 { renamingTask = nil } }
+        ), presenting: renamingTask) { task in
+            TextField("Task title", text: $titleDraft)
+            Button("Cancel", role: .cancel) {}
+            Button("Save") { store.change { $0.renamePlannedTask(task.id, title: titleDraft) } }
+                .disabled(titleDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
         .sheet(isPresented: $adding) { AddTaskView(destination: destination).presentationDragIndicator(.visible) }
     }

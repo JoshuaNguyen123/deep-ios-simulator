@@ -77,6 +77,19 @@ final class ReminderSyncTests: XCTestCase {
         XCTAssertEqual(book.reminders?.links[list]?["mine"]?.itemID, "from-write")
     }
 
+    func testPlanCanRenameAndCompleteWithoutAffectingHistory() throws {
+        var book = journal
+        _ = book.reconcileReminders([record("a")], listID: list)
+        let id = book.tasks[0].id
+        book.renamePlannedTask(id, title: "  ")
+        XCTAssertEqual(book.tasks[0].title, "Read")
+        book.renamePlannedTask(id, title: " Read edits ")
+        book.completePlannedTask(id)
+        let write = try XCTUnwrap(book.reconcileReminders([record("a")], listID: list).first)
+        XCTAssertEqual(write.fields, ReminderFields(title: "Read edits", day: nil, done: true))
+        XCTAssertTrue(book.sessions.isEmpty)
+    }
+
     func testConflictAndActiveTaskSettleAfterSession() {
         var book = journal
         let today = Journal.dayKey(.now)

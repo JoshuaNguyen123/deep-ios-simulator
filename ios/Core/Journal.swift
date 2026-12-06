@@ -196,6 +196,18 @@ struct Journal: Codable, Equatable {
         if selectedID == id && destination != .today { selectedID = nil }
     }
 
+    mutating func renamePlannedTask(_ id: String, title: String) {
+        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, active?.taskID != id,
+              let row = tasks.firstIndex(where: { $0.id == id && !$0.done }) else { return }
+        tasks[row].title = name
+    }
+
+    mutating func completePlannedTask(_ id: String) {
+        guard active?.taskID != id, let row = tasks.firstIndex(where: { $0.id == id && !$0.done }) else { return }
+        tasks[row].done = true
+    }
+
     mutating func updateSessionNote(id: String, note: String) {
         guard let index = sessions.firstIndex(where: { $0.id == id }) else { return }
         let text = note.trimmingCharacters(in: .whitespacesAndNewlines)

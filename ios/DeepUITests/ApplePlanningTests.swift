@@ -4,6 +4,9 @@ import XCTest
 final class ApplePlanningTests: XCTestCase {
     @MainActor
     func testPlanReadsCalendarAndSyncsOneRemindersList() async throws {
+        #if !targetEnvironment(simulator)
+        throw XCTSkip("This test uses a disposable iPhone simulator.")
+        #else
         continueAfterFailure = false
         let events = EKEventStore()
         // The simulator workflow grants this test runner access to its disposable stores.
@@ -24,13 +27,17 @@ final class ApplePlanningTests: XCTestCase {
         let incomingID = reminder.calendarItemIdentifier
 
         let tomorrow = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: .now)))
+        let calendar = EKCalendar(for: .event, eventStore: events)
+        calendar.title = "Deep Calendar Test"
+        calendar.source = try XCTUnwrap(local ?? events.defaultCalendarForNewEvents?.source)
+        try events.saveCalendar(calendar, commit: true)
+        defer { try? events.removeCalendar(calendar, commit: true) }
         let event = EKEvent(eventStore: events)
-        event.calendar = try XCTUnwrap(events.defaultCalendarForNewEvents)
+        event.calendar = calendar
         event.title = "Editorial review"
         event.startDate = try XCTUnwrap(Calendar.current.date(byAdding: .hour, value: 10, to: tomorrow))
         event.endDate = event.startDate.addingTimeInterval(1800)
         try events.save(event, span: .thisEvent)
-        defer { try? events.remove(event, span: .thisEvent) }
 
         let app = XCUIApplication()
         app.launchEnvironment["DEEP_UI_TEST_JOURNAL"] = UUID().uuidString
@@ -88,6 +95,7 @@ final class ApplePlanningTests: XCTestCase {
         app.navigationBars["Connections"].buttons.element(boundBy: 0).tap()
         XCTAssertFalse(agenda.exists)
         XCTAssertTrue(app.staticTexts["Review the references"].exists)
+        #endif
     }
 
     private func photograph(_ app: XCUIApplication, _ title: String) {
