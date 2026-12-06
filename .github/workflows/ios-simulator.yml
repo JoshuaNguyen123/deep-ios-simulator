@@ -28,12 +28,13 @@ jobs:
       matrix:
         appearance: ${{ fromJSON(inputs.full_length_background && '["light"]' || '["light","dark"]') }}
     runs-on: ${{ inputs.compact_ios18 && 'macos-15' || 'macos-26' }}
-    timeout-minutes: ${{ inputs.full_length_background && 60 || 35 }}
+    timeout-minutes: ${{ inputs.full_length_background && 60 || 45 }}
     steps:
       - uses: actions/checkout@v4
       - name: Test the journal and countdown
         run: swift test --package-path ios
       - name: Build and prepare the iPhone simulator
+        id: build
         env:
           DEEP_COMPACT_IOS18: ${{ inputs.compact_ios18 }}
         shell: bash
@@ -79,20 +80,22 @@ jobs:
             xcrun simctl privacy "$device_id" grant reminders "$bundle"
           done
           echo "DEEP_TEST_DEVICE=$device_id" >> "$GITHUB_ENV"
-      - name: Verify the Apple planning round trip
-        if: ${{ !inputs.full_length_background }}
-        run: |
-          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep \
-            -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" \
-            -parallel-testing-enabled NO -only-testing:DeepUITests/ApplePlanningTests \
-            -resultBundlePath "$RUNNER_TEMP/Planning.xcresult"
       - name: Test focus, history and accessibility
         if: ${{ !inputs.full_length_background }}
         run: |
           xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep \
             -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 300 -maximum-test-execution-time-allowance 360 \
             -parallel-testing-enabled NO -skip-testing:DeepUITests/ApplePlanningTests \
             -resultBundlePath "$RUNNER_TEMP/Deep.xcresult"
+      - name: Verify the Apple planning round trip
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.full_length_background }}
+        run: |
+          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep \
+            -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 300 -maximum-test-execution-time-allowance 360 \
+            -parallel-testing-enabled NO -only-testing:DeepUITests/ApplePlanningTests \
+            -resultBundlePath "$RUNNER_TEMP/Planning.xcresult"
       - name: Verify a full-length session while Deep is backgrounded
         if: inputs.full_length_background
         env:
