@@ -28,10 +28,17 @@ final class ScreenTimePickerTests: XCTestCase {
         let reading = XCUIApplication(bundleIdentifier: "org.example.deepqa.ReadingBreak")
         let control = XCUIApplication(bundleIdentifier: "org.example.deepqa.DeskNotes")
         let messages = XCUIApplication(bundleIdentifier: "com.apple.MobileSMS")
+        func turnPage(in ordinary: XCUIApplication) throws {
+            let button = ordinary.buttons["fixture.open"]
+            XCTAssertTrue(button.waitForExistence(timeout: 8))
+            let page = ordinary.staticTexts["fixture.page"]
+            let before = try XCTUnwrap(Int(page.label.split(separator: " ").last.map(String.init) ?? ""))
+            button.tap()
+            XCTAssertEqual(page.label, "Page " + String(before + 1))
+        }
         for ordinary in [control, reading] {
             ordinary.launch()
-            ordinary.buttons["fixture.open"].tap()
-            XCTAssertTrue(ordinary.staticTexts["Page 1"].exists || ordinary.staticTexts["fixture.page"].label == "Page 1")
+            try turnPage(in: ordinary)
         }
         messages.activate()
         let app = XCUIApplication()
@@ -88,34 +95,11 @@ final class ScreenTimePickerTests: XCTestCase {
             throw XCTSkip("The simulator did not reach the activity picker after the available consent steps.")
         }
         record(app, "Authorized Screen Time picker")
-        let search = app.searchFields.firstMatch
-        var target = messages
-        var picked = "Social"
-        var previous = ""
-        if search.exists && search.isHittable {
-            for (name, ordinary) in [("Reading Break", reading), ("Messages", messages)] {
-                search.tap()
-                if !previous.isEmpty { search.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: previous.count)) }
-                search.typeText(name)
-                previous = name
-                let row = app.switches[name].firstMatch
-                if row.waitForExistence(timeout: 5), row.isHittable {
-                    row.coordinate(withNormalizedOffset: CGVector(dx: 0.045, dy: 0.5)).tap()
-                    target = ordinary
-                    picked = name
-                    break
-                }
-            }
-        }
-        if picked == "Social" {
-            if !previous.isEmpty {
-                search.tap()
-                search.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: previous.count))
-            }
-            let social = app.switches["Social"].firstMatch
-            XCTAssertTrue(social.waitForExistence(timeout: 8))
-            social.coordinate(withNormalizedOffset: CGVector(dx: 0.045, dy: 0.5)).tap()
-        }
+        let target = reading
+        let picked = "All Apps & Categories"
+        let all = app.switches[picked].firstMatch
+        XCTAssertTrue(all.waitForExistence(timeout: 8))
+        all.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).tap()
         record(app, "Apple selection - " + picked)
         picker.buttons["Save"].tap()
         XCTAssertTrue(app.switches["Block during focus"].waitForExistence(timeout: 5))
@@ -126,13 +110,17 @@ final class ScreenTimePickerTests: XCTestCase {
         title.typeText("Protect the writing block")
         app.buttons["Start focus, 25 minutes"].tap()
         XCTAssertTrue(app.buttons["App blocking on"].waitForExistence(timeout: 8))
-        control.activate()
-        let controlButton = control.buttons["fixture.open"]
-        XCTAssertTrue(controlButton.waitForExistence(timeout: 8))
-        controlButton.tap()
-        XCTAssertEqual(control.staticTexts["fixture.page"].label, "Page 2")
-        record(control, "Unselected Desk Notes during focus")
-        target.activate()
+        func openFromHome(_ title: String) {
+            XCUIDevice.shared.press(.home)
+            let icon = system.icons[title].firstMatch
+            for _ in 0..<4 {
+                if icon.exists && icon.isHittable { break }
+                system.swipeLeft()
+            }
+            XCTAssertTrue(icon.waitForExistence(timeout: 5), "Find " + title + " on the simulator Home Screen")
+            icon.tap()
+        }
+        openFromHome("Reading Break")
         let restriction = NSPredicate(format: "label CONTAINS[c] 'restrict' OR label CONTAINS[c] 'time limit' OR label CONTAINS[c] 'block' OR label CONTAINS[c] 'limited'")
         func shieldVisible() -> Bool {
             target.staticTexts.matching(restriction).firstMatch.exists || system.staticTexts.matching(restriction).firstMatch.exists
@@ -140,23 +128,47 @@ final class ScreenTimePickerTests: XCTestCase {
         let appeared = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in shieldVisible() }, object: nil)
         let sawShield = XCTWaiter.wait(for: [appeared], timeout: 10) == .completed
         record(target, "Selected " + picked + " during focus")
+        record(system, "Home Screen during broad selection")
         app.activate()
         app.buttons["Pause"].tap()
-        target.activate()
+        openFromHome("Reading Break")
         if sawShield {
             let released = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !shieldVisible() }, object: nil)
             XCTAssertEqual(XCTWaiter.wait(for: [released], timeout: 8), .completed)
         }
-        if picked == "Reading Break" {
-            target.buttons["fixture.open"].tap()
-            XCTAssertEqual(target.staticTexts["fixture.page"].label, "Page 2")
-        }
+        try turnPage(in: target)
         record(target, "Selected " + picked + " after pause")
         app.activate()
         app.buttons["Session options"].tap()
         app.buttons["Finish session"].tap()
         app.buttons["Finish task"].tap()
-        if !sawShield { throw XCTSkip("Apple saved " + picked + ". The selected app displayed no identifiable restriction during focus.") }
+        XCTAssertTrue(sawShield, "The all-category restriction was visible during the first focus block.")
+        title.tap()
+        title.typeText("Write for one minute")
+        app.buttons["session.duration"].tap()
+        app.buttons["Custom duration…"].tap()
+        let minutes = app.textFields["custom.minutes"]
+        minutes.tap()
+        minutes.typeText("1")
+        app.buttons["Set"].tap()
+        let start = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "Start focus", "1 minute")).firstMatch
+        start.tap()
+        let started = Date()
+        XCTAssertTrue(app.buttons["App blocking on"].waitForExistence(timeout: 8))
+        app.terminate()
+        XCTAssertTrue(app.wait(for: .notRunning, timeout: 5))
+        openFromHome("Reading Break")
+        let restricted = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in shieldVisible() }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [restricted], timeout: 10), .completed)
+        record(system, "Reading Break restricted with Deep terminated")
+        let deadline = started.addingTimeInterval(63)
+        RunLoop.current.run(until: deadline)
+        openFromHome("Reading Break")
+        let available = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !shieldVisible() }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [available], timeout: 22), .completed)
+        try turnPage(in: reading)
+        XCTAssertEqual(app.state, .notRunning)
+        record(reading, "Reading Break usable after the deadline with Deep terminated")
         #endif
     }
 }
