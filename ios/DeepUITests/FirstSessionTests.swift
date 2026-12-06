@@ -2,17 +2,24 @@ import DeviceActivity
 import XCTest
 
 extension XCTestCase {
-    func confirmOpeningDeepIfRequested() {
+    func waitForDeepTaskLink(in app: XCUIApplication) {
         let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let alert = system.alerts.firstMatch
         let open = alert.buttons["Open"]
-        guard open.waitForExistence(timeout: 8) else { return }
         let namesDeep = NSPredicate(format: "label CONTAINS[c] %@", "Deep")
-        guard alert.label.localizedCaseInsensitiveContains("Deep") || alert.staticTexts.matching(namesDeep).firstMatch.exists else {
-            XCTFail("The external link opened an unexpected confirmation.")
-            return
-        }
-        open.tap()
+        let destination = app.navigationBars["Task details"]
+        // The shell opens the exported link after it discovers the test runner's
+        // request. SpringBoard may ask for confirmation before starting Deep.
+        let receipt = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            if app.state == .runningForeground && destination.exists { return true }
+            if open.exists && open.isHittable &&
+                (alert.label.localizedCaseInsensitiveContains("Deep") || alert.staticTexts.matching(namesDeep).firstMatch.exists) {
+                open.tap()
+            }
+            return false
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [receipt], timeout: 55), .completed,
+                       "The external task link should open its task details in Deep.")
     }
 }
 
@@ -26,6 +33,7 @@ final class FirstSessionTests: XCTestCase {
 
     private func launch(extraArguments: [String] = [], backup: String? = nil) -> XCUIApplication {
         continueAfterFailure = false
+        if XCUIDevice.shared.orientation.isLandscape { XCUIDevice.shared.orientation = .portrait }
         let app = XCUIApplication()
         app.launchEnvironment["DEEP_UI_TEST_JOURNAL"] = UUID().uuidString
         app.launchEnvironment["DEEP_UI_TEST_BACKUP"] = backup
@@ -532,7 +540,7 @@ final class FirstSessionTests: XCTestCase {
         try app.performAccessibilityAudit(for: [.hitRegion, .textClipped, .sufficientElementDescription])
         let device = XCUIDevice.shared
         device.orientation = .landscapeLeft
-        defer { device.orientation = .portrait }
+        addTeardownBlock { XCUIDevice.shared.orientation = .portrait }
         app.buttons["Session options"].tap()
         app.buttons["Finish session"].tap()
         let note = app.descendants(matching: .any).matching(identifier: "review.nextStep").firstMatch

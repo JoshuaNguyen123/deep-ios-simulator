@@ -130,6 +130,7 @@ private struct SessionNoteEditor: View {
     @EnvironmentObject private var store: JournalStore
     @Environment(\.dismiss) private var dismiss
     @State private var note: String
+    @FocusState private var writingNote: Bool
     let entry: FocusEntry
 
     let openFocus: () -> Void
@@ -154,6 +155,9 @@ private struct SessionNoteEditor: View {
                         .textFieldStyle(.plain)
                         .font(.body).lineSpacing(3)
                         .lineLimit(4...12)
+                        .focused($writingNote)
+                        .contentShape(Rectangle())
+                        .simultaneousGesture(TapGesture().onEnded { writingNote = true })
                         .tint(FocusStyle.metal)
                         .accessibilityLabel("Where should I pick up?")
                         .accessibilityIdentifier("history.note")
