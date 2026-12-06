@@ -128,9 +128,7 @@ final class ApplePlanning: ObservableObject {
                 guard let y = c.year, let m = c.month, let d = c.day else { return nil }
                 return String(format: "%04d-%02d-%02d", y, m, d)
             }
-            let marker = item.url.flatMap { url in
-                url.scheme == "deepfocus" && url.host == "task" ? URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "id" })?.value : nil
-            }
+            let marker = item.url.flatMap(ReminderTaskURL.taskID)
             records.append(ReminderRecord(id: item.calendarItemIdentifier, externalID: item.calendarItemExternalIdentifier ?? "",
                                           originTaskID: marker, fields: ReminderFields(title: title, day: day, done: item.isCompleted)))
         }
@@ -145,11 +143,7 @@ final class ApplePlanning: ObservableObject {
             } else {
                 item = EKReminder(eventStore: events)
                 item.calendar = list
-                var marker = URLComponents()
-                marker.scheme = "deepfocus"
-                marker.host = "task"
-                marker.queryItems = [URLQueryItem(name: "id", value: write.taskID)]
-                item.url = marker.url
+                item.url = ReminderTaskURL.make(write.taskID)
             }
             if item.title != write.fields.title { item.title = write.fields.title }
             if let day = write.fields.day {

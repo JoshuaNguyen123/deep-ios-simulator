@@ -106,6 +106,16 @@ final class ReminderSyncTests: XCTestCase {
         XCTAssertEqual(book.tasks[0].day, tomorrow)
     }
 
+    func testReminderLinkOpensTheSameTaskAfterImportOnAnotherDevice() throws {
+        let id = "writing/2? &3"
+        let link = try XCTUnwrap(ReminderTaskURL.make(id))
+        XCTAssertEqual(ReminderTaskURL.taskID(link), id)
+        XCTAssertNil(ReminderTaskURL.taskID(try XCTUnwrap(URL(string: "https://task?id=other"))))
+        var book = journal
+        _ = book.reconcileReminders([record("r", origin: id)], listID: list)
+        XCTAssertEqual(book.tasks.first?.id, id)
+    }
+
     func testOlderJournalStartsWithConnectionsOff() throws {
         let book = try JSONDecoder().decode(Journal.self, from: Data(#"{"version":1,"tasks":[],"sessions":[]}"#.utf8))
         XCTAssertNil(book.calendarEnabled)

@@ -179,15 +179,23 @@ private struct ClockFace: View {
     }
 }
 
-private struct TaskDetailsSheet: View {
+struct TaskDetailsSheet: View {
     @EnvironmentObject private var store: JournalStore
     @Environment(\.dismiss) private var dismiss
     let taskID: String
+    var showSummary = false
 
     var body: some View {
         NavigationStack {
             List {
                 if let task = store.journal.tasks.first(where: { $0.id == taskID }) {
+                    if showSummary {
+                        Section {
+                            Text(task.title).font(.headline)
+                            LabeledContent("Planned", value: task.day ?? "Later")
+                            LabeledContent("Status", value: task.done ? "Complete" : "Open")
+                        }
+                    }
                     if !task.steps.isEmpty {
                         Section("Checklist") {
                             ForEach(task.steps.indices, id: \.self) { index in

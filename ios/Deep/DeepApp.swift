@@ -91,6 +91,7 @@ struct RootView: View {
     @State private var signals = SessionSignals()
     @StateObject private var planning = ApplePlanning()
     @State private var opened = false
+    @State private var linkedTask: FocusTask?
 
     var body: some View {
         Group {
@@ -114,6 +115,12 @@ struct RootView: View {
             }
         }
         .environmentObject(planning)
+        .onOpenURL { url in
+            guard let id = ReminderTaskURL.taskID(url), !store.loadFailed else { return }
+            if let task = store.journal.tasks.first(where: { $0.id == id }) { linkedTask = task }
+            else { store.message = "This task isn’t in this iPhone’s journal." }
+        }
+        .sheet(item: $linkedTask) { TaskDetailsSheet(taskID: $0.id, showSummary: true) }
         .onAppear {
             if !opened {
                 if store.journal.active != nil { tab = .focus }

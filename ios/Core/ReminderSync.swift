@@ -1,5 +1,22 @@
 import Foundation
 
+enum ReminderTaskURL {
+    static func make(_ id: String) -> URL? {
+        var parts = URLComponents()
+        parts.scheme = "deepfocus"
+        parts.host = "task"
+        parts.queryItems = [URLQueryItem(name: "id", value: id)]
+        return parts.url
+    }
+
+    static func taskID(_ url: URL) -> String? {
+        guard url.scheme?.lowercased() == "deepfocus", url.host?.lowercased() == "task",
+              let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "id" })?.value,
+              !id.isEmpty else { return nil }
+        return id
+    }
+}
+
 struct ReminderFields: Codable, Equatable {
     var title: String
     var day: String?
@@ -86,8 +103,10 @@ extension Journal {
                 writes.append(ReminderWrite(taskID: task.id, itemID: remote.id, fields: merged))
             }
         }
+        var occupied = Set(tasks.map(\.id))
         for remote in records where !claimed.contains(remote.id) && !remote.fields.done {
-            let id = UUID().uuidString
+            let id = remote.originTaskID.flatMap { occupied.contains($0) ? nil : $0 } ?? UUID().uuidString
+            occupied.insert(id)
             tasks.append(FocusTask(id: id, title: remote.fields.title, day: remote.fields.day,
                                    minutes: 25, steps: [], done: false))
             links[id] = ReminderLink(itemID: remote.id, externalID: remote.externalID, previous: remote.fields)

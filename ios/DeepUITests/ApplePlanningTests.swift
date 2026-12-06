@@ -95,6 +95,10 @@ final class ApplePlanningTests: XCTestCase {
         app.navigationBars["Connections"].buttons.element(boundBy: 0).tap()
         XCTAssertFalse(agenda.exists)
         XCTAssertTrue(app.staticTexts["Review the references"].exists)
+        let taskLink = try XCTUnwrap(rows.first { $0.title == "Sketch the outline" }?.url)
+        app.open(taskLink)
+        XCTAssertTrue(app.navigationBars["Task details"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Sketch the outline"].exists)
         #endif
     }
 
