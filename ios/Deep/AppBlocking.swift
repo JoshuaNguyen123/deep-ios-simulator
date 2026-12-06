@@ -152,7 +152,7 @@ struct BlockingSettings: View {
                 }
                 if let text = message ?? blocking.problem {
                     Section {
-                        Text(text)
+                        Text(text).accessibilityIdentifier("blocking.message")
                         if blocking.problem != nil && access.authorizationStatus == .approved {
                             Button("Retry blocking") { blocking.sync(journal.journal.active, authorized: access.authorizationStatus == .approved) }
                         }

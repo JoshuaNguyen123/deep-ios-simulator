@@ -196,6 +196,51 @@ final class FirstSessionTests: XCTestCase {
         XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "history.entry").count, 1)
     }
 
+    func testScreenTimePermissionOutcomeKeepsTimerAvailable() throws {
+        #if !targetEnvironment(simulator)
+        throw XCTSkip("This test exercises Screen Time on a disposable simulator.")
+        #else
+        let app = launch()
+        app.buttons["App blocking"].tap()
+        let allow = app.buttons["Allow Screen Time access"]
+        if allow.exists {
+            allow.tap()
+            let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+            let decline = NSPredicate(format: "label IN %@", ["Don’t Allow", "Don't Allow", "Cancel", "Not Now"])
+            let systemCancel = system.buttons.matching(decline).firstMatch
+            let appCancel = app.buttons.matching(decline).firstMatch
+            let message = app.staticTexts["blocking.message"]
+            let picker = app.navigationBars["Choose apps"]
+            let outcome = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                message.exists || picker.exists || systemCancel.exists || appCancel.exists
+            }, object: nil)
+            guard XCTWaiter.wait(for: [outcome], timeout: 15) == .completed else {
+                photograph(app, "Unresolved Screen Time permission")
+                XCTFail("Screen Time request produced no observable outcome.")
+                return
+            }
+            if picker.exists {
+                photograph(app, "System Screen Time picker")
+                picker.buttons["Cancel"].tap()
+            } else if message.exists {
+                XCTAssertTrue(message.label.contains("Screen Time access is unavailable"))
+                photograph(app, "Screen Time unavailable on simulator")
+            } else {
+                let cancel = systemCancel.exists ? systemCancel : appCancel
+                cancel.tap()
+                XCTAssertTrue(message.waitForExistence(timeout: 8))
+                photograph(app, "Declined Screen Time access")
+            }
+        }
+        app.navigationBars["App blocking"].buttons["Done"].tap()
+        let title = app.textFields["today.quickTitle"]
+        title.tap()
+        title.typeText("Read chapter three")
+        app.buttons["Start focus, 25 minutes"].tap()
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 8))
+        #endif
+    }
+
     func testFirstLaunchStartsDirectlyFromToday() {
         let app = launch()
         let start = app.buttons["Start focus, 25 minutes"]
