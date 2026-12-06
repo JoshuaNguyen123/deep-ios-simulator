@@ -68,10 +68,10 @@ final class AppBlocking: ObservableObject {
             try FocusShieldStore.withOwner { url in
                 guard deadline > Date() else { return }
                 try name.rawValue.write(to: url, atomically: true, encoding: .utf8)
-                let shield = FocusShieldStore.settings.shield
-                shield.applications = selection.applicationTokens.isEmpty ? nil : selection.applicationTokens
-                shield.applicationCategories = selection.categoryTokens.isEmpty ? nil : .specific(selection.categoryTokens)
-                shield.webDomains = selection.webDomainTokens.isEmpty ? nil : selection.webDomainTokens
+                let store = FocusShieldStore.settings
+                store.shield.applications = selection.applicationTokens.isEmpty ? nil : selection.applicationTokens
+                store.shield.applicationCategories = selection.categoryTokens.isEmpty ? nil : .specific(selection.categoryTokens)
+                store.shield.webDomains = selection.webDomainTokens.isEmpty ? nil : selection.webDomainTokens
             }
             armedFocus = focus
             appliedSelection = selection
@@ -96,6 +96,10 @@ final class AppBlocking: ObservableObject {
 }
 
 private extension FamilyActivitySelection {
+    var exceedsShieldLimits: Bool {
+        applicationTokens.count > 50 || categoryTokens.count > 50 || webDomainTokens.count > 50
+    }
+
     var isEmptySelection: Bool {
         applicationTokens.isEmpty && categoryTokens.isEmpty && webDomainTokens.isEmpty
     }
@@ -118,6 +122,15 @@ struct BlockingSettings: View {
                     if access.authorizationStatus == .approved {
                         if !blocking.selection.isEmptySelection {
                             Toggle("Block during focus", isOn: Binding(get: { blocking.enabled }, set: blocking.setEnabled))
+                        }
+                        if !blocking.selection.isEmptySelection {
+                            LabeledContent("Apps", value: blocking.selection.applicationTokens.count.formatted())
+                            if !blocking.selection.categoryTokens.isEmpty {
+                                LabeledContent("Categories", value: blocking.selection.categoryTokens.count.formatted())
+                            }
+                            if !blocking.selection.webDomainTokens.isEmpty {
+                                LabeledContent("Websites", value: blocking.selection.webDomainTokens.count.formatted())
+                            }
                         }
                         Button("Choose apps") {
                             draft = blocking.selection
@@ -146,11 +159,17 @@ struct BlockingSettings: View {
             .sheet(isPresented: $picking) {
                 NavigationStack {
                     FamilyActivityPicker(selection: $draft)
+                        .safeAreaInset(edge: .bottom) {
+                            if draft.exceedsShieldLimits {
+                                Text("Screen Time supports up to 50 apps, 50 categories and 50 websites per selection.")
+                                    .font(.footnote).padding().background(.regularMaterial)
+                            }
+                        }
                         .navigationTitle("Choose apps")
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbar {
                             ToolbarItem(placement: .cancellationAction) { Button("Cancel") { picking = false } }
-                            ToolbarItem(placement: .confirmationAction) { Button("Save") { blocking.save(draft); picking = false } }
+                            ToolbarItem(placement: .confirmationAction) { Button("Save") { blocking.save(draft); picking = false }.disabled(draft.exceedsShieldLimits) }
                         }
                 }
             }
