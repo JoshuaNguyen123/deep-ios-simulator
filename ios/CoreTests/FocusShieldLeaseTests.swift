@@ -44,4 +44,16 @@ final class FocusShieldLeaseTests: XCTestCase {
             XCTFail("Cannot safely apply without background release ownership")
         })
     }
+
+    func testColdLaunchCanDiscoverOwnershipLeftByAnotherProcess() throws {
+        try withDirectory { directory in
+            let firstHost = FocusShieldLease(directory: directory)
+            XCTAssertFalse(firstHost.hasOwner)
+            try firstHost.install(owner: "active") {}
+            let relaunchedHost = FocusShieldLease(directory: directory)
+            XCTAssertTrue(relaunchedHost.hasOwner)
+            try relaunchedHost.release(owner: nil) {}
+            XCTAssertFalse(firstHost.hasOwner)
+        }
+    }
 }

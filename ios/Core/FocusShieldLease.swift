@@ -11,6 +11,10 @@ import Glibc
 struct FocusShieldLease {
     let directory: URL
 
+    private var ownerFile: URL { directory.appendingPathComponent("focus-shield-owner") }
+
+    var hasOwner: Bool { FileManager.default.fileExists(atPath: ownerFile.path) }
+
     func install(owner: String, apply: () throws -> Void) throws {
         try withLock { url in
             try owner.write(to: url, atomically: true, encoding: .utf8)
@@ -44,6 +48,6 @@ struct FocusShieldLease {
             if errno != EINTR { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         }
         defer { flock(file, LOCK_UN) }
-        try action(directory.appendingPathComponent("focus-shield-owner"))
+        try action(ownerFile)
     }
 }

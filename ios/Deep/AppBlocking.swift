@@ -17,7 +17,7 @@ final class AppBlocking: ObservableObject {
     private static let enabledKey = "deep.shieldEnabled"
 
     init() {
-        needsCleanup = UserDefaults.standard.bool(forKey: Self.armedKey)
+        needsCleanup = UserDefaults.standard.bool(forKey: Self.armedKey) || (try? FocusShieldStore.lease().hasOwner) == true
         let data = UserDefaults.standard.data(forKey: Self.selectionKey)
         selection = data.flatMap { try? JSONDecoder().decode(FamilyActivitySelection.self, from: $0) } ?? FamilyActivitySelection()
         enabled = UserDefaults.standard.bool(forKey: Self.enabledKey)
@@ -59,7 +59,6 @@ final class AppBlocking: ObservableObject {
         }
         if let scheduled, armedFocus == focus, center.activities.contains(scheduled),
            selection.isConfigured(in: FocusShieldStore.settings) { return }
-        if needsCleanup { clear() }
         let name = DeviceActivityName(FocusShieldStore.activityPrefix + UUID().uuidString)
         do {
             needsCleanup = true
@@ -70,6 +69,9 @@ final class AppBlocking: ObservableObject {
                 guard window.deadline > Date() else { throw CancellationError() }
                 selection.apply(to: FocusShieldStore.settings)
             }
+            // Retire the old monitor after the replacement owns the store. A
+            // five-minute extension never intentionally drops the existing shields.
+            stopMonitoring(except: name)
             armedFocus = focus
             problem = nil
         } catch is CancellationError {
@@ -89,12 +91,16 @@ final class AppBlocking: ObservableObject {
             // The host can release its store even with unavailable group storage.
             FocusShieldStore.settings.clearAllSettings()
         }
-        let old = center.activities.filter { $0.rawValue.hasPrefix(FocusShieldStore.activityPrefix) }
-        if !old.isEmpty { center.stopMonitoring(old) }
+        stopMonitoring()
         scheduled = nil
         armedFocus = nil
         needsCleanup = false
         UserDefaults.standard.removeObject(forKey: Self.armedKey)
+    }
+
+    private func stopMonitoring(except current: DeviceActivityName? = nil) {
+        let old = center.activities.filter { $0 != current && $0.rawValue.hasPrefix(FocusShieldStore.activityPrefix) }
+        if !old.isEmpty { center.stopMonitoring(old) }
     }
 }
 
