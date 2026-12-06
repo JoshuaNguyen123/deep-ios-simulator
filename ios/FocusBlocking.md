@@ -6,14 +6,14 @@ After relaunch, Deep checks a saved grant when a running session needs it. A pau
 
 ## Try the simulator build
 
-A passing manual **iPhone simulator** workflow uploads **Deep-iPhone-Simulator** from the light-appearance run. Unzip the artifact and its inner `Deep-Simulator.zip`. With a compatible iPhone simulator booted on a Mac, install and open the app from the folder containing `Deep.app`.
+A passing pull request or manual **iPhone simulator** workflow uploads **Deep-iPhone-Simulator** from the light-appearance run. Unzip the artifact and its inner `Deep-Simulator.zip`. With a compatible iPhone simulator booted on a Mac, install and open the app from the folder containing `Deep.app`.
 
 ```sh
 xcrun simctl install booted Deep.app
 xcrun simctl launch booted com.example.DeepFocus
 ```
 
-The manual workflow also offers a compact iOS 18 configuration. Simulator tests cover the permission flow, timer, calendar fitting, session recovery and Screen Time schedule calculation. Physical-device testing establishes whether iOS shields and releases another installed app.
+The manual workflow also offers a compact iOS 18 configuration. Simulator tests cover the permission flow, timer, calendar fitting, session recovery and Screen Time schedule calculation. The monitor suite also checks callbacks and isolation between named settings stores. A signed iPhone provides the final check that another selected app displays Apple’s shield and becomes usable again.
 
 ## Signing on an iPhone
 
@@ -33,4 +33,4 @@ Use a signed build and two ordinary apps, with one selected and one unselected. 
 | Revoke Screen Time permission while a session runs | iOS removes the shields. The timer reports that blocking is off and continues counting. Reauthorize and choose apps again, or turn off **Block during focus**. |
 | Start a block that crosses midnight | The shield releases at the focus deadline on the following date. |
 
-The monitor receives interval-end callbacks when the device is in use. A foreground timer and reopening Deep also reconcile its named store against the saved session. [Device Activity callback timing](https://developer.apple.com/documentation/deviceactivity/deviceactivitymonitor/intervaldidend(for:))
+Before applying shields, Deep checks that iOS reports a schedule boundary at the focus deadline. It can release at the end of the current interval or at the start of a future interval. iOS delivers monitor callbacks when the device is in use. A foreground timer and reopening Deep also reconcile its named store against the saved session. [Apple’s interval start callback](https://developer.apple.com/documentation/deviceactivity/deviceactivitymonitor/intervaldidstart(for:)) · [Interval end callback](https://developer.apple.com/documentation/deviceactivity/deviceactivitymonitor/intervaldidend(for:))

@@ -87,11 +87,17 @@ final class AppBlocking: ObservableObject {
         }
         if let scheduled, armedFocus == focus, center.activities.contains(scheduled),
            selection.isConfigured(in: FocusShieldStore.settings) { return }
-        let name = DeviceActivityName(FocusShieldStore.activityPrefix + UUID().uuidString)
+        guard let plan = window.registration(at: .now) else {
+            if needsCleanup { clear() }
+            problem = "Screen Time couldn’t set an end time for app blocking. Your timer is still running."
+            return
+        }
+        let prefix = plan.releasesAtStart ? FocusShieldStore.releaseAtStartPrefix : FocusShieldStore.activityPrefix
+        let name = DeviceActivityName(prefix + UUID().uuidString)
         do {
             needsCleanup = true
             UserDefaults.standard.set(true, forKey: Self.armedKey)
-            try center.startMonitoring(name, during: window.schedule)
+            try center.startMonitoring(name, during: plan.schedule)
             scheduled = name
             try FocusShieldStore.lease().install(owner: name.rawValue) {
                 guard window.deadline > Date() else { throw CancellationError() }

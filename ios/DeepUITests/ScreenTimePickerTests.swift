@@ -25,8 +25,15 @@ final class ScreenTimePickerTests: XCTestCase {
             print("Simulator owner authentication policy", policy.rawValue, "available", available,
                   "biometry", local.biometryType.rawValue, "error", error?.code ?? 0)
         }
-        let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
-        safari.activate()
+        let reading = XCUIApplication(bundleIdentifier: "org.example.deepqa.ReadingBreak")
+        let control = XCUIApplication(bundleIdentifier: "org.example.deepqa.DeskNotes")
+        let messages = XCUIApplication(bundleIdentifier: "com.apple.MobileSMS")
+        for ordinary in [control, reading] {
+            ordinary.launch()
+            ordinary.buttons["fixture.open"].tap()
+            XCTAssertTrue(ordinary.staticTexts["Page 1"].exists || ordinary.staticTexts["fixture.page"].label == "Page 1")
+        }
+        messages.activate()
         let app = XCUIApplication()
         app.launchEnvironment["DEEP_UI_TEST_JOURNAL"] = UUID().uuidString
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
@@ -82,45 +89,74 @@ final class ScreenTimePickerTests: XCTestCase {
         }
         record(app, "Authorized Screen Time picker")
         let search = app.searchFields.firstMatch
+        var target = messages
+        var picked = "Social"
+        var previous = ""
         if search.exists && search.isHittable {
-            search.tap()
-            search.typeText("Safari")
+            for (name, ordinary) in [("Reading Break", reading), ("Messages", messages)] {
+                search.tap()
+                if !previous.isEmpty { search.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: previous.count)) }
+                search.typeText(name)
+                previous = name
+                let row = app.switches[name].firstMatch
+                if row.waitForExistence(timeout: 5), row.isHittable {
+                    row.coordinate(withNormalizedOffset: CGVector(dx: 0.045, dy: 0.5)).tap()
+                    target = ordinary
+                    picked = name
+                    break
+                }
+            }
         }
-        let safariRow = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Safari")).firstMatch
-        guard safariRow.waitForExistence(timeout: 5), safariRow.isHittable else {
-            record(app, "Apps available in the simulator picker")
-            throw XCTSkip("The authorized picker did not expose Safari as a selectable simulator app.")
+        if picked == "Social" {
+            if !previous.isEmpty {
+                search.tap()
+                search.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: previous.count))
+            }
+            let social = app.switches["Social"].firstMatch
+            XCTAssertTrue(social.waitForExistence(timeout: 8))
+            social.coordinate(withNormalizedOffset: CGVector(dx: 0.045, dy: 0.5)).tap()
         }
-        safariRow.tap()
+        record(app, "Apple selection - " + picked)
         picker.buttons["Save"].tap()
         XCTAssertTrue(app.switches["Block during focus"].waitForExistence(timeout: 5))
+        record(app, "Saved Apple selection - " + picked)
         app.navigationBars["App blocking"].buttons["Done"].tap()
         let title = app.textFields["today.quickTitle"]
         title.tap()
         title.typeText("Protect the writing block")
         app.buttons["Start focus, 25 minutes"].tap()
         XCTAssertTrue(app.buttons["App blocking on"].waitForExistence(timeout: 8))
-        safari.activate()
-        let restriction = NSPredicate(format: "label CONTAINS[c] 'restricted' OR label CONTAINS[c] 'time limit' OR label CONTAINS[c] 'blocked'")
+        control.activate()
+        let controlButton = control.buttons["fixture.open"]
+        XCTAssertTrue(controlButton.waitForExistence(timeout: 8))
+        controlButton.tap()
+        XCTAssertEqual(control.staticTexts["fixture.page"].label, "Page 2")
+        record(control, "Unselected Desk Notes during focus")
+        target.activate()
+        let restriction = NSPredicate(format: "label CONTAINS[c] 'restrict' OR label CONTAINS[c] 'time limit' OR label CONTAINS[c] 'block' OR label CONTAINS[c] 'limited'")
         func shieldVisible() -> Bool {
-            safari.staticTexts.matching(restriction).firstMatch.exists || system.staticTexts.matching(restriction).firstMatch.exists
+            target.staticTexts.matching(restriction).firstMatch.exists || system.staticTexts.matching(restriction).firstMatch.exists
         }
         let appeared = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in shieldVisible() }, object: nil)
-        let sawShield = XCTWaiter.wait(for: [appeared], timeout: 8) == .completed
-        record(safari, "Selected Safari during focus")
+        let sawShield = XCTWaiter.wait(for: [appeared], timeout: 10) == .completed
+        record(target, "Selected " + picked + " during focus")
         app.activate()
         app.buttons["Pause"].tap()
-        safari.activate()
+        target.activate()
         if sawShield {
             let released = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !shieldVisible() }, object: nil)
             XCTAssertEqual(XCTWaiter.wait(for: [released], timeout: 8), .completed)
         }
-        record(safari, "Selected Safari after pause")
+        if picked == "Reading Break" {
+            target.buttons["fixture.open"].tap()
+            XCTAssertEqual(target.staticTexts["fixture.page"].label, "Page 2")
+        }
+        record(target, "Selected " + picked + " after pause")
         app.activate()
         app.buttons["Session options"].tap()
         app.buttons["Finish session"].tap()
         app.buttons["Finish task"].tap()
-        if !sawShield { throw XCTSkip("Safari was selected. The simulator displayed no identifiable restriction during focus.") }
+        if !sawShield { throw XCTSkip("Apple saved " + picked + ". The selected app displayed no identifiable restriction during focus.") }
         #endif
     }
 }

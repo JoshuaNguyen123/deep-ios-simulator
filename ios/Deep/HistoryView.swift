@@ -165,7 +165,7 @@ private struct SessionNoteEditor: View {
                     Button {
                         let saved = store.change { journal in
                             journal.updateSessionNote(id: entry.id, note: note)
-                            journal.startPlannedTask(id, at: .now)
+                            journal.startPlannedTask(id, from: entry.id, at: .now)
                         }
                         if saved, store.journal.active?.taskID == id {
                             dismiss()

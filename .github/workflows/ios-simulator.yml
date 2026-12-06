@@ -52,6 +52,8 @@ jobs:
             xcrun simctl privacy "$device_id" grant reminders "$bundle"
           done
           echo "DEEP_TEST_DEVICE=$device_id" >> "$GITHUB_ENV"
+      - name: Install ordinary apps for the cross-app comparison
+        run: bash .github/scripts/install-picker-fixtures.sh "$DEEP_TEST_DEVICE"
       - name: Try the Screen Time consent flow and activity picker
         run: |
           derived="$RUNNER_TEMP/Deep-build"
