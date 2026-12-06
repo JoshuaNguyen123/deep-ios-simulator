@@ -60,28 +60,27 @@ jobs:
           curl -fsSL --retry 2 'https://github.com/wix/AppleSimulatorUtils/releases/download/0.9.12/applesimutils-0.9.12.arm64_big_sur.bottle.tar.gz' -o "$simulator_tools/utility.tar.gz"
           (cd "$simulator_tools" && echo '3373d85ea6051e77865b0a22960eb0b5d63f3126c7c99232d0b6b9c83ee2c133  utility.tar.gz' | shasum -a 256 -c - && tar -xzf utility.tar.gz)
           utility="$simulator_tools/applesimutils/0.9.12/bin/applesimutils"
+          consent_log="$RUNNER_TEMP/screen-time-consent.log"
+          touch "$consent_log"
           if "$utility" --byId "$DEEP_TEST_DEVICE" --biometricEnrollment YES; then
             (
-              containers="$HOME/Library/Developer/CoreSimulator/Devices/$DEEP_TEST_DEVICE/data/Containers/Data/Application"
-              for _ in {1..230}; do
-                if [[ -n "$(find "$containers" -maxdepth 3 -name deep-consent-biometrics.ready -print -quit 2>/dev/null)" ]]; then
-                  for _ in {1..4}; do
-                    sleep 2
-                    "$utility" --byId "$DEEP_TEST_DEVICE" --biometricMatch || true
-                  done
-                  exit
-                fi
-                sleep 1
+              while ! grep -F -q -e 'Tap "Allow with Face ID" Button' -e 'Tap "Allow with Touch ID" Button' "$consent_log"; do sleep 1; done
+              echo "The test tapped the system biometric approval button."
+              for delay in 1 2 2 3 4; do
+                sleep "$delay"
+                echo "Performing the simulator's matching biometric gesture."
+                "$utility" --byId "$DEEP_TEST_DEVICE" --biometricMatch || true
               done
             ) &
             watcher=$!
             trap 'kill "$watcher" 2>/dev/null || true' EXIT
           fi
-          TEST_RUNNER_DEEP_SCREEN_TIME_PROBE=1 xcodebuild test-without-building \
+          set -o pipefail
+          NSUnbufferedIO=YES TEST_RUNNER_DEEP_SCREEN_TIME_PROBE=1 xcodebuild test-without-building \
             -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" \
             -derivedDataPath "$derived" -parallel-testing-enabled NO -test-timeouts-enabled YES \
             -default-test-execution-time-allowance 240 -only-testing:DeepUITests/ScreenTimePickerTests \
-            -resultBundlePath "$RUNNER_TEMP/ScreenTime.xcresult"
+            -resultBundlePath "$RUNNER_TEMP/ScreenTime.xcresult" 2>&1 | tee "$consent_log"
       - name: Exercise the monitor in Deep's simulator App Group
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
