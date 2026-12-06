@@ -40,26 +40,34 @@ struct HistoryView: View {
                                 }
                             }
                         } else {
-                            Section("Last 7 days") {
+                            Section {
                                 TimelineView(.periodic(from: .now, by: 60)) { timeline in
                                     WeekHistorySummary(days: DailyFocusTotal.lastSevenDays(
                                         ending: timeline.date, calendar: calendar, entriesByDay: byDay))
                                 }
+                                .listRowBackground(
+                                    Color(uiColor: .secondarySystemGroupedBackground)
+                                        .overlay(FocusStyle.slate.opacity(0.07))
+                                )
                             }
                         }
                         ForEach(byDay.keys.sorted(by: >), id: \.self) { day in
                             Section {
                                 ForEach((byDay[day] ?? []).sorted { $0.startedAt > $1.startedAt }) { entry in
                                     NavigationLink(value: entry.id) {
-                                        VStack(alignment: .leading, spacing: 6) {
-                                            MetadataRow(value: durationLabel(entry.seconds)) {
-                                                Text(entry.title).font(.headline)
-                                            }
-                                            Text(entry.startedAt, style: .time)
-                                                .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                                        VStack(alignment: .leading, spacing: 4) {
+                                            Text(entry.title).font(.headline)
+                                                .fixedSize(horizontal: false, vertical: true)
+                                            Text("\(entry.startedAt, style: .time) · \(durationLabel(entry.seconds))")
+                                                .font(.subheadline).foregroundStyle(.secondary)
                                             if let note = entry.note {
-                                                Text(note).font(.body).fixedSize(horizontal: false, vertical: true)
-                                                    .padding(.top, 2)
+                                                HStack(alignment: .firstTextBaseline, spacing: 7) {
+                                                    Image(systemName: "quote.opening")
+                                                        .font(.caption).foregroundStyle(FocusStyle.metal)
+                                                        .accessibilityHidden(true)
+                                                    Text(note).fixedSize(horizontal: false, vertical: true)
+                                                }
+                                                .padding(.top, 3)
                                             }
                                         }
                                         .padding(.vertical, 4)
@@ -132,13 +140,14 @@ private struct SessionNoteEditor: View {
     var body: some View {
         Form {
             Section {
-                Text(entry.title).font(.headline)
-                Text(entry.startedAt.formatted(date: .abbreviated, time: .shortened))
-                    .foregroundStyle(.secondary)
+                SessionNoteHeader(entry: entry)
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
             }
             Section("Where should I pick up?") {
                 TextField("Optional note", text: $note, axis: .vertical)
-                    .lineLimit(3...10)
+                    .lineLimit(4...12)
+                    .tint(FocusStyle.metal)
                     .accessibilityIdentifier("history.note")
             }
         }
@@ -155,41 +164,103 @@ private struct SessionNoteEditor: View {
     }
 }
 
+private struct SessionNoteHeader: View {
+    @Environment(\.colorSchemeContrast) private var contrast
+    let entry: FocusEntry
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(entry.startedAt.formatted(date: .abbreviated, time: .shortened))
+                .font(.subheadline.weight(.medium))
+            Text(entry.title)
+                .font(.system(.title, design: .serif, weight: .semibold))
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            Label(durationLabel(entry.seconds), systemImage: "timer")
+                .font(.subheadline.weight(.medium))
+                .padding(.top, 4)
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 20).padding(.bottom, 17).padding(.top, 42)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            GeometryReader { geometry in
+                Image("BlueHour").resizable().scaledToFill()
+                    .frame(width: geometry.size.width, height: geometry.size.height)
+                    .clipped()
+                    .overlay {
+                        LinearGradient(colors: [
+                            FocusStyle.night.opacity(contrast == .increased ? 0.92 : 0.73),
+                            FocusStyle.night.opacity(0.18)
+                        ], startPoint: .bottomLeading, endPoint: .topTrailing)
+                    }
+                    .overlay {
+                        LinearGradient(colors: [.clear, FocusStyle.night.opacity(0.82)],
+                                       startPoint: .top, endPoint: .bottom)
+                    }
+            }
+            .accessibilityHidden(true)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+}
+
 private struct WeekHistorySummary: View {
-    @ScaledMetric(relativeTo: .body) private var plotHeight: CGFloat = 78
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .body) private var plotHeight: CGFloat = 70
     let days: [DailyFocusTotal]
 
     var body: some View {
-        let total = days.reduce(0) { $0 + $1.seconds }
-        VStack(alignment: .leading, spacing: 12) {
-            Text(Duration.seconds(total).formatted(.units(allowed: [.hours, .minutes, .seconds],
-                                                        width: .abbreviated, maximumUnitCount: 2)))
-                .font(.system(.title, design: .rounded, weight: .semibold))
-                .accessibilityLabel("Total focused time")
-                .accessibilityValue(durationLabel(total))
-            Chart(days) { item in
-                BarMark(
-                    x: .value("Day", item.day, unit: .day),
-                    y: .value("Focused minutes", Double(item.seconds) / 60),
-                    width: .ratio(0.42)
-                )
-                .cornerRadius(3)
-                .foregroundStyle(item.day == days.last?.day ? FocusStyle.metal : FocusStyle.slate)
-                .accessibilityLabel(item.day.formatted(.dateTime.weekday(.wide).month().day()))
-                .accessibilityValue(durationLabel(item.seconds))
-            }
-            .chartXAxis {
-                AxisMarks(values: .stride(by: .day)) {
-                    AxisValueLabel(format: .dateTime.weekday(.narrow), centered: true)
+        ViewThatFits(in: .horizontal) {
+            if !typeSize.isAccessibilitySize {
+                HStack(alignment: .center, spacing: 16) {
+                    total.fixedSize(horizontal: true, vertical: false)
+                    plot.frame(minWidth: 138)
                 }
             }
-            .chartYAxis(.hidden)
-            .chartYScale(domain: 0...max(1, Double(days.map(\.seconds).max() ?? 0) / 60))
-            .frame(height: plotHeight)
-            .accessibilityLabel("Daily focus time")
+            VStack(alignment: .leading, spacing: 12) {
+                total
+                plot
+            }
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, 8)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("history.week")
+    }
+
+    private var total: some View {
+        let seconds = days.reduce(0) { $0 + $1.seconds }
+        return VStack(alignment: .leading, spacing: 5) {
+            Text("Last 7 days").font(.subheadline.weight(.medium))
+                .foregroundStyle(.secondary)
+            Text(durationLabel(seconds))
+                .font(.system(.title, design: .serif, weight: .semibold))
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel("Total focused time")
+                .accessibilityValue(durationLabel(seconds))
+        }
+    }
+
+    private var plot: some View {
+        Chart(days) { item in
+            BarMark(
+                x: .value("Day", item.day, unit: .day),
+                y: .value("Focused minutes", Double(item.seconds) / 60),
+                width: .ratio(0.55)
+            )
+            .cornerRadius(4)
+            .foregroundStyle(item.day == days.last?.day ? FocusStyle.metal : FocusStyle.slate)
+            .accessibilityLabel(item.day.formatted(.dateTime.weekday(.wide).month().day()))
+            .accessibilityValue(durationLabel(item.seconds))
+        }
+        .chartXAxis {
+            AxisMarks(values: .stride(by: .day)) {
+                AxisValueLabel(format: .dateTime.weekday(.narrow), centered: true)
+            }
+        }
+        .chartYAxis(.hidden)
+        .chartYScale(domain: 0...max(1, Double(days.map(\.seconds).max() ?? 0) / 60))
+        .frame(height: plotHeight)
+        .accessibilityLabel("Daily focus time")
     }
 }

@@ -98,14 +98,24 @@ final class FirstSessionTests: XCTestCase {
         photograph(app, "Search pickup notes")
     }
 
-    func testSavedPickupNoteCanBeAddedFromHistoryAndReopened() {
+    func testSavedPickupNoteCanBeAddedFromHistoryAndReopened() throws {
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: .now)
+        func stamp(_ daysAgo: Int) throws -> Int {
+            let day = try XCTUnwrap(calendar.date(byAdding: .day, value: -daysAgo, to: today))
+            return Int(day.timeIntervalSince1970 * 1_000)
+        }
         let backup = """
         {"version":3,"dailyItems":[],"sessions":[
-        {"id":"draft","task":"Revise the introduction","startedAt":1765011600000,"durationSeconds":1500}]}
+        {"id":"draft","task":"Revise the introduction","startedAt":\(try stamp(0)),"durationSeconds":1500},
+        {"id":"reading","task":"Read the field notes","startedAt":\(try stamp(2)),"durationSeconds":2700,"notes":"Return to the last interview."},
+        {"id":"outline","task":"Outline the first chapter","startedAt":\(try stamp(4)),"durationSeconds":1800}]}
         """
         let app = launch(backup: backup)
         app.tabBars.buttons["History"].tap()
         let entry = app.descendants(matching: .any).matching(identifier: "history.entry").firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 5))
+        photograph(app, "Weekly focus history")
         entry.tap()
         let field = app.descendants(matching: .any).matching(identifier: "history.note").firstMatch
         let save = app.navigationBars["Session note"].buttons["Save"]
@@ -123,6 +133,20 @@ final class FirstSessionTests: XCTestCase {
         entry.tap()
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         XCTAssertEqual(field.value as? String, "Read the margin notes.")
+        photograph(app, "Saved session note")
+
+        app.terminate()
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXL"]
+        app.launch()
+        app.tabBars.buttons["History"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["history.week"].waitForExistence(timeout: 5))
+        if !entry.isHittable { app.swipeUp() }
+        entry.tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        if !field.isHittable { app.swipeUp() }
+        XCTAssertTrue(field.isHittable)
+        XCTAssertEqual(field.value as? String, "Read the margin notes.")
+        photograph(app, "Session note with accessibility text")
     }
 
     func testFirstLaunchStartsDirectlyFromToday() {
