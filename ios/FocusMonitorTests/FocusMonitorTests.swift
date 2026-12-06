@@ -1,5 +1,6 @@
 import DeviceActivity
 import FamilyControls
+import ManagedSettings
 import XCTest
 
 final class FocusMonitorTests: XCTestCase {
@@ -18,6 +19,35 @@ final class FocusMonitorTests: XCTestCase {
         XCTAssertFalse(lease.hasOwner)
         monitor.intervalDidEnd(for: DeviceActivityName(owner))
         XCTAssertFalse(lease.hasOwner)
+    }
+
+    func testMonitorClearsOnlyDeepSettingsWhenTheSimulatorAcceptsShieldWrites() throws {
+        #if !targetEnvironment(simulator)
+        throw XCTSkip("This test sets a temporary web restriction on a disposable simulator.")
+        #else
+        let lease = try FocusShieldStore.lease()
+        let owner = FocusShieldStore.activityPrefix + UUID().uuidString
+        let deep = FocusShieldStore.settings
+        let other = ManagedSettingsStore(named: .init("deep.monitor-test"))
+        let shield = ShieldSettings.ActivityCategoryPolicy<WebDomain>.all(except: [])
+        defer {
+            deep.clearAllSettings()
+            other.clearAllSettings()
+            try? lease.release(owner: owner) {}
+        }
+        try lease.install(owner: owner) { deep.shield.webDomainCategories = shield }
+        other.shield.webDomainCategories = shield
+        guard deep.shield.webDomainCategories == shield, other.shield.webDomainCategories == shield else {
+            throw XCTSkip("The simulator did not retain the temporary Managed Settings shield.")
+        }
+
+        let monitor = FocusMonitor()
+        monitor.intervalDidEnd(for: DeviceActivityName(FocusShieldStore.activityPrefix + "stale"))
+        XCTAssertEqual(deep.shield.webDomainCategories, shield)
+        monitor.intervalDidEnd(for: DeviceActivityName(owner))
+        XCTAssertNil(deep.shield.webDomainCategories)
+        XCTAssertEqual(other.shield.webDomainCategories, shield)
+        #endif
     }
 
     @MainActor
