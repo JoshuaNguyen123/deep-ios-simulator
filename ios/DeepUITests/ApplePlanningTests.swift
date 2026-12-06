@@ -1,5 +1,4 @@
 import EventKit
-import UIKit
 import XCTest
 
 final class ApplePlanningTests: XCTestCase {
@@ -97,9 +96,17 @@ final class ApplePlanningTests: XCTestCase {
         XCTAssertFalse(agenda.exists)
         XCTAssertTrue(app.staticTexts["Review the references"].exists)
         let taskLink = try XCTUnwrap(rows.first { $0.title == "Sketch the outline" }?.url)
-        let opened = await UIApplication.shared.open(taskLink)
-        XCTAssertTrue(opened, "iOS must accept the URL written to the reminder.")
-        XCTAssertTrue(app.navigationBars["Task details"].waitForExistence(timeout: 8))
+        XCTAssertEqual(taskLink.absoluteString, "deepfocus://task?id=deep-task")
+        let request = ProcessInfo.processInfo.environment["DEEP_REMINDER_REQUEST"].flatMap(UUID.init(uuidString:))
+            .map { FileManager.default.temporaryDirectory.appendingPathComponent($0.uuidString) }
+        defer { if let request { try? FileManager.default.removeItem(at: request) } }
+        if let request {
+            // simctl opens the exported address through iOS, as another app would.
+            try Data(taskLink.absoluteString.utf8).write(to: request, options: .atomic)
+        } else {
+            app.open(taskLink)
+        }
+        XCTAssertTrue(app.navigationBars["Task details"].waitForExistence(timeout: 20))
         XCTAssertTrue(app.staticTexts["Sketch the outline"].exists)
         photograph(app, "Open a Reminders task in Deep")
         app.buttons["Move to Today and start"].tap()

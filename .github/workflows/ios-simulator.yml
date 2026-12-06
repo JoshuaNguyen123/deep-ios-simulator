@@ -19,13 +19,13 @@ on:
     paths:
       - 'ios/**'
       - '.github/workflows/ios-simulator.yml'
-      - '.github/scripts/check-focus-bundle.sh'
+      - '.github/scripts/*.sh'
   push:
     branches: [main, deep/iphone-simulator]
     paths:
       - 'ios/**'
       - '.github/workflows/ios-simulator.yml'
-      - '.github/scripts/check-focus-bundle.sh'
+      - '.github/scripts/*.sh'
 
 permissions:
   contents: read
@@ -46,7 +46,7 @@ jobs:
     concurrency:
       group: ios-simulator-${{ github.event.pull_request.number || github.run_id }}-${{ matrix.appearance }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-    timeout-minutes: ${{ inputs.full_length_background && 60 || 45 }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - name: Test the journal and countdown
@@ -91,6 +91,7 @@ jobs:
             xcrun simctl privacy "$device_id" grant reminders "$bundle"
           done
           echo "DEEP_TEST_DEVICE=$device_id" >> "$GITHUB_ENV"
+          echo "DEEP_TEST_RUNNER=$runner_id" >> "$GITHUB_ENV"
       - name: Test focus, history and accessibility
         if: ${{ !inputs.full_length_background && !inputs.monitor_callbacks }}
         run: |
@@ -102,7 +103,11 @@ jobs:
       - name: Verify the Apple planning round trip
         if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.full_length_background && !inputs.monitor_callbacks }}
         run: |
-          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep \
+          request=$(uuidgen | tr '[:lower:]' '[:upper:]')
+          bash .github/scripts/open-simulator-link.sh "$DEEP_TEST_DEVICE" "$DEEP_TEST_RUNNER" "$request" 'deepfocus://task?id=deep-task' &
+          link_helper=$!
+          trap 'kill "$link_helper" 2>/dev/null || true' EXIT
+          TEST_RUNNER_DEEP_REMINDER_REQUEST="$request" xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep \
             -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 300 -maximum-test-execution-time-allowance 360 \
             -parallel-testing-enabled NO -only-testing:DeepUITests/ApplePlanningTests \
@@ -162,8 +167,12 @@ jobs:
           mkdir -p "$journal"
           # Produced by the native journal encoder in 117943f.
           cp ios/DeepUITests/Fixtures/native-journal-v1.json "$journal/journal.json"
-          xcrun simctl openurl "$DEEP_TEST_DEVICE" 'deepfocus://task?id=A495218E-84A0-4386-8FFE-366A9693ADA5'
-          TEST_RUNNER_DEEP_RELEASE_ID="$bundle" xcodebuild test-without-building \
+          request=$(uuidgen | tr '[:lower:]' '[:upper:]')
+          bash .github/scripts/open-simulator-link.sh "$DEEP_TEST_DEVICE" "$DEEP_TEST_RUNNER" "$request" \
+            'deepfocus://task?id=A495218E-84A0-4386-8FFE-366A9693ADA5' com.example.DeepFocus &
+          link_helper=$!
+          trap 'kill "$link_helper" 2>/dev/null || true' EXIT
+          TEST_RUNNER_DEEP_RELEASE_REQUEST="$request" TEST_RUNNER_DEEP_RELEASE_ID="$bundle" xcodebuild test-without-building \
             -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" \
             -derivedDataPath "$RUNNER_TEMP/Deep-build" -parallel-testing-enabled NO \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 300 \

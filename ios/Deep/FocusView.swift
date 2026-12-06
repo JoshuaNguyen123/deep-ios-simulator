@@ -285,10 +285,7 @@ struct SessionNoteDraft: DynamicProperty {
 
     var wrappedValue: String {
         get { saved ?? previousSceneDraft }
-        nonmutating set {
-            saved = newValue
-            previousSceneDraft = ""
-        }
+        nonmutating set { saved = newValue }
     }
 
     var projectedValue: Binding<String> {
@@ -296,6 +293,12 @@ struct SessionNoteDraft: DynamicProperty {
     }
 
     private static func key(_ id: String) -> String { "deep.reviewDraft." + id }
+
+    func preservePreviousDraft() {
+        guard !previousSceneDraft.isEmpty else { return }
+        if saved == nil { saved = previousSceneDraft }
+        previousSceneDraft = ""
+    }
 
     static func discard(sessionID: String) {
         UserDefaults.standard.removeObject(forKey: key(sessionID))
@@ -337,6 +340,7 @@ private struct SwitchTaskView: View {
             .navigationTitle("Switch task").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
+        .onAppear { _note.preservePreviousDraft() }
     }
 }
 
@@ -392,6 +396,7 @@ private struct ReviewSession: View {
                     .accessibilityHint("Saves this session and marks the task complete")
             }
         }
+        .onAppear { _note.preservePreviousDraft() }
     }
 
     private func save(markDone: Bool) {

@@ -6,7 +6,7 @@ After relaunch, Deep checks a saved grant when a running session needs it. A pau
 
 ## Try the simulator build
 
-A passing manual **iPhone simulator** workflow uploads **Deep-iPhone-Simulator** from the light-appearance run. Unzip the artifact and its inner `Deep-Simulator.zip`. With a compatible iPhone simulator booted on a Mac, install and open the app from the folder containing `Deep.app`.
+A passing pull request or manual **iPhone simulator** workflow uploads **Deep-iPhone-Simulator** from the light-appearance run. Unzip the artifact and its inner `Deep-Simulator.zip`. With a compatible iPhone simulator booted on a Mac, install and open the app from the folder containing `Deep.app`.
 
 ```sh
 xcrun simctl install booted Deep.app

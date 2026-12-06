@@ -489,6 +489,24 @@ final class FirstSessionTests: XCTestCase {
         pause.tap()
         XCTAssertTrue(app.buttons["Resume"].exists)
         try app.performAccessibilityAudit(for: [.hitRegion, .textClipped, .sufficientElementDescription])
+        let device = XCUIDevice.shared
+        device.orientation = .landscapeLeft
+        defer { device.orientation = .portrait }
+        app.buttons["Session options"].tap()
+        app.buttons["Finish session"].tap()
+        let note = app.descendants(matching: .any).matching(identifier: "review.nextStep").firstMatch
+        if !note.isHittable { app.swipeUp() }
+        note.tap()
+        note.typeText("Compare both abstracts.")
+        let save = app.buttons["Save for next time"]
+        if !save.isHittable { app.swipeUp() }
+        XCTAssertTrue(save.isHittable)
+        photograph(app, "Save a pickup note in landscape with large text")
+        save.tap()
+        device.orientation = .portrait
+        app.tabBars.buttons["History"].tap()
+        let entry = app.descendants(matching: .any).matching(identifier: "history.entry").firstMatch
+        XCTAssertTrue(entry.label.contains("Compare both abstracts."))
     }
 
     func testFullLengthBackgroundSession() throws {

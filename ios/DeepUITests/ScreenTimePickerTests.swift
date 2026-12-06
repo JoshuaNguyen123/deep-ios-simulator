@@ -2,7 +2,7 @@ import XCTest
 
 final class ScreenTimePickerTests: XCTestCase {
     private func record(_ app: XCUIApplication, _ name: String) {
-        for attachment in [XCTAttachment(screenshot: app.screenshot()), XCTAttachment(string: app.debugDescription)] {
+        for attachment in [XCTAttachment(screenshot: XCUIScreen.main.screenshot()), XCTAttachment(string: app.debugDescription)] {
             attachment.name = name
             attachment.lifetime = .keepAlways
             add(attachment)
@@ -37,16 +37,24 @@ final class ScreenTimePickerTests: XCTestCase {
             ])
             let systemButton = system.buttons.matching(affirmative).firstMatch
             let appButton = app.buttons.matching(affirmative).firstMatch
-            for step in 1...3 {
+            var previousConfirmation: String?
+            func nextConfirmation() -> (XCUIApplication, XCUIElement)? {
+                for (surface, button) in [(system, systemButton), (app, appButton)] {
+                    if button.exists, button.isHittable, button.label != previousConfirmation { return (surface, button) }
+                }
+                return nil
+            }
+            for step in 1...4 {
                 let outcome = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-                    picker.exists || choose.exists || message.exists || systemButton.exists || appButton.exists
+                    picker.exists || choose.exists || message.exists || nextConfirmation() != nil
                 }, object: nil)
-                guard XCTWaiter.wait(for: [outcome], timeout: 10) == .completed else { break }
+                guard XCTWaiter.wait(for: [outcome], timeout: 20) == .completed else { break }
                 if picker.exists || message.exists { break }
                 if choose.exists { choose.tap(); break }
-                let prompt = systemButton.exists ? system : app
+                guard let (prompt, button) = nextConfirmation() else { continue }
                 record(prompt, "Screen Time consent \(step)")
-                (systemButton.exists ? systemButton : appButton).tap()
+                previousConfirmation = button.label
+                button.tap()
             }
         }
         guard picker.waitForExistence(timeout: 8) else {
@@ -80,15 +88,26 @@ final class ScreenTimePickerTests: XCTestCase {
         app.buttons["Start focus, 25 minutes"].tap()
         XCTAssertTrue(app.buttons["App blocking on"].waitForExistence(timeout: 8))
         safari.activate()
+        let restriction = NSPredicate(format: "label CONTAINS[c] 'restricted' OR label CONTAINS[c] 'time limit' OR label CONTAINS[c] 'blocked'")
+        func shieldVisible() -> Bool {
+            safari.staticTexts.matching(restriction).firstMatch.exists || system.staticTexts.matching(restriction).firstMatch.exists
+        }
+        let appeared = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in shieldVisible() }, object: nil)
+        let sawShield = XCTWaiter.wait(for: [appeared], timeout: 8) == .completed
         record(safari, "Selected Safari during focus")
         app.activate()
         app.buttons["Pause"].tap()
         safari.activate()
+        if sawShield {
+            let released = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !shieldVisible() }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [released], timeout: 8), .completed)
+        }
         record(safari, "Selected Safari after pause")
         app.activate()
         app.buttons["Session options"].tap()
         app.buttons["Finish session"].tap()
         app.buttons["Finish task"].tap()
+        if !sawShield { throw XCTSkip("Safari was selected. The simulator displayed no identifiable restriction during focus.") }
         #endif
     }
 }
