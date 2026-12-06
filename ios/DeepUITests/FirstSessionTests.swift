@@ -36,6 +36,16 @@ final class FirstSessionTests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Begin focus")).firstMatch
     }
 
+    private func switchToSettings(from app: XCUIApplication) {
+        let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+        settings.activate()
+        XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 10))
+        let background = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            [.runningBackground, .runningBackgroundSuspended, .notRunning].contains(app.state)
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [background], timeout: 10), .completed)
+    }
+
     func testJotToLaterDuringFocusAndPlanForTomorrow() {
         let app = launch()
         addTask("Read the field notes", in: app)
@@ -476,8 +486,7 @@ final class FirstSessionTests: XCTestCase {
         title.typeText("Read the methods section")
         app.buttons["Start focus, 25 minutes"].tap()
         XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 8))
-        XCUIDevice.shared.press(.home)
-        XCTAssertNotEqual(app.state, .runningForeground)
+        switchToSettings(from: app)
 
         let deadline = expectation(description: "An ordinary focus block elapses outside Deep")
         DispatchQueue.global().asyncAfter(deadline: .now() + 25 * 60 + 3) { deadline.fulfill() }
@@ -520,7 +529,7 @@ final class FirstSessionTests: XCTestCase {
         if allow.waitForExistence(timeout: 5) { allow.tap() }
         app.buttons["Back to Today"].tap()
         app.tabBars.buttons["History"].tap()
-        XCUIDevice.shared.press(.home)
+        switchToSettings(from: app)
 
         let banner = system.descendants(matching: .any)
             .matching(NSPredicate(format: "label CONTAINS[c] %@", "Focus block complete")).firstMatch
