@@ -35,7 +35,16 @@ jobs:
                 -derivedDataPath "$RUNNER_TEMP/Deep-build" -parallel-testing-enabled NO)
           xcodebuild build-for-testing "${args[@]}"
           products="$RUNNER_TEMP/Deep-build/Build/Products/Debug-iphonesimulator"
-          xcrun simctl install "$device_id" "$products/Deep.app"
+          app="$products/Deep.app"
+          monitor="$app/PlugIns/DeepFocusMonitor.appex"
+          test -x "$monitor/DeepFocusMonitor"
+          plist=/usr/libexec/PlistBuddy
+          test "$("$plist" -c 'Print :NSExtension:NSExtensionPointIdentifier' "$monitor/Info.plist")" = com.apple.deviceactivity.monitor-extension
+          test "$("$plist" -c 'Print :NSExtension:NSExtensionPrincipalClass' "$monitor/Info.plist")" = DeepFocusMonitor.FocusMonitor
+          group="$("$plist" -c 'Print :DeepAppGroup' "$app/Info.plist")"
+          [[ "$group" == group.* ]]
+          test "$("$plist" -c 'Print :DeepAppGroup' "$monitor/Info.plist")" = "$group"
+          xcrun simctl install "$device_id" "$app"
           xcrun simctl install "$device_id" "$products/DeepUITests-Runner.app"
           for bundle in com.example.DeepFocus com.example.DeepFocus.UITests.xctrunner; do
             xcrun simctl privacy "$device_id" grant calendar "$bundle"
