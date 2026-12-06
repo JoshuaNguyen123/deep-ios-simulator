@@ -92,6 +92,10 @@
 			isa = PBXBuildFile;
 			fileRef = 3FB7CF9CD4BA38B0A030B771;
 		};
+		F1C3C6C082F8498798AC77F1 /* ReleaseUpgradeTests.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = C7D4AACAAD724A47A79A457B;
+		};
 		1EC0048D86431258649F25E8 /* ApplePlanningTests.swift in Sources */ = {
 			isa = PBXBuildFile;
 			fileRef = 74F4A0CDFB11F9E282CE6A1A;
@@ -304,6 +308,12 @@
 			path = PlanningConnections.swift;
 			sourceTree = "<group>";
 		};
+		C7D4AACAAD724A47A79A457B /* DeepUITests/ReleaseUpgradeTests.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = ReleaseUpgradeTests.swift;
+			sourceTree = "<group>";
+		};
 		74F4A0CDFB11F9E282CE6A1A /* DeepUITests/ApplePlanningTests.swift */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
@@ -438,6 +448,7 @@
 			children = (
 				A37625497D19DBE731B07E32,
 				74F4A0CDFB11F9E282CE6A1A,
+				C7D4AACAAD724A47A79A457B,
 			);
 			sourceTree = "<group>";
 			path = DeepUITests;
@@ -658,6 +669,7 @@
 				6AF8127A050631E082A617B1,
 				CB30683E87C50ECC11C08F55,
 				1EC0048D86431258649F25E8,
+				F1C3C6C082F8498798AC77F1,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

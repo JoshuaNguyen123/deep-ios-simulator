@@ -1,0 +1,42 @@
+{
+  "active" : {
+    "clock" : {
+      "paused" : {
+        "remaining" : 1200
+      }
+    },
+    "id" : "7CA35C4D-47A8-45F3-9AAE-6B5495693372",
+    "startedAt" : 816886600,
+    "targetSeconds" : 1500,
+    "taskID" : "A495218E-84A0-4386-8FFE-366A9693ADA5",
+    "title" : "Revise the methods section"
+  },
+  "selectedID" : "A495218E-84A0-4386-8FFE-366A9693ADA5",
+  "sessions" : [
+    {
+      "endedAt" : 816885280,
+      "id" : "1CBAE280-1BCF-40A0-A512-C4B655239C91",
+      "note" : "Compare the two measures",
+      "seconds" : 480,
+      "startedAt" : 816884800,
+      "taskID" : "A495218E-84A0-4386-8FFE-366A9693ADA5",
+      "title" : "Revise the methods section"
+    }
+  ],
+  "tasks" : [
+    {
+      "day" : "2026-11-20",
+      "done" : false,
+      "id" : "A495218E-84A0-4386-8FFE-366A9693ADA5",
+      "minutes" : 25,
+      "steps" : [
+        {
+          "done" : false,
+          "text" : "Check the sources"
+        }
+      ],
+      "title" : "Revise the methods section"
+    }
+  ],
+  "version" : 1
+}

@@ -80,7 +80,7 @@ jobs:
           xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep \
             -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 300 -maximum-test-execution-time-allowance 360 \
-            -parallel-testing-enabled NO -skip-testing:DeepUITests/ApplePlanningTests \
+            -parallel-testing-enabled NO -only-testing:DeepUITests/FirstSessionTests \
             -resultBundlePath "$RUNNER_TEMP/Deep.xcresult"
       - name: Verify the Apple planning round trip
         if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.full_length_background }}
@@ -100,11 +100,12 @@ jobs:
             -parallel-testing-enabled NO -maximum-test-execution-time-allowance 2100 \
             -only-testing:DeepUITests/FirstSessionTests/testFullLengthBackgroundSession \
             -resultBundlePath "$RUNNER_TEMP/Deep.xcresult"
+          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Deep.xcresult" | jq -e '.passedTests == 1 and .skippedTests == 0'
       - name: Package the tested iPhone simulator app
         if: success() && !inputs.full_length_background && matrix.appearance == 'light' && github.event_name == 'workflow_dispatch'
         run: |
           ditto -c -k --keepParent "$RUNNER_TEMP/Deep-build/Build/Products/Debug-iphonesimulator/Deep.app" "$RUNNER_TEMP/Deep-Simulator.zip"
-      - name: Launch a Release build with an independent app ID and App Group
+      - name: Recover an older journal in a separately identified Release build
         if: success() && !inputs.full_length_background && !inputs.compact_ios18 && matrix.appearance == 'light' && github.event_name == 'workflow_dispatch'
         run: |
           bundle=com.example.DeepFocus.ReleaseCheck
@@ -118,9 +119,17 @@ jobs:
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" = "$bundle"
           test "$(/usr/libexec/PlistBuddy -c 'Print :DeepAppGroup' "$app/Info.plist")" = "$group"
           xcrun simctl install "$DEEP_TEST_DEVICE" "$app"
-          xcrun simctl launch "$DEEP_TEST_DEVICE" "$bundle"
-          sleep 3
-          xcrun simctl terminate "$DEEP_TEST_DEVICE" "$bundle"
+          container=$(xcrun simctl get_app_container "$DEEP_TEST_DEVICE" "$bundle" data)
+          journal="$container/Library/Application Support/Deep"
+          mkdir -p "$journal"
+          # Produced by the native journal encoder in 117943f.
+          cp ios/DeepUITests/Fixtures/native-journal-v1.json "$journal/journal.json"
+          TEST_RUNNER_DEEP_RELEASE_ID="$bundle" xcodebuild test-without-building \
+            -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" \
+            -derivedDataPath "$RUNNER_TEMP/Deep-build" -parallel-testing-enabled NO \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 300 \
+            -only-testing:DeepUITests/ReleaseUpgradeTests -resultBundlePath "$RUNNER_TEMP/Release.xcresult"
+          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Release.xcresult" | jq -e '.passedTests == 1 and .skippedTests == 0'
       - name: Keep the simulator app
         if: success() && !inputs.full_length_background && matrix.appearance == 'light' && github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
@@ -131,7 +140,7 @@ jobs:
       - name: Export screenshot attachments
         if: ${{ !cancelled() }}
         run: |
-          for suite in Deep Planning; do
+          for suite in Deep Planning Release; do
             if [[ -d "$RUNNER_TEMP/$suite.xcresult" ]]; then
               xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$suite.xcresult" \
                 --output-path "$RUNNER_TEMP/$suite-screenshots"
@@ -147,4 +156,6 @@ jobs:
             ${{ runner.temp }}/Deep-screenshots
             ${{ runner.temp }}/Planning.xcresult
             ${{ runner.temp }}/Planning-screenshots
+            ${{ runner.temp }}/Release.xcresult
+            ${{ runner.temp }}/Release-screenshots
           if-no-files-found: ignore
