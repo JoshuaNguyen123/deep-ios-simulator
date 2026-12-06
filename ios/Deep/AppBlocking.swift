@@ -10,7 +10,7 @@ final class AppBlocking: ObservableObject {
     @Published private(set) var problem: String?
     private let center = DeviceActivityCenter()
     private var scheduled: DeviceActivityName?
-    private var armedFocus: ActiveFocus?
+    @Published private(set) var armedFocus: ActiveFocus?
     private var appliedSelection: FamilyActivitySelection?
     private var needsCleanup: Bool
     private static let armedKey = "deep.shieldMayBeActive"
@@ -60,7 +60,7 @@ final class AppBlocking: ObservableObject {
             try center.startMonitoring(name, during: schedule)
             scheduled = name
             try FocusShieldStore.lease().install(owner: name.rawValue) {
-                guard window.deadline > Date() else { return }
+                guard window.deadline > Date() else { throw CancellationError() }
                 let store = FocusShieldStore.settings
                 store.shield.applications = selection.applicationTokens.isEmpty ? nil : selection.applicationTokens
                 store.shield.applicationCategories = selection.categoryTokens.isEmpty ? nil : .specific(selection.categoryTokens)
@@ -69,9 +69,12 @@ final class AppBlocking: ObservableObject {
             armedFocus = focus
             appliedSelection = selection
             problem = nil
+        } catch is CancellationError {
+            clear()
+            problem = nil
         } catch {
             clear()
-            problem = "App blocking couldn’t start. Your timer is running. Open App blocking to retry."
+            problem = "App blocking couldn’t start. Your timer is still running."
         }
     }
 

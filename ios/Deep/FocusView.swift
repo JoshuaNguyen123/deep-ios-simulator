@@ -32,6 +32,12 @@ struct FocusView: View {
                             if let problem = blocking.problem {
                                 Button { sheet = .blocking } label: { Text(problem).font(.footnote) }
                                     .padding(.horizontal)
+                            } else if blocking.armedFocus == focus {
+                                Button { sheet = .blocking } label: {
+                                    Label("App blocking on", systemImage: "shield.fill")
+                                        .font(.footnote).frame(minHeight: 44)
+                                }
+                                .accessibilityHint("Change which apps are blocked")
                             }
                         }
                         .toolbar(.hidden, for: .tabBar)

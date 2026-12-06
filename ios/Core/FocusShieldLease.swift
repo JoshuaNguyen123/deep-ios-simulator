@@ -11,10 +11,10 @@ import Glibc
 struct FocusShieldLease {
     let directory: URL
 
-    func install(owner: String, apply: () -> Void) throws {
+    func install(owner: String, apply: () throws -> Void) throws {
         try withLock { url in
             try owner.write(to: url, atomically: true, encoding: .utf8)
-            apply()
+            try apply()
         }
     }
 
