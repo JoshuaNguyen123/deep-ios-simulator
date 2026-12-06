@@ -46,7 +46,13 @@ final class ScreenTimePickerTests: XCTestCase {
                 if choose.exists { choose.tap(); break }
                 let prompt = systemButton.exists ? system : app
                 record(prompt, "Screen Time consent \(step)")
-                (systemButton.exists ? systemButton : appButton).tap()
+                let button = systemButton.exists ? systemButton : appButton
+                if button.label.contains("Face ID") || button.label.contains("Touch ID") {
+                    // Ask the disposable simulator host to perform its simulated matching gesture.
+                    let ready = FileManager.default.temporaryDirectory.appendingPathComponent("deep-consent-biometrics.ready")
+                    try Data().write(to: ready, options: .atomic)
+                }
+                button.tap()
             }
         }
         guard picker.waitForExistence(timeout: 8) else {
