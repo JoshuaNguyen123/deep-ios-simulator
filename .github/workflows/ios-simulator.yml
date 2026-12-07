@@ -1,4 +1,4 @@
-name: Trace recorded timer stretches through a ten-thousand-session iPhone journal
+name: Search a full writing history and install the universal compact simulator app
 on:
   push:
     branches: [deep/qa-interrupted-session]
@@ -28,16 +28,18 @@ jobs:
           app="$RUNNER_TEMP/Pickup/Build/Products/Debug-iphonesimulator/Deep.app"
           ditto -c -k --keepParent "$app" "$RUNNER_TEMP/Deep-Simulator.zip"
           for executable in "$app/Deep" "$app/PlugIns/DeepLockScreen.appex/DeepLockScreen" "$app/PlugIns/DeepFocusMonitor.appex/DeepFocusMonitor"; do
-            xcrun lipo -verify_arch arm64 x86_64 "$executable"
+            xcrun lipo -archs "$executable"
+            xcrun lipo "$executable" -verify_arch arm64 x86_64
           done
       - uses: actions/upload-artifact@v4
         with:
           name: Deep-universal-iOS-simulator
           path: ${{ runner.temp }}/Deep-Simulator.zip
           if-no-files-found: error
-      - name: Explore hour contributions, saved notes and subject-filtered daily totals on iPhone SE
+      - name: Explore hour contributions, saved notes, desktop fields and filtered totals
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
-          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/Pickup" -parallel-testing-enabled NO -only-testing:DeepUITests/FirstSessionTests/testHistoryFindsPickupNotesAndFiltersTheTotal -only-testing:DeepUITests/FirstSessionTests/testResumeFromInsightsKeepsTheOlderSelectedPickup -only-testing:DeepUITests/FirstSessionTests/testHourOpensTheSessionsAndShowsOnlyThePortionInThatHour -only-testing:DeepUITests/FirstSessionTests/testInsightsRangesPatternsAndTaskDrillDown -resultBundlePath "$RUNNER_TEMP/Dates.xcresult"
+          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/Pickup" -parallel-testing-enabled NO -only-testing:DeepUITests/FirstSessionTests/testDesktopSessionPatternsOpenTheSourceMoodAndInterruptionCount -only-testing:DeepUITests/FirstSessionTests/testHistoryFindsPickupNotesAndFiltersTheTotal -only-testing:DeepUITests/FirstSessionTests/testResumeFromInsightsKeepsTheOlderSelectedPickup -only-testing:DeepUITests/FirstSessionTests/testHourOpensTheSessionsAndShowsOnlyThePortionInThatHour -only-testing:DeepUITests/FirstSessionTests/testInsightsRangesPatternsAndTaskDrillDown -resultBundlePath "$RUNNER_TEMP/Dates.xcresult"
       - name: Open an installed journal with 10,000 sessions, inspect its total and find one old note
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |

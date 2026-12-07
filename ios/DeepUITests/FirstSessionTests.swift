@@ -205,10 +205,13 @@ final class FirstSessionTests: XCTestCase {
         otherSession.tap()
         XCTAssertTrue(note.waitForExistence(timeout: 5))
         note.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 8))
         note.typeText("Check the appendix.")
+        XCTAssertEqual(note.value as? String, "Check the appendix.", "The full note should be visible before saving.")
         app.navigationBars["Session note"].buttons["Save"].tap()
         XCTAssertTrue(otherSession.waitForExistence(timeout: 5))
         otherSession.tap()
+        XCTAssertTrue(note.waitForExistence(timeout: 5))
         XCTAssertEqual(note.value as? String, "Check the appendix.")
 
         app.terminate()
@@ -357,9 +360,12 @@ final class FirstSessionTests: XCTestCase {
         if !search.isHittable { app.swipeDown() }
         search.tap()
         let searched = ProcessInfo.processInfo.systemUptime
+        search.typeText("Study")
+        search.buttons["Clear text"].tap()
         search.typeText("sundial\n")
         let rows = app.descendants(matching: .any).matching(identifier: "history.entry")
-        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 30))
+        let unique = rows.matching(NSPredicate(format: "label CONTAINS %@", "sundial annotation")).firstMatch
+        XCTAssertTrue(unique.waitForExistence(timeout: 30))
         XCTAssertEqual(rows.count, 1)
         XCTAssertTrue(rows.firstMatch.label.contains("sundial annotation"))
         print("DEEP TIMING Search, 10,000 sessions", ProcessInfo.processInfo.systemUptime - searched)
@@ -394,6 +400,44 @@ final class FirstSessionTests: XCTestCase {
         XCTAssertTrue(preview.label.contains("121 of 366"))
         XCTAssertFalse(preview.label.contains("Personal draft"))
         photograph(app, "Year in focus calendar")
+    }
+
+    func testDesktopSessionPatternsOpenTheSourceMoodAndInterruptionCount() throws {
+        let moods: [Int?] = [7, 8, 6, 9, 8, nil, 5, 7]
+        let sessions: [[String: Any]] = moods.enumerated().map { index, mood in
+            var row: [String: Any] = ["id": "desk-\(index)", "task": "Writing — Private field study", "subject": "Writing",
+                                      "startedAt": Int(Date().addingTimeInterval(-Double(9 - index) * 86400).timeIntervalSince1970 * 1000),
+                                      "durationSeconds": (index + 1) * 300, "interruptions": index % 3]
+            if let mood { row["mood"] = mood }
+            return row
+        }
+        let data = try JSONSerialization.data(withJSONObject: ["version": 3, "dailyItems": [], "sessions": sessions] as [String: Any])
+        let app = launch(backup: try XCTUnwrap(String(data: data, encoding: .utf8)))
+        app.tabBars.buttons["History"].tap()
+        app.buttons["history.insights"].tap()
+        app.buttons["insights.period"].tap()
+        app.buttons["All time"].tap()
+        let patterns = app.buttons["Focus patterns"]
+        for _ in 0..<4 where !patterns.isHittable { app.swipeUp() }
+        patterns.tap()
+        let desktop = app.buttons["insights.desktop"]
+        for _ in 0..<8 where !desktop.isHittable { app.swipeUp() }
+        desktop.tap()
+        let mood = app.descendants(matching: .any).matching(identifier: "insights.desktop.mood").firstMatch
+        let rate = app.descendants(matching: .any).matching(identifier: "insights.desktop.interruptions").firstMatch
+        XCTAssertTrue(mood.waitForExistence(timeout: 6))
+        XCTAssertTrue(mood.label.contains("7.1"), mood.label)
+        XCTAssertTrue(rate.label.contains("2.3"), rate.label)
+        photograph(app, "Private desktop session patterns")
+        let source = app.buttons["insights.session.desk-3"]
+        for _ in 0..<5 where !source.isHittable { app.swipeUp() }
+        XCTAssertTrue(source.label.contains("Mood 9/10"))
+        source.tap()
+        let details = app.buttons["Desktop details"]
+        for _ in 0..<4 where !details.isHittable { app.swipeUp() }
+        details.tap()
+        let rating = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "9 of 10")).firstMatch
+        XCTAssertTrue(rating.waitForExistence(timeout: 5))
     }
 
     func testHistoryFindsPickupNotesAndFiltersTheTotal() {
