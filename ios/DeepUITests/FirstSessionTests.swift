@@ -1,4 +1,5 @@
 import DeviceActivity
+import UIKit
 import XCTest
 
 extension XCTestCase {
@@ -103,6 +104,75 @@ final class FirstSessionTests: XCTestCase {
         scope.buttons["Today"].tap()
         XCTAssertTrue(app.staticTexts["Check the archive"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["In focus"].exists)
+    }
+
+    func testInsightsRangesPatternsAndTaskDrillDown() throws {
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: Date())
+        func stamp(_ daysAgo: Int, _ hour: Int) throws -> Int {
+            let day = try XCTUnwrap(calendar.date(byAdding: .day, value: -daysAgo, to: today))
+            let date = try XCTUnwrap(calendar.date(bySettingHour: hour, minute: 0, second: 0, of: day))
+            return Int(date.timeIntervalSince1970 * 1000)
+        }
+        let backup = """
+        {"version":3,"dailyItems":[],"sessions":[
+        {"id":"a","itemId":"chapter","task":"Draft the first chapter","subject":"Writing","startedAt":\(try stamp(1, 9)),"durationSeconds":2700,"targetSeconds":2700,"notes":"Return to the opening paragraph."},
+        {"id":"b","itemId":"chapter","task":"Draft the first chapter","subject":"Writing","startedAt":\(try stamp(3, 10)),"durationSeconds":1800,"targetSeconds":1800},
+        {"id":"c","itemId":"sources","task":"Review field notes","subject":"Research","startedAt":\(try stamp(2, 15)),"durationSeconds":1200},
+        {"id":"d","itemId":"sources","task":"Review field notes","subject":"Research","startedAt":\(try stamp(4, 9)),"durationSeconds":2100,"targetSeconds":2700},
+        {"id":"e","itemId":"outline","task":"Outline the argument","subject":"Writing","startedAt":\(try stamp(5, 13)),"durationSeconds":900},
+        {"id":"f","itemId":"outline","task":"Outline the argument","subject":"Writing","startedAt":\(try stamp(10, 15)),"durationSeconds":1800}]}
+        """
+        let app = launch(backup: backup)
+        app.tabBars.buttons["History"].tap()
+        app.buttons["history.insights"].tap()
+        let total = app.descendants(matching: .any).matching(identifier: "insights.total").firstMatch
+        XCTAssertTrue(total.waitForExistence(timeout: 8))
+        func duration(_ value: Int) -> String {
+            Duration.seconds(value).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 2))
+        }
+        XCTAssertTrue(total.label.contains(duration(8700)))
+        XCTAssertTrue(app.buttons["insights.share"].exists)
+        photograph(app, "Focus insights overview")
+        let graph = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Focused time by day")).firstMatch
+        if graph.exists {
+            graph.coordinate(withNormalizedOffset: CGVector(dx: 0.49, dy: 0.55)).press(forDuration: 0.25)
+            photograph(app, "Inspecting a focus bar")
+        }
+        app.buttons["insights.share"].tap()
+        let share = app.otherElements["ActivityListView"].firstMatch
+        let close = app.buttons.matching(NSPredicate(format: "label IN %@", ["Close", "Cancel"])).firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 8) || share.exists)
+        photograph(app, "Share the period summary")
+        if close.exists { close.tap() } else { app.swipeDown() }
+
+        app.buttons["insights.period"].tap()
+        app.buttons["Last 30 days"].tap()
+        let updated = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", duration(10500)), object: total)
+        XCTAssertEqual(XCTWaiter.wait(for: [updated], timeout: 5), .completed)
+        app.buttons["Session details"].tap()
+        XCTAssertTrue(app.staticTexts["Ran to target"].exists)
+        photograph(app, "Session measures and targets")
+        app.buttons["Session details"].tap()
+        let patterns = app.buttons["Focus patterns"]
+        if !patterns.isHittable { app.swipeUp() }
+        patterns.tap()
+        XCTAssertTrue(app.segmentedControls.buttons["Weekday"].waitForExistence(timeout: 5))
+        app.segmentedControls.buttons["Weekday"].tap()
+        XCTAssertTrue(app.staticTexts["Average by weekday"].firstMatch.exists || app.staticTexts["AVERAGE BY WEEKDAY"].firstMatch.exists)
+        photograph(app, "Weekday focus patterns")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        let tasks = app.buttons["Time by task"]
+        if !tasks.isHittable { app.swipeUp() }
+        tasks.tap()
+        let chapter = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Draft the first chapter")).firstMatch
+        XCTAssertTrue(chapter.waitForExistence(timeout: 5))
+        photograph(app, "Time by task")
+        chapter.tap()
+        app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Draft the first chapter")).firstMatch.tap()
+        let note = app.descendants(matching: .any).matching(identifier: "history.note").firstMatch
+        XCTAssertTrue(note.waitForExistence(timeout: 8))
+        XCTAssertEqual(note.value as? String, "Return to the opening paragraph.")
     }
 
     func testHistoryFindsPickupNotesAndFiltersTheTotal() {
@@ -591,6 +661,65 @@ final class FirstSessionTests: XCTestCase {
         app.launch()
         app.tabBars.buttons["History"].tap()
         XCTAssertEqual(rows.count, 1)
+    }
+
+    func testScheduleAndCancelPickupReminder() {
+        let app = launch()
+        let title = app.textFields["today.quickTitle"]
+        title.tap()
+        title.typeText("Write the introduction")
+        app.buttons["Start focus, 25 minutes"].tap()
+        app.buttons["Session options"].tap()
+        app.buttons["Finish session"].tap()
+        let reminder = app.switches["review.pickupReminder"]
+        XCTAssertTrue(reminder.waitForExistence(timeout: 8))
+        XCTAssertEqual(reminder.value as? String, "0")
+        if !reminder.isHittable { app.swipeUp() }
+        reminder.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        let date = app.descendants(matching: .any).matching(identifier: "review.pickupDate").firstMatch
+        XCTAssertTrue(date.waitForExistence(timeout: 5))
+        let save = app.buttons["Save for next time"]
+        if !save.isHittable { app.swipeUp() }
+        save.tap()
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let allow = system.alerts.buttons["Allow"]
+        if allow.waitForExistence(timeout: 5) { allow.tap() }
+        XCTAssertTrue(app.tabBars.buttons["History"].waitForExistence(timeout: 8))
+        app.tabBars.buttons["History"].tap()
+        let entry = app.buttons["history.entry"].firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 8))
+        entry.tap()
+        let cancel = app.buttons["Cancel pickup reminder"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 8))
+        if !cancel.isHittable { app.swipeUp() }
+        photograph(app, "Scheduled pickup in History")
+        cancel.tap()
+        XCTAssertFalse(cancel.exists)
+    }
+
+    @MainActor
+    func testWidgetLinkContinuesExactSavedEntryAndProtectsRunningSession() async {
+        let backup = """
+        {"version":3,"dailyItems":[],"later":[{"id":"paper","title":"Draft the paper"},{"id":"plan","title":"Plan the sources"}],"sessions":[
+        {"id":"older","itemId":"plan","task":"Plan the sources","startedAt":1765011600000,"durationSeconds":600,"notes":"Wrong session."},
+        {"id":"chosen","itemId":"paper","task":"Draft the paper","startedAt":1765015200000,"durationSeconds":900,"notes":"Check the first citation."}]}
+        """
+        let app = launch(backup: backup)
+        app.tabBars.buttons["History"].tap()
+        let seed = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Check the first citation.")).firstMatch
+        XCTAssertTrue(seed.waitForExistence(timeout: 5))
+        // Send the URL through the system to the journal already open on this iPhone.
+        XCUIDevice.shared.press(.home)
+        let opened = await UIApplication.shared.open(URL(string: "deepfocus://continue?entry=chosen")!)
+        XCTAssertTrue(opened)
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 8))
+        XCTAssertEqual(app.buttons["session.pickup"].value as? String, "Check the first citation.")
+        app.buttons["Pause"].tap()
+        XCUIDevice.shared.press(.home)
+        let openedStale = await UIApplication.shared.open(URL(string: "deepfocus://continue?entry=older")!)
+        XCTAssertTrue(openedStale)
+        XCTAssertTrue(app.buttons["Resume"].waitForExistence(timeout: 8))
+        XCTAssertEqual(app.buttons["session.pickup"].value as? String, "Check the first citation.")
     }
 
     func testCompletionNotificationOpensReviewFromHistory() throws {

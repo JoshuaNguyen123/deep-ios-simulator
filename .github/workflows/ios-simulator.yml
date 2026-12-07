@@ -1,29 +1,55 @@
-name: Retry the hosted iOS 26 monitor on a fresh simulator
+name: Verify the rendered analytics dashboard and native task handoff
 on:
   push:
     branches: [deep/qa-interrupted-session]
 permissions:
   contents: read
 jobs:
-  monitor:
-    runs-on: macos-26
-    timeout-minutes: 25
+  pickup:
+    runs-on: macos-15
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - name: Run the same hosted monitor tests on a fresh device
+      - name: Build the iPhone app and its WidgetKit extension
         run: |
-          device=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | contains("iOS-26-")) | .value[] | select(.name | startswith("iPhone"))][0].udid')
-          xcrun simctl bootstatus "$device" -b > "$RUNNER_TEMP/simulator-boot.log" 2>&1 &
+          device=$(xcrun simctl list devices available -j | jq -er '[.devices | to_entries[] | select(.key | contains("iOS-18-")) | .value[] | select(.name == "iPhone 16")][0].udid')
+          xcrun simctl bootstatus "$device" -b > "$RUNNER_TEMP/boot.log" 2>&1 &
           boot_pid=$!
-          args=(-project ios/Deep.xcodeproj -scheme DeepMonitorTests -destination "platform=iOS Simulator,id=$device"
-                -derivedDataPath "$RUNNER_TEMP/Monitor-build" -parallel-testing-enabled NO)
-          xcodebuild build-for-testing -quiet "${args[@]}"
+          xcodebuild -quiet build-for-testing -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$device" -derivedDataPath "$RUNNER_TEMP/Pickup" ONLY_ACTIVE_ARCH=NO
           wait "$boot_pid"
-          xcodebuild test-without-building "${args[@]}" -test-timeouts-enabled YES -default-test-execution-time-allowance 240 \
-            -resultBundlePath "$RUNNER_TEMP/Monitor.xcresult"
-          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Monitor.xcresult" | jq -e '.passedTests >= 1 and .failedTests == 0'
+          bash .github/scripts/check-focus-bundle.sh "$RUNNER_TEMP/Pickup" Debug
+          app="$RUNNER_TEMP/Pickup/Build/Products/Debug-iphonesimulator/Deep.app"
+          xcrun simctl install "$device" "$app"
+          echo "DEVICE=$device" >> "$GITHUB_ENV"
+      - name: Exercise the analytic screens and exact widget link
+        run: |
+          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/Pickup" -parallel-testing-enabled NO -only-testing:DeepUITests/FirstSessionTests/testInsightsRangesPatternsAndTaskDrillDown -only-testing:DeepUITests/FirstSessionTests/testWidgetLinkContinuesExactSavedEntryAndProtectsRunningSession -resultBundlePath "$RUNNER_TEMP/Insights.xcresult"
+      - name: Package the tested simulator app
+        if: success()
+        run: |
+          ditto -c -k --keepParent "$RUNNER_TEMP/Pickup/Build/Products/Debug-iphonesimulator/Deep.app" "$RUNNER_TEMP/Deep-Simulator.zip"
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: Deep-Insights-Simulator
+          path: ${{ runner.temp }}/Deep-Simulator.zip
+      - name: Export the native screenshots
+        if: always()
+        run: |
+          for name in Permission Pickup Insights; do
+            if [[ -d "$RUNNER_TEMP/$name.xcresult" ]]; then
+              xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$name.xcresult" --output-path "$RUNNER_TEMP/$name-screenshots"
+            fi
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: iOS-26-monitor-retry
-          path: ${{ runner.temp }}/Monitor.xcresult
+          name: Deep-Insights-evidence
+          path: |
+            ${{ runner.temp }}/Pickup-screenshots
+            ${{ runner.temp }}/Permission-screenshots
+            ${{ runner.temp }}/Pickup.xcresult
+            ${{ runner.temp }}/Insights.xcresult
+            ${{ runner.temp }}/Insights-screenshots
+            ${{ runner.temp }}/Permission.xcresult
+          if-no-files-found: ignore

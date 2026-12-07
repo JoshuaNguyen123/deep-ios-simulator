@@ -27,6 +27,8 @@ private struct DesktopBackup: Decodable {
         let endedAt: Double?
         let durationSeconds: Int
         let notes: String?
+        let targetSeconds: Int?
+        let subject: String?
         let sessionType: String?
         let completed: Bool?
     }
@@ -53,7 +55,9 @@ extension Journal {
         let backup = try JSONDecoder().decode(DesktopBackup.self, from: data)
         guard (1...3).contains(backup.version) else { throw BackupError.unsupported }
         var taskIDs = Set(tasks.map(\.id))
-        var sessionIDs = Set(sessions.map(\.id))
+        let existing = Dictionary(sessions.indices.map { (sessions[$0].id, $0) }, uniquingKeysWith: { first, _ in first })
+        var sessionIDs = Set(existing.keys)
+        var metadata: [(Int, Int?, String?)] = []
         if let active { sessionIDs.insert(active.id) }
         var incomingTasks: [FocusTask] = []
         var incomingSessions: [FocusEntry] = []
@@ -80,6 +84,13 @@ extension Journal {
             guard !session.id.isEmpty, session.durationSeconds >= 0, session.durationSeconds <= 86_400 * 366 else {
                 throw BackupError.invalidRecord
             }
+            let target = session.targetSeconds.flatMap { $0 > 0 ? $0 : nil }
+            let trimmed = session.subject?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let subject = trimmed?.isEmpty == false ? trimmed : nil
+            if let index = existing[session.id] {
+                if target != nil || subject != nil { metadata.append((index, target, subject)) }
+                continue
+            }
             guard sessionIDs.insert(session.id).inserted else { continue }
             let start = Date(timeIntervalSince1970: session.startedAt / 1000)
             let end = session.endedAt.map { Date(timeIntervalSince1970: $0 / 1000) }
@@ -87,7 +98,12 @@ extension Journal {
             let note = session.notes?.trimmingCharacters(in: .whitespacesAndNewlines)
             incomingSessions.append(FocusEntry(id: session.id, taskID: session.itemId, title: session.task,
                                                startedAt: start, endedAt: end, seconds: session.durationSeconds,
-                                               note: note?.isEmpty == false ? note : nil))
+                                               note: note?.isEmpty == false ? note : nil,
+                                               targetSeconds: target, subject: subject))
+        }
+        for (index, target, subject) in metadata {
+            if sessions[index].targetSeconds == nil { sessions[index].targetSeconds = target }
+            if sessions[index].subject == nil { sessions[index].subject = subject }
         }
         tasks.append(contentsOf: incomingTasks)
         sessions.append(contentsOf: incomingSessions)

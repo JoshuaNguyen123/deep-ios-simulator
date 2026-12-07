@@ -2,6 +2,7 @@ import EventKit
 import FamilyControls
 import SwiftUI
 import UserNotifications
+import WidgetKit
 
 @MainActor
 final class JournalStore: ObservableObject {
@@ -33,6 +34,7 @@ final class JournalStore: ObservableObject {
     func reload() {
         do {
             journal = try file.load()
+            publishWidget()
             loadFailed = false
         } catch {
             loadFailed = true
@@ -51,10 +53,17 @@ final class JournalStore: ObservableObject {
                 SessionNoteDraft.discard(sessionID: previous)
             }
             journal = next
+            publishWidget()
             return true
         } catch {
             message = error.localizedDescription
             return false
+        }
+    }
+
+    private func publishWidget() {
+        if (try? PickupWidgetFile.writeIfChanged(journal.pickupWidgetState)) == true {
+            WidgetCenter.shared.reloadTimelines(ofKind: PickupWidgetState.kind)
         }
     }
 
@@ -80,6 +89,7 @@ enum AppTab: Hashable { case today, focus, history }
 @MainActor
 final class FocusNotificationDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate, ObservableObject {
     @Published var openedSessionID: String?
+    @Published var openedPickupID: String?
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
@@ -93,11 +103,18 @@ final class FocusNotificationDelegate: NSObject, UIApplicationDelegate, UNUserNo
             response.actionIdentifier == UNNotificationDefaultActionIdentifier
         // Alerts scheduled by older versions carry no session ID.
         let id = request.content.userInfo[FocusCompletionAlert.sessionKey] as? String ?? ""
+        let pickupID = response.actionIdentifier == UNNotificationDefaultActionIdentifier ? PickupAlert.entryID(for: request.identifier) : nil
         Task { @MainActor in
             if open { openedSessionID = id }
+            if let pickupID { openedPickupID = pickupID }
             // UIKit snapshots the scene when this callback completes.
             completionHandler()
         }
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                            withCompletionHandler completionHandler: @escaping @Sendable (UNNotificationPresentationOptions) -> Void) {
+        completionHandler(PickupAlert.entryID(for: notification.request.identifier) == nil ? [] : [.banner, .list, .sound])
     }
 }
 
@@ -131,6 +148,9 @@ struct RootView: View {
     @StateObject private var planning = ApplePlanning()
     @State private var opened = false
     @State private var linkedTask: FocusTask?
+    @State private var historyPath: [String] = []
+
+    private var pickupEntries: [FocusEntry] { store.journal.sessions.filter { $0.pickupAt != nil } }
 
     var body: some View {
         Group {
@@ -148,7 +168,7 @@ struct RootView: View {
                         .tabItem { Label("Today", systemImage: "sun.max") }.tag(AppTab.today)
                     FocusView(tab: $tab, alertsEnabled: $alertsEnabled)
                         .tabItem { Label("Focus", systemImage: "timer") }.tag(AppTab.focus)
-                    HistoryView(openFocus: { tab = .focus })
+                    HistoryView(path: $historyPath, isVisible: tab == .history, openFocus: { tab = .focus })
                         .tabItem { Label("History", systemImage: "clock.arrow.circlepath") }.tag(AppTab.history)
                 }
             }
@@ -169,6 +189,11 @@ struct RootView: View {
         .onChange(of: blocking.selection) { _, _ in syncBlocking() }
         .onChange(of: blocking.enabled) { _, _ in syncBlocking() }
         .onChange(of: incomingURL) { _, _ in openPendingURL() }
+        .onChange(of: notifications.openedPickupID) { _, _ in openPendingPickup() }
+        .onChange(of: pickupEntries) { _, _ in syncPickups() }
+        .onChange(of: store.loadFailed) { _, failed in
+            if !failed { syncPickups(); openPendingPickup() }
+        }
         .sheet(item: $linkedTask) { task in
             TaskDetailsSheet(taskID: task.id, openFocus: {
                 linkedTask = nil
@@ -183,6 +208,8 @@ struct RootView: View {
             reconcile()
             planning.refresh(store)
             openPendingURL()
+            openPendingPickup()
+            syncPickups()
         }
         .task(id: store.journal.active) {
             // Foreground expiry does not mutate the persisted clock. Release
@@ -207,10 +234,32 @@ struct RootView: View {
             reconcile()
             planning.refresh(store)
             openPendingURL()
+            openPendingPickup()
+            syncPickups()
         } }
         .alert("Deep", isPresented: Binding(get: { store.message != nil }, set: { if !$0 { store.message = nil } })) {
             Button("OK") { store.message = nil }
         } message: { Text(store.message ?? "") }
+    }
+
+    private func openPendingPickup() {
+        guard opened, scenePhase == .active, !store.loadFailed, let id = notifications.openedPickupID else { return }
+        notifications.openedPickupID = nil
+        linkedTask = nil
+        tab = .history
+        guard store.journal.sessions.contains(where: { $0.id == id }) else {
+            historyPath = []
+            store.message = "The session for this reminder is no longer in History."
+            return
+        }
+        historyPath = [id]
+    }
+
+    private func syncPickups() {
+        guard !store.loadFailed else { return }
+        signals.syncPickups(pickupEntries) {
+            store.message = "Your session is saved. iOS couldn’t schedule its pickup reminder. Check notifications for Deep in Settings."
+        }
     }
 
     private func openPendingURL() {
@@ -220,6 +269,16 @@ struct RootView: View {
         if url == FocusActivity.openFocus {
             linkedTask = nil
             tab = store.journal.active == nil ? .today : .focus
+            return
+        }
+        if let id = PickupWidgetState.entryID(in: url) {
+            linkedTask = nil
+            store.change { $0.continueFromWidget(entryID: id, at: .now) }
+            if store.journal.active != nil { tab = .focus }
+            else if store.journal.sessions.contains(where: { $0.id == id }) {
+                tab = .history
+                historyPath = [id]
+            } else { tab = .today }
             return
         }
         guard let id = ReminderTaskURL.taskID(url) else { return }

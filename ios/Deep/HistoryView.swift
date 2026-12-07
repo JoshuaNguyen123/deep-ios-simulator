@@ -3,6 +3,8 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct HistoryView: View {
+    @Binding var path: [String]
+    let isVisible: Bool
     let openFocus: () -> Void
     @EnvironmentObject private var store: JournalStore
     @Environment(\.calendar) private var calendar
@@ -11,9 +13,11 @@ struct HistoryView: View {
     @State private var showingImport = false
     @State private var query = ""
     @State private var notesOnly = false
+    @State private var showingInsights = false
+    @State private var insightEntryID: String?
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             Group {
                 if store.journal.sessions.isEmpty {
                     ContentUnavailableView("No sessions yet", systemImage: "clock",
@@ -44,7 +48,7 @@ struct HistoryView: View {
                             Section {
                                 TimelineView(.periodic(from: .now, by: 60)) { timeline in
                                     WeekHistorySummary(days: DailyFocusTotal.lastSevenDays(
-                                        ending: timeline.date, calendar: calendar, entriesByDay: byDay))
+                                        ending: timeline.date, calendar: calendar, entriesByDay: byDay)) { showingInsights = true }
                                 }
                                 .listRowBackground(Color.clear)
                                 .listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 0, trailing: 4))
@@ -83,9 +87,23 @@ struct HistoryView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .navigationTitle("History")
+            .onChange(of: path) { _, next in
+                if !next.isEmpty { showingInsights = false }
+            }
+            .onChange(of: isVisible) { _, visible in
+                if !visible { showingInsights = false }
+            }
+            .sheet(isPresented: $showingInsights, onDismiss: {
+                if let id = insightEntryID { path = [id]; insightEntryID = nil }
+            }) {
+                FocusInsightsView(entries: store.journal.sessions, calendar: localCalendar) { id in
+                    insightEntryID = id
+                    showingInsights = false
+                }
+            }
             .navigationDestination(for: String.self) { id in
                 if let entry = store.journal.sessions.first(where: { $0.id == id }) {
-                    SessionNoteEditor(entry: entry, openFocus: openFocus)
+                    SessionNoteEditor(entry: entry, openFocus: openFocus).id(entry.id)
                 }
             }
             .toolbar {
@@ -178,6 +196,14 @@ private struct SessionNoteEditor: View {
                     } label: { Label(title, systemImage: "play.fill") }
                     .nativeActionStyle().controlSize(.large)
                     .accessibilityHint("Keeps this note and opens the task’s focus session")
+                }
+                if let date = entry.pickupAt, date > Date() {
+                    VStack(alignment: .leading, spacing: 8) {
+                        LabeledContent("Pickup reminder", value: date.formatted(date: .abbreviated, time: .shortened))
+                        Button("Cancel pickup reminder") {
+                            store.change { $0.cancelPickupReminder(entryID: entry.id) }
+                        }
+                    }
                 }
             }
             .frame(maxWidth: 540, alignment: .leading)
@@ -283,11 +309,21 @@ private struct HorizonPrint: View {
 private struct WeekHistorySummary: View {
     @ScaledMetric(relativeTo: .body) private var plotHeight: CGFloat = 56
     let days: [DailyFocusTotal]
+    let openInsights: () -> Void
 
     var body: some View {
         let seconds = days.reduce(0) { $0 + $1.seconds }
         VStack(alignment: .leading, spacing: 4) {
-            Text("Last 7 days").font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+            HStack {
+                Text("Last 7 days").font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                Spacer()
+                Button(action: openInsights) {
+                    HStack(spacing: 4) {
+                        Text("Insights")
+                        Image(systemName: "chevron.right").imageScale(.small)
+                    }.font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                }.buttonStyle(.borderless).accessibilityIdentifier("history.insights")
+            }
             Text(durationLabel(seconds))
                 .font(.system(.largeTitle, design: .serif, weight: .medium))
                 .fixedSize(horizontal: false, vertical: true)
