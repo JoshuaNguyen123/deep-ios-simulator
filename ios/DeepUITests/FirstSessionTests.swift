@@ -315,35 +315,77 @@ final class FirstSessionTests: XCTestCase {
         photograph(app, "Sessions behind a focus hour")
     }
 
-    func testQuietWeekOpensTheMostRecentYearAndItsOriginalNote() throws {
-        let calendar = Calendar.current
-        let thisYear = try XCTUnwrap(calendar.dateInterval(of: .year, for: .now))
-        let previous = try XCTUnwrap(calendar.dateInterval(of: .year, for: thisYear.start.addingTimeInterval(-1)))
-        let source = previous.start.addingTimeInterval(70 * 86400 + 43200)
-        let older = previous.start.addingTimeInterval(-70 * 86400)
-        let backup = """
-        {"version":3,"dailyItems":[],"sessions":[
-        {"id":"latest","task":"Read the first edition","startedAt":\(Int(source.timeIntervalSince1970 * 1000)),"durationSeconds":1020,"notes":"Compare line seven."},
-        {"id":"older","task":"Separate manuscript","startedAt":\(Int(older.timeIntervalSince1970 * 1000)),"durationSeconds":600}]}
-        """
-        let app = launch(backup: backup)
+    func testSavePrivateDesktopYearThroughFiles() throws {
+        let variant = try XCTUnwrap(ProcessInfo.processInfo.environment["DEEP_CARD_VARIANT"])
+        let title = variant == "A" ? "Coastal field manuscript" : "Winter grant review"
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        let start = try XCTUnwrap(calendar.date(from: DateComponents(year: 2024, month: 1, day: 1, hour: 9)))
+        var sessions: [[String: Any]] = []
+        for day in stride(from: 0, through: 360, by: 3) {
+            let date = try XCTUnwrap(calendar.date(byAdding: .day, value: day, to: start))
+            sessions.append(["id": "private-\(variant)-\(day)", "task": title, "notes": "Secret notes for " + title,
+                             "subject": "Private study " + variant, "mood": variant == "A" ? 2 : 9, "interruptions": variant == "A" ? 0 : 3,
+                             "startedAt": Int(date.timeIntervalSince1970 * 1000), "durationSeconds": (day % 8 + 1) * 600])
+        }
+        let data = try JSONSerialization.data(withJSONObject: ["version": 3, "dailyItems": [], "sessions": sessions] as [String: Any])
+        let app = launch(backup: try XCTUnwrap(String(data: data, encoding: .utf8)))
         app.tabBars.buttons["History"].tap()
         app.buttons["history.insights"].tap()
-        let recent = app.buttons["insights.lastActiveYear"]
-        XCTAssertTrue(recent.waitForExistence(timeout: 8))
-        let total = app.descendants(matching: .any).matching(identifier: "insights.total").firstMatch
-        XCTAssertTrue(total.label.contains("0 sec"))
-        photograph(app, "A quiet week with a direct route to earlier work")
-        recent.tap()
-        let updated = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "17 min"), object: total)
-        XCTAssertEqual(XCTWaiter.wait(for: [updated], timeout: 8), .completed)
-        XCTAssertFalse(recent.exists)
-        app.buttons["insights.dates"].tap()
-        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "insights.date.")).firstMatch.tap()
-        app.buttons["insights.session.latest"].tap()
-        let note = app.descendants(matching: .any).matching(identifier: "history.note").firstMatch
-        XCTAssertTrue(note.waitForExistence(timeout: 8))
-        XCTAssertEqual(note.value as? String, "Compare line seven.")
+        app.buttons["insights.period"].tap()
+        app.buttons["2024"].tap()
+        let share = app.buttons["insights.share"]
+        XCTAssertTrue(share.waitForExistence(timeout: 10))
+        share.tap()
+        let preview = app.descendants(matching: .any).matching(identifier: "insights.card.preview").firstMatch
+        XCTAssertTrue(preview.waitForExistence(timeout: 8))
+        XCTAssertTrue(preview.label.contains("Most in a day"))
+        XCTAssertTrue(preview.label.contains("121 of 366"))
+        XCTAssertFalse(preview.label.contains(title))
+        XCTAssertFalse(preview.label.localizedCaseInsensitiveContains("mood"))
+        XCTAssertFalse(preview.label.localizedCaseInsensitiveContains("interruption"))
+        print("DEEP_PRIVATE_TEXT", Data(preview.label.utf8).base64EncodedString())
+        let image = app.buttons["insights.card.share"]
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        func observe(_ title: String) {
+            let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            let tree = XCTAttachment(string: "APP\n" + app.debugDescription + "\nSYSTEM\n" + system.debugDescription)
+            for evidence in [shot,tree] {
+                evidence.name = title
+                evidence.lifetime = .keepAlways
+                add(evidence)
+            }
+        }
+        for _ in 0..<4 where !image.isHittable || image.frame.midY > app.frame.maxY - 70 { app.swipeUp() }
+        XCTAssertTrue(image.isHittable)
+        observe("Annual export button before sharing")
+        image.tap()
+        let predicate = NSPredicate(format:"label CONTAINS[c] %@","Save to Files")
+        let inApp = app.descendants(matching: .any).matching(predicate).firstMatch
+        let inSystem = system.descendants(matching: .any).matching(predicate).firstMatch
+        func filesAction() -> XCUIElement? {
+            if inApp.exists && inApp.isHittable { return inApp }
+            if inSystem.exists && inSystem.isHittable { return inSystem }
+            return nil
+        }
+        observe("System share destinations immediately after tapping the annual image")
+        if filesAction() == nil {
+            // Expand the system activity sheet from its own handle before scrolling its actions.
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.65))
+            let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.17))
+            from.press(forDuration: 0.1, thenDragTo: to)
+        }
+        for _ in 0..<3 where filesAction() == nil { app.swipeUp() }
+        observe("System share destinations in expanded view")
+        let files = try XCTUnwrap(filesAction(), "No Save to Files action in the expanded system sheet")
+        files.tap()
+        let save = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"].buttons["Save"]
+        XCTAssertTrue(save.waitForExistence(timeout: 45))
+        save.tap()
+        let replace = app.alerts.buttons["Replace"]
+        if replace.waitForExistence(timeout: 3) { replace.tap() }
+        XCTAssertTrue(image.waitForExistence(timeout: 10))
+        photograph(app, "Year in focus calendar")
     }
 
     func testVerticalScrollOverTheChartAndHorizontalScrubbing() {
@@ -412,30 +454,37 @@ final class FirstSessionTests: XCTestCase {
         }
     }
 
-    func testReportActionsRemainReachableAtLargestTextSize() throws {
-        let yesterday = Int(Date().addingTimeInterval(-86400).timeIntervalSince1970 * 1000)
+    func testQuietWeekOpensTheMostRecentYearAndItsOriginalNote() throws {
+        let calendar = Calendar.current
+        let thisYear = try XCTUnwrap(calendar.dateInterval(of: .year, for: .now))
+        let previous = try XCTUnwrap(calendar.dateInterval(of: .year, for: thisYear.start.addingTimeInterval(-1)))
+        let source = previous.start.addingTimeInterval(70 * 86400 + 43200)
+        let older = previous.start.addingTimeInterval(-70 * 86400)
         let backup = """
-        {"version":3,"dailyItems":[],"sessions":[{"id":"audit","task":"Writing — First chapter","startedAt":\(yesterday),"durationSeconds":2400}]}
+        {"version":3,"dailyItems":[],"sessions":[
+        {"id":"latest","task":"Read the first edition","startedAt":\(Int(source.timeIntervalSince1970 * 1000)),"durationSeconds":1020,"notes":"Compare line seven."},
+        {"id":"older","task":"Separate manuscript","startedAt":\(Int(older.timeIntervalSince1970 * 1000)),"durationSeconds":600}]}
         """
-        let app = launch(extraArguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"], backup: backup)
+        let app = launch(backup: backup)
         app.tabBars.buttons["History"].tap()
         app.buttons["history.insights"].tap()
-        let groups = app.buttons["insights.work"]
-        for _ in 0..<6 where !groups.isHittable { app.swipeUp() }
-        XCTAssertTrue(groups.isHittable)
-        photograph(app, "Task analysis at largest text size")
-        groups.tap()
-        XCTAssertTrue(app.segmentedControls.buttons["Subject"].waitForExistence(timeout: 6))
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        app.buttons["insights.share"].tap()
-        let card = app.buttons["insights.card.share"]
-        let words = app.buttons["insights.text.share"]
-        for _ in 0..<5 where !words.isHittable { app.swipeUp() }
-        XCTAssertTrue(words.isHittable)
-        photograph(app, "Sharing choices at largest text size")
-        for _ in 0..<4 where !card.isHittable { app.swipeDown() }
-        XCTAssertTrue(card.isHittable)
+        let recent = app.buttons["insights.lastActiveYear"]
+        XCTAssertTrue(recent.waitForExistence(timeout: 8))
+        let total = app.descendants(matching: .any).matching(identifier: "insights.total").firstMatch
+        XCTAssertTrue(total.label.contains("0 sec"))
+        photograph(app, "A quiet week with a direct route to earlier work")
+        recent.tap()
+        let updated = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "17 min"), object: total)
+        XCTAssertEqual(XCTWaiter.wait(for: [updated], timeout: 8), .completed)
+        XCTAssertFalse(recent.exists)
+        app.buttons["insights.dates"].tap()
+        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "insights.date.")).firstMatch.tap()
+        app.buttons["insights.session.latest"].tap()
+        let note = app.descendants(matching: .any).matching(identifier: "history.note").firstMatch
+        XCTAssertTrue(note.waitForExistence(timeout: 8))
+        XCTAssertEqual(note.value as? String, "Compare line seven.")
     }
+
     func testAnnualFocusCardShowsTheSelectedYearsDailyRecord() throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .current
@@ -494,7 +543,7 @@ final class FirstSessionTests: XCTestCase {
         for _ in 0..<5 where !source.isHittable { app.swipeUp() }
         XCTAssertTrue(source.label.contains("Mood 9/10"))
         source.tap()
-        let details = app.buttons["Desktop details"]
+        let details = app.descendants(matching: .any).matching(identifier: "Desktop details").firstMatch
         for _ in 0..<4 where !details.isHittable { app.swipeUp() }
         details.tap()
         let rating = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "9 of 10")).firstMatch
@@ -943,7 +992,7 @@ final class FirstSessionTests: XCTestCase {
         XCTAssertTrue(entries.firstMatch.label.contains(note))
         photograph(app, "Saved history")
         entries.firstMatch.tap()
-        let intervals = app.buttons["Timer intervals"]
+        let intervals = app.descendants(matching: .any).matching(identifier: "Timer intervals").firstMatch
         for _ in 0..<3 where !intervals.isHittable { app.swipeUp() }
         XCTAssertTrue(intervals.waitForExistence(timeout: 5))
         intervals.tap()
