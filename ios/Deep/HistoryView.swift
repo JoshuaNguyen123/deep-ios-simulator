@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 
 struct HistoryView: View {
     @Binding var path: [String]
+    let isVisible: Bool
     let openFocus: () -> Void
     @EnvironmentObject private var store: JournalStore
     @Environment(\.calendar) private var calendar
@@ -86,6 +87,12 @@ struct HistoryView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .navigationTitle("History")
+            .onChange(of: path) { _, next in
+                if !next.isEmpty { showingInsights = false }
+            }
+            .onChange(of: isVisible) { _, visible in
+                if !visible { showingInsights = false }
+            }
             .sheet(isPresented: $showingInsights, onDismiss: {
                 if let id = insightEntryID { path = [id]; insightEntryID = nil }
             }) {

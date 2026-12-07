@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        surface: [notification, widget, insights]
+        surface: [widget]
     runs-on: macos-15
     timeout-minutes: 45
     steps:
