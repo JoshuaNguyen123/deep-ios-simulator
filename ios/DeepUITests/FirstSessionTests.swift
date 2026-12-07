@@ -629,8 +629,15 @@ final class FirstSessionTests: XCTestCase {
         photograph(app, "Save a pickup note in landscape with large text")
         save.tap()
         device.orientation = .portrait
-        app.tabBars.buttons["History"].tap()
+        XCTAssertTrue(app.navigationBars["Today"].waitForExistence(timeout: 6))
+        let history = app.tabBars.buttons["History"]
+        history.tap()
+        // A tap during the rotation animation can land before the tab bar has settled.
+        if !app.navigationBars["History"].waitForExistence(timeout: 2) { history.tap() }
+        XCTAssertTrue(app.navigationBars["History"].waitForExistence(timeout: 5))
         let entry = app.descendants(matching: .any).matching(identifier: "history.entry").firstMatch
+        if !entry.exists { app.swipeUp() }
+        XCTAssertTrue(entry.waitForExistence(timeout: 5))
         XCTAssertTrue(entry.label.contains("Compare both abstracts."))
     }
 
