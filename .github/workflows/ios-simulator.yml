@@ -21,9 +21,9 @@ jobs:
           app="$RUNNER_TEMP/Pickup/Build/Products/Debug-iphonesimulator/Deep.app"
           xcrun simctl install "$device" "$app"
           echo "DEVICE=$device" >> "$GITHUB_ENV"
-      - name: Exercise the analytic screens and exact widget link
+      - name: Exercise History insights and larger text
         run: |
-          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/Pickup" -parallel-testing-enabled NO -only-testing:DeepUITests/FirstSessionTests/testInsightsRangesPatternsAndTaskDrillDown -only-testing:DeepUITests/FirstSessionTests/testWidgetLinkContinuesExactSavedEntryAndProtectsRunningSession -resultBundlePath "$RUNNER_TEMP/Insights.xcresult"
+          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/Pickup" -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 200 -only-testing:DeepUITests/FirstSessionTests/testInsightsRangesPatternsAndTaskDrillDown -resultBundlePath "$RUNNER_TEMP/Insights.xcresult"
       - name: Package the tested simulator app
         if: success()
         run: |
@@ -33,6 +33,17 @@ jobs:
         with:
           name: Deep-Insights-Simulator
           path: ${{ runner.temp }}/Deep-Simulator.zip
+      - name: Open both widget addresses through the simulator system handler
+        if: ${{ !cancelled() }}
+        run: |
+          request=$(uuidgen | tr '[:lower:]' '[:upper:]')
+          runner=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$RUNNER_TEMP/Pickup/Build/Products/Debug-iphonesimulator/DeepUITests-Runner.app/Info.plist")
+          bash .github/scripts/open-simulator-link.sh "$DEVICE" "$runner" "$request" 'deepfocus://continue?entry=chosen' &
+          current_link=$!
+          bash .github/scripts/open-simulator-link.sh "$DEVICE" "$runner" "$request.stale" 'deepfocus://continue?entry=older' &
+          stale_link=$!
+          trap 'kill "$current_link" "$stale_link" 2>/dev/null || true' EXIT
+          TEST_RUNNER_DEEP_WIDGET_REQUEST="$request" xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/Pickup" -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 200 -only-testing:DeepUITests/FirstSessionTests/testWidgetLinkContinuesExactSavedEntryAndProtectsRunningSession -resultBundlePath "$RUNNER_TEMP/Pickup.xcresult"
       - name: Export the native screenshots
         if: always()
         run: |

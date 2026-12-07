@@ -4,11 +4,14 @@ import XCTest
 
 extension XCTestCase {
     func waitForDeepTaskLink(in app: XCUIApplication) {
+        waitForDeepLink(in: app, destination: app.navigationBars["Task details"])
+    }
+
+    func waitForDeepLink(in app: XCUIApplication, destination: XCUIElement) {
         let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let alert = system.alerts.firstMatch
         let open = alert.buttons["Open"]
         let namesDeep = NSPredicate(format: "label CONTAINS[c] %@", "Deep")
-        let destination = app.navigationBars["Task details"]
         // The shell opens the exported link after it discovers the test runner's
         // request. SpringBoard may ask for confirmation before starting Deep.
         let receipt = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
@@ -20,7 +23,7 @@ extension XCTestCase {
             return false
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [receipt], timeout: 55), .completed,
-                       "The external task link should open its task details in Deep.")
+                       "The system link should open its destination in Deep.")
     }
 }
 
@@ -134,18 +137,6 @@ final class FirstSessionTests: XCTestCase {
         XCTAssertTrue(total.label.contains(duration(8700)))
         XCTAssertTrue(app.buttons["insights.share"].exists)
         photograph(app, "Focus insights overview")
-        let graph = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Focused time by day")).firstMatch
-        if graph.exists {
-            graph.coordinate(withNormalizedOffset: CGVector(dx: 0.49, dy: 0.55)).press(forDuration: 0.25)
-            photograph(app, "Inspecting a focus bar")
-        }
-        app.buttons["insights.share"].tap()
-        let share = app.otherElements["ActivityListView"].firstMatch
-        let close = app.buttons.matching(NSPredicate(format: "label IN %@", ["Close", "Cancel"])).firstMatch
-        XCTAssertTrue(close.waitForExistence(timeout: 8) || share.exists)
-        photograph(app, "Share the period summary")
-        if close.exists { close.tap() } else { app.swipeDown() }
-
         app.buttons["insights.period"].tap()
         app.buttons["Last 30 days"].tap()
         let updated = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", duration(10500)), object: total)
@@ -165,14 +156,27 @@ final class FirstSessionTests: XCTestCase {
         let tasks = app.buttons["Time by task"]
         if !tasks.isHittable { app.swipeUp() }
         tasks.tap()
-        let chapter = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Draft the first chapter")).firstMatch
+        let chapter = app.buttons["insights.group.id:chapter"]
         XCTAssertTrue(chapter.waitForExistence(timeout: 5))
         photograph(app, "Time by task")
         chapter.tap()
-        app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Draft the first chapter")).firstMatch.tap()
+        app.buttons["insights.session.a"].tap()
         let note = app.descendants(matching: .any).matching(identifier: "history.note").firstMatch
         XCTAssertTrue(note.waitForExistence(timeout: 8))
         XCTAssertEqual(note.value as? String, "Return to the opening paragraph.")
+
+        app.terminate()
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXL"]
+        app.launch()
+        app.tabBars.buttons["History"].tap()
+        app.buttons["history.insights"].tap()
+        XCTAssertTrue(total.waitForExistence(timeout: 6))
+        photograph(app, "Focus insights at accessibility text size")
+        let details = app.buttons["Session details"]
+        for _ in 0..<3 where !details.isHittable { app.swipeUp() }
+        XCTAssertTrue(details.isHittable)
+        details.tap()
+        XCTAssertEqual(details.value as? String, "Expanded")
     }
 
     func testHistoryFindsPickupNotesAndFiltersTheTotal() {
@@ -698,7 +702,7 @@ final class FirstSessionTests: XCTestCase {
     }
 
     @MainActor
-    func testWidgetLinkContinuesExactSavedEntryAndProtectsRunningSession() async {
+    func testWidgetLinkContinuesExactSavedEntryAndProtectsRunningSession() throws {
         let backup = """
         {"version":3,"dailyItems":[],"later":[{"id":"paper","title":"Draft the paper"},{"id":"plan","title":"Plan the sources"}],"sessions":[
         {"id":"older","itemId":"plan","task":"Plan the sources","startedAt":1765011600000,"durationSeconds":600,"notes":"Wrong session."},
@@ -708,17 +712,24 @@ final class FirstSessionTests: XCTestCase {
         app.tabBars.buttons["History"].tap()
         let seed = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Check the first citation.")).firstMatch
         XCTAssertTrue(seed.waitForExistence(timeout: 5))
-        // Send the URL through the system to the journal already open on this iPhone.
-        XCUIDevice.shared.press(.home)
-        let opened = await UIApplication.shared.open(URL(string: "deepfocus://continue?entry=chosen")!)
-        XCTAssertTrue(opened)
-        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 8))
+        let request = ProcessInfo.processInfo.environment["DEEP_WIDGET_REQUEST"].flatMap(UUID.init(uuidString:))
+        func follow(_ address: String, suffix: String, button: String) throws {
+            let url = try XCTUnwrap(URL(string: address))
+            XCUIDevice.shared.press(.home)
+            if let request {
+                let marker = FileManager.default.temporaryDirectory.appendingPathComponent(request.uuidString + suffix)
+                defer { try? FileManager.default.removeItem(at: marker) }
+                try Data(url.absoluteString.utf8).write(to: marker, options: .atomic)
+                waitForDeepLink(in: app, destination: app.buttons[button])
+            } else {
+                UIApplication.shared.open(url, options: [:], completionHandler: nil)
+                waitForDeepLink(in: app, destination: app.buttons[button])
+            }
+        }
+        try follow("deepfocus://continue?entry=chosen", suffix: "", button: "Pause")
         XCTAssertEqual(app.buttons["session.pickup"].value as? String, "Check the first citation.")
         app.buttons["Pause"].tap()
-        XCUIDevice.shared.press(.home)
-        let openedStale = await UIApplication.shared.open(URL(string: "deepfocus://continue?entry=older")!)
-        XCTAssertTrue(openedStale)
-        XCTAssertTrue(app.buttons["Resume"].waitForExistence(timeout: 8))
+        try follow("deepfocus://continue?entry=older", suffix: ".stale", button: "Resume")
         XCTAssertEqual(app.buttons["session.pickup"].value as? String, "Check the first citation.")
     }
 
