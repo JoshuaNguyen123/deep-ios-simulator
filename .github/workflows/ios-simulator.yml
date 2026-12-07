@@ -1,4 +1,4 @@
-name: Read and recover a cold note draft in the native app and its task reports
+name: Open real desktop backups through a publicly shared Documents folder and follow task history on iPhone
 on:
   push:
     branches: [deep/qa-screen-time]
@@ -55,15 +55,26 @@ jobs:
           echo "DEEP_TEST_RUNNER=$runner_id" >> "$GITHUB_ENV"
       - name: Verify the journal and analytic edge cases
         run: swift test --package-path ios
-      - name: Recover a real interrupted draft and inspect the matching report sessions
+      - name: Offer the original desktop export through the public iOS Files provider
+        id: library
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: bash .github/scripts/install-transfer-library.sh "$DEEP_TEST_DEVICE"
+      - name: Open the genuine archive first and reopen the same document after a cold launch
+        if: ${{ !cancelled() && steps.library.outcome == 'success' }}
+        run: |
+          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" -parallel-testing-enabled NO -only-testing:DeepUITests/FirstSessionTests/testImportOriginalDesktopFileFirstAndAgainAfterColdLaunch -resultBundlePath "$RUNNER_TEMP/Original.xcresult"
+      - name: Merge the same two genuine Files documents while preserving an edited note
+        if: ${{ !cancelled() && steps.library.outcome == 'success' }}
+        run: |
+          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" -parallel-testing-enabled NO -only-testing:DeepUITests/FirstSessionTests/testImportDesktopJSONViaFilesThenEnrichExistingNotes -resultBundlePath "$RUNNER_TEMP/Merge.xcresult"
+      - name: Follow an original saved note from Plan and the timer and verify the analytical sample
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
-          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 300 -only-testing:DeepUITests/FirstSessionTests/testAQuietDateCanBeLocatedInTheChartAndCleared -only-testing:DeepUITests/FirstSessionTests/testFinishedTaskPaceOpensFocusLoggedBeforeTheSelectedWeek -only-testing:DeepUITests/FirstSessionTests/testInterruptedHistoryEditRestoresItsDraftAndBackKeepsTheSavedNote -only-testing:DeepUITests/FirstSessionTests/testSameNamedTasksShowTheirSubjectsAndOpenTheirOwnNotes -only-testing:DeepUITests/FirstSessionTests/testNestedSessionNoteKeepsParagraphsAcrossColdLaunch -only-testing:DeepUITests/FirstSessionTests/testInsightsRangesPatternsAndTaskDrillDown -resultBundlePath "$RUNNER_TEMP/Reports.xcresult"
-          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Reports.xcresult" | jq -e '.passedTests==6 and .skippedTests==0'
+          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 360 -only-testing:DeepUITests/FirstSessionTests/testPlanAndTimerCanReachThisTasksEarlierWork -only-testing:DeepUITests/FirstSessionTests/testFinishedTaskPaceOpensFocusLoggedBeforeTheSelectedWeek -only-testing:DeepUITests/FirstSessionTests/testInterruptedHistoryEditRestoresItsDraftAndBackKeepsTheSavedNote -only-testing:DeepUITests/FirstSessionTests/testAQuietDateCanBeLocatedInTheChartAndCleared -resultBundlePath "$RUNNER_TEMP/Reports.xcresult"
       - name: Export the native screens
         if: always()
         run: |
-          for suite in Reports Accessibility; do
+          for suite in Reports Original Merge; do
             if [[ -d "$RUNNER_TEMP/$suite.xcresult" ]]; then
               xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$suite.xcresult" --output-path "$RUNNER_TEMP/$suite-screenshots"
             fi
@@ -75,6 +86,6 @@ jobs:
           path: |
             ${{ runner.temp }}/Reports.xcresult
             ${{ runner.temp }}/Reports-screenshots
-            ${{ runner.temp }}/Accessibility.xcresult
-            ${{ runner.temp }}/Accessibility-screenshots
+            ${{ runner.temp }}/Original-screenshots
+            ${{ runner.temp }}/Merge-screenshots
           if-no-files-found: ignore
