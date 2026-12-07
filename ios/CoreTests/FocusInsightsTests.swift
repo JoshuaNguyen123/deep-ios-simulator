@@ -42,6 +42,23 @@ final class FocusInsightsTests: XCTestCase {
         XCTAssertEqual(report.reachedTarget, 1)
         XCTAssertEqual(report.perActiveDay, 900)
         XCTAssertEqual(report.longest, 1200)
+        XCTAssertEqual(report.latestSessionDate, b.startedAt)
+    }
+
+    func testQuietPeriodCanLeadBackToTheLastRecordedSessionAcrossYears() {
+        let now = at("2026-04-01T13:00:00Z")
+        let prior = entry("prior", "2024-12-31T17:00:00Z", 1020)
+        let earliest = entry("earlier", "2023-07-02T14:00:00Z", 600)
+        let zero = entry("empty", "2026-03-30T12:00:00Z", 0)
+        let future = entry("later", "2028-03-30T12:00:00Z", 1200)
+        let entries = [zero, prior, future, earliest]
+        let week = FocusInsights(entries: entries, period: .week, now: now, calendar: calendar)
+        XCTAssertTrue(week.entries.isEmpty)
+        XCTAssertEqual(week.latestSessionDate, prior.startedAt)
+        let year = FocusInsights(entries: entries, period: .year(prior.startedAt), now: now, calendar: calendar)
+        XCTAssertEqual(year.entries.map(\.id), [prior.id])
+        XCTAssertEqual(year.seconds, 1020)
+        XCTAssertNil(FocusInsights(entries: [zero, future], period: .all, now: now, calendar: calendar).latestSessionDate)
     }
 
     func testClockPatternsConserveFocusAcrossBothDaylightSavingTransitionsAndPauses() {

@@ -315,6 +315,37 @@ final class FirstSessionTests: XCTestCase {
         photograph(app, "Sessions behind a focus hour")
     }
 
+    func testQuietWeekOpensTheMostRecentYearAndItsOriginalNote() throws {
+        let calendar = Calendar.current
+        let thisYear = try XCTUnwrap(calendar.dateInterval(of: .year, for: .now))
+        let previous = try XCTUnwrap(calendar.dateInterval(of: .year, for: thisYear.start.addingTimeInterval(-1)))
+        let source = previous.start.addingTimeInterval(70 * 86400 + 43200)
+        let older = previous.start.addingTimeInterval(-70 * 86400)
+        let backup = """
+        {"version":3,"dailyItems":[],"sessions":[
+        {"id":"latest","task":"Read the first edition","startedAt":\(Int(source.timeIntervalSince1970 * 1000)),"durationSeconds":1020,"notes":"Compare line seven."},
+        {"id":"older","task":"Separate manuscript","startedAt":\(Int(older.timeIntervalSince1970 * 1000)),"durationSeconds":600}]}
+        """
+        let app = launch(backup: backup)
+        app.tabBars.buttons["History"].tap()
+        app.buttons["history.insights"].tap()
+        let recent = app.buttons["insights.lastActiveYear"]
+        XCTAssertTrue(recent.waitForExistence(timeout: 8))
+        let total = app.descendants(matching: .any).matching(identifier: "insights.total").firstMatch
+        XCTAssertTrue(total.label.contains("0 sec"))
+        photograph(app, "A quiet week with a direct route to earlier work")
+        recent.tap()
+        let updated = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "17 min"), object: total)
+        XCTAssertEqual(XCTWaiter.wait(for: [updated], timeout: 8), .completed)
+        XCTAssertFalse(recent.exists)
+        app.buttons["insights.dates"].tap()
+        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "insights.date.")).firstMatch.tap()
+        app.buttons["insights.session.latest"].tap()
+        let note = app.descendants(matching: .any).matching(identifier: "history.note").firstMatch
+        XCTAssertTrue(note.waitForExistence(timeout: 8))
+        XCTAssertEqual(note.value as? String, "Compare line seven.")
+    }
+
     func testAnnualFocusCardShowsTheSelectedYearsDailyRecord() throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .current
@@ -436,7 +467,7 @@ final class FirstSessionTests: XCTestCase {
         entry.tap()
         let field = app.descendants(matching: .any).matching(identifier: "history.note").firstMatch
         let save = app.navigationBars["Session note"].buttons["Save"]
-        XCTAssertFalse(save.isEnabled)
+        XCTAssertFalse(save.exists)
         field.tap()
         field.typeText("Read the margin notes.")
         photograph(app, "Edit a saved pickup note")

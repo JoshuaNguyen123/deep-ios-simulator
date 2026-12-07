@@ -179,7 +179,7 @@ struct RootView: View {
 
     private var pickupEntries: [FocusEntry] { store.journal.sessions.filter { $0.pickupAt != nil } }
 
-    var body: some View {
+    private var appScreens: some View {
         Group {
             if store.loadFailed {
                 ContentUnavailableView {
@@ -200,69 +200,78 @@ struct RootView: View {
                 }
             }
         }
-        .environmentObject(planning)
-        .environmentObject(blocking)
-        .onChange(of: notifications.openedSessionID) { _, _ in openPendingSession() }
-        .onChange(of: screenTime.authorizationStatus) { previous, current in
-            if previous == .approved && current != .approved { blocking.forgetRevokedSelection() }
-            syncBlocking()
-        }
-        .onChange(of: blocking.selection) { _, _ in syncBlocking() }
-        .onChange(of: blocking.enabled) { _, _ in syncBlocking() }
-        .onChange(of: incomingURL) { _, _ in openPendingURL() }
-        .onChange(of: notifications.openedPickupID) { _, _ in openPendingPickup() }
-        .onChange(of: pickupEntries) { _, _ in syncPickups() }
-        .onChange(of: store.loadFailed) { _, failed in
-            if !failed { syncPickups(); openPendingSession(); openPendingPickup() }
-        }
-        .sheet(item: $linkedTask) { task in
-            TaskDetailsSheet(taskID: task.id, openFocus: {
-                linkedTask = nil
-                tab = .focus
-            })
-        }
-        .onAppear {
-            if !opened {
-                if store.journal.active != nil { tab = .focus }
-                opened = true
+    }
+
+    private var navigation: some View {
+        appScreens
+            .tint(FocusStyle.slate)
+            .environmentObject(planning)
+            .environmentObject(blocking)
+            .onChange(of: notifications.openedSessionID) { _, _ in openPendingSession() }
+            .onChange(of: screenTime.authorizationStatus) { previous, current in
+                if previous == .approved && current != .approved { blocking.forgetRevokedSelection() }
+                syncBlocking()
             }
-            reconcile()
-            planning.refresh(store)
-            openPendingURL()
-            openPendingSession()
-            openPendingPickup()
-            syncPickups()
-        }
-        .task(id: store.journal.active) {
-            // Foreground expiry does not mutate the persisted clock. Release
-            // shields here as well as from the independent background monitor.
-            guard case let .running(deadline) = store.journal.active?.clock else { return }
-            let remaining = deadline.timeIntervalSinceNow
-            if remaining > 0 {
-                do { try await Task.sleep(for: .seconds(remaining)) }
-                catch { return }
+            .onChange(of: blocking.selection) { _, _ in syncBlocking() }
+            .onChange(of: blocking.enabled) { _, _ in syncBlocking() }
+            .onChange(of: incomingURL) { _, _ in openPendingURL() }
+            .onChange(of: notifications.openedPickupID) { _, _ in openPendingPickup() }
+            .onChange(of: pickupEntries) { _, _ in syncPickups() }
+            .onChange(of: store.loadFailed) { _, failed in
+                if !failed { syncPickups(); openPendingSession(); openPendingPickup() }
             }
-            syncBlocking()
-        }
-        .onChange(of: store.journal.active) { _, _ in reconcile() }
-        .onChange(of: store.journal.tasks) { _, _ in planning.refresh(store) }
-        .onChange(of: store.journal.active?.taskID) { _, _ in planning.refresh(store) }
-        .onChange(of: store.journal.reminders?.listID) { _, _ in planning.refresh(store) }
-        .onReceive(NotificationCenter.default.publisher(for: .EKEventStoreChanged).receive(on: RunLoop.main)) { _ in
-            if scenePhase == .active { planning.refresh(store) }
-        }
-        .onChange(of: alertsEnabled) { _, _ in reconcile() }
-        .onChange(of: scenePhase) { _, phase in if phase == .active {
-            reconcile()
-            planning.refresh(store)
-            openPendingURL()
-            openPendingSession()
-            openPendingPickup()
-            syncPickups()
-        } }
-        .alert("Deep", isPresented: Binding(get: { store.message != nil }, set: { if !$0 { store.message = nil } })) {
-            Button("OK") { store.message = nil }
-        } message: { Text(store.message ?? "") }
+            .sheet(item: $linkedTask) { task in
+                TaskDetailsSheet(taskID: task.id, openFocus: {
+                    linkedTask = nil
+                    tab = .focus
+                })
+            }
+    }
+
+    var body: some View {
+        navigation
+            .onAppear {
+                if !opened {
+                    if store.journal.active != nil { tab = .focus }
+                    opened = true
+                }
+                reconcile()
+                planning.refresh(store)
+                openPendingURL()
+                openPendingSession()
+                openPendingPickup()
+                syncPickups()
+            }
+            .task(id: store.journal.active) {
+                // Foreground expiry does not mutate the persisted clock. Release
+                // shields here as well as from the independent background monitor.
+                guard case let .running(deadline) = store.journal.active?.clock else { return }
+                let remaining = deadline.timeIntervalSinceNow
+                if remaining > 0 {
+                    do { try await Task.sleep(for: .seconds(remaining)) }
+                    catch { return }
+                }
+                syncBlocking()
+            }
+            .onChange(of: store.journal.active) { _, _ in reconcile() }
+            .onChange(of: store.journal.tasks) { _, _ in planning.refresh(store) }
+            .onChange(of: store.journal.active?.taskID) { _, _ in planning.refresh(store) }
+            .onChange(of: store.journal.reminders?.listID) { _, _ in planning.refresh(store) }
+            .onReceive(NotificationCenter.default.publisher(for: .EKEventStoreChanged).receive(on: RunLoop.main)) { _ in
+                if scenePhase == .active { planning.refresh(store) }
+            }
+            .onChange(of: alertsEnabled) { _, _ in reconcile() }
+            .onChange(of: scenePhase) { _, phase in if phase == .active {
+                reconcile()
+                planning.refresh(store)
+                openPendingURL()
+                openPendingSession()
+                openPendingPickup()
+                syncPickups()
+            } }
+            .alert("Deep", isPresented: Binding(get: { store.message != nil }, set: { if !$0 { store.message = nil } })) {
+                Button("OK") { store.message = nil }
+            } message: { Text(store.message ?? "") }
     }
 
     private func openPendingSession() {
