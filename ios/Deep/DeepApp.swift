@@ -302,6 +302,10 @@ struct RootView: View {
     }
 }
 
+func durationLabel(_ seconds: Int) -> String {
+    Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 2))
+}
+
 func clockDigits(_ seconds: Int) -> String {
     let s = max(0, seconds)
     if s >= 3600 { return String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) }

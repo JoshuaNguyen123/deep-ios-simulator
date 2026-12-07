@@ -87,6 +87,23 @@ final class FocusInsightsTests: XCTestCase {
         XCTAssertEqual(FocusInsights(entries: [], period: .quarter, now: now, calendar: calendar).activeDays, 0)
     }
 
+    func testChartDrillDownUsesTheChosenPeriodAndExcludesTheNextBoundary() throws {
+        let now = at("2026-03-12T21:00:00Z")
+        let old = entry("old", "2026-03-05T14:00:00Z", 300)
+        let first = entry("first", "2026-03-06T05:00:00Z", 600)
+        let later = entry("later", "2026-03-07T04:59:59Z", 120)
+        let next = entry("next", "2026-03-07T05:00:00Z", 900)
+        let report = FocusInsights(entries: [old, next, first, later], period: .week, now: now, calendar: calendar)
+        let day = try XCTUnwrap(report.buckets.first)
+        XCTAssertEqual(day.sessionCount, 2)
+        XCTAssertEqual(report.sessions(in: day, calendar: calendar).map(\.id), ["later", "first"])
+        XCTAssertEqual(report.sessions(in: day, calendar: calendar).reduce(0) { $0 + $1.seconds }, day.seconds)
+        let month = FocusInsights(entries: [old, next, first, later], period: .year(2026), now: now, calendar: calendar)
+        let march = try XCTUnwrap(month.buckets.last)
+        XCTAssertEqual(month.sessions(in: march, calendar: calendar).count, march.sessionCount)
+        XCTAssertEqual(march.sessionCount, 4)
+    }
+
     func testPausedHourStaysEmptyAfterRelaunchAndSavingLater() throws {
         let begin = at("2026-03-10T13:55:00Z") // 9:55 in New York.
         func after(_ minutes: Int) -> Date { begin.addingTimeInterval(Double(minutes * 60)) }
@@ -185,7 +202,7 @@ final class FocusInsightsTests: XCTestCase {
         block.note = "Private pickup note"
         block.targetSeconds = 1500
         let report = FocusShareReport(FocusInsights(entries: [block], period: .week, now: now, calendar: calendar),
-                                     calendar: calendar)
+                                     calendar: calendar, formatDuration: { "\($0)s" })
         XCTAssertEqual(report.fileName, "Deep-2026-03-06-2026-03-12.png")
         XCTAssertEqual(report.totals, [0, 0, 0, 0, 1500, 0, 0])
         XCTAssertEqual(report.seconds, report.totals.reduce(0, +))

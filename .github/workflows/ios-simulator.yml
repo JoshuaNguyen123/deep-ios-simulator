@@ -32,11 +32,13 @@ jobs:
                       sys.exit(0)
           sys.exit("Requested iPhone runtime is unavailable")
           ')
-          xcrun simctl bootstatus "$device_id" -b
-          xcrun simctl ui "$device_id" appearance "light"
+          xcrun simctl bootstatus "$device_id" -b > "$RUNNER_TEMP/deep-boot.log" 2>&1 &
+          boot_pid=$!
           args=(-project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$device_id"
                 -derivedDataPath "$RUNNER_TEMP/Deep-build" -parallel-testing-enabled NO)
           xcodebuild -quiet build-for-testing "${args[@]}" ONLY_ACTIVE_ARCH=YES
+          wait "$boot_pid"
+          xcrun simctl ui "$device_id" appearance light
           products="$RUNNER_TEMP/Deep-build/Build/Products/Debug-iphonesimulator"
           app="$products/Deep.app"
           bash .github/scripts/check-focus-bundle.sh "$RUNNER_TEMP/Deep-build" Debug
@@ -76,10 +78,14 @@ jobs:
           assert 0 <= elapsed-saved["seconds"] < 1.001
           print(f"{len(times)} running intervals, {saved['seconds']} saved focus seconds; {paused:.2f} seconds paused")
           PYTHON
+      - name: Audit the dashboard and the share preview with iOS Accessibility
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 300 -only-testing:DeepUITests/FirstSessionTests/testAuditInsightsAndShareWithSystemAccessibilityChecks -resultBundlePath "$RUNNER_TEMP/Accessibility.xcresult"
       - name: Export the native screens
         if: always()
         run: |
-          for suite in Reports; do
+          for suite in Reports Accessibility; do
             if [[ -d "$RUNNER_TEMP/$suite.xcresult" ]]; then
               xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$suite.xcresult" --output-path "$RUNNER_TEMP/$suite-screenshots"
             fi
@@ -91,4 +97,6 @@ jobs:
           path: |
             ${{ runner.temp }}/Reports.xcresult
             ${{ runner.temp }}/Reports-screenshots
+            ${{ runner.temp }}/Accessibility.xcresult
+            ${{ runner.temp }}/Accessibility-screenshots
           if-no-files-found: ignore

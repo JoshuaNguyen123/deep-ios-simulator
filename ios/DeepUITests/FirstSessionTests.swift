@@ -139,6 +139,23 @@ final class FirstSessionTests: XCTestCase {
         XCTAssertTrue(total.label.contains(duration(8700)))
         XCTAssertTrue(app.buttons["insights.share"].exists)
         photograph(app, "Focus insights overview")
+        let dates = app.buttons["insights.dates"]
+        dates.tap()
+        let mostRecentDay = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "insights.date.")).firstMatch
+        XCTAssertTrue(mostRecentDay.waitForExistence(timeout: 5))
+        mostRecentDay.tap()
+        XCTAssertTrue(app.buttons["insights.session.a"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["insights.session.b"].exists)
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        let chart = app.descendants(matching: .any).matching(identifier: "insights.timeline").firstMatch
+        XCTAssertTrue(chart.waitForExistence(timeout: 5))
+        chart.coordinate(withNormalizedOffset: CGVector(dx: 0.47, dy: 0.50)).tap()
+        let selection = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "View sessions"), object: dates)
+        XCTAssertEqual(XCTWaiter.wait(for: [selection], timeout: 5), .completed)
+        dates.tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "insights.session.")).firstMatch.waitForExistence(timeout: 5))
+        app.navigationBars.buttons.element(boundBy: 0).tap()
         app.buttons["insights.period"].tap()
         app.buttons["Last 30 days"].tap()
         let updated = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", duration(10500)), object: total)
@@ -245,6 +262,22 @@ final class FirstSessionTests: XCTestCase {
         #endif
         app.navigationBars["Share focus"].buttons["Done"].tap()
         XCTAssertTrue(app.navigationBars["Insights"].waitForExistence(timeout: 5))
+    }
+
+    func testAuditInsightsAndShareWithSystemAccessibilityChecks() throws {
+        let yesterday = Int(Date().addingTimeInterval(-86_400).timeIntervalSince1970 * 1000)
+        let backup = """
+        {"version":3,"dailyItems":[],"sessions":[{"id":"audit","task":"Writing — First chapter","startedAt":\(yesterday),"durationSeconds":2400}]}
+        """
+        let app = launch(backup: backup)
+        app.tabBars.buttons["History"].tap()
+        app.buttons["history.insights"].tap()
+        XCTAssertTrue(app.buttons["insights.share"].waitForExistence(timeout: 8))
+        continueAfterFailure = true
+        try app.performAccessibilityAudit(for: [.contrast, .hitRegion, .textClipped, .sufficientElementDescription])
+        app.buttons["insights.share"].tap()
+        XCTAssertTrue(app.buttons["insights.card.share"].waitForExistence(timeout: 8))
+        try app.performAccessibilityAudit(for: [.contrast, .hitRegion, .textClipped, .sufficientElementDescription])
     }
 
     func testHistoryFindsPickupNotesAndFiltersTheTotal() {
