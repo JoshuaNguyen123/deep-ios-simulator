@@ -28,6 +28,7 @@ struct FocusInsights {
     struct Bucket: Identifiable {
         let date: Date
         let seconds: Int
+        let sessionCount: Int
         var id: Date { date }
     }
 
@@ -49,6 +50,7 @@ struct FocusInsights {
     let knownTargets: Int
     let bucketUnit: Calendar.Component
     let buckets: [Bucket]
+    let estimatedSessions: Int
     let hourly: [Int]
     let hoursByWeekday: [[Int]]
     let typicalStart: Int?
@@ -99,19 +101,23 @@ struct FocusInsights {
         case .all: unit = count <= 31 ? .day : (count <= 730 ? .month : .year)
         }
         bucketUnit = unit
-        let sums = byDay.reduce(into: [Date: Int]()) { totals, pair in
+        let sums = byDay.reduce(into: [Date: (seconds: Int, sessions: Int)]()) { totals, pair in
             if let start = calendar.dateInterval(of: unit, for: pair.key)?.start {
-                totals[start, default: 0] += pair.value.reduce(0) { $0 + $1.seconds }
+                totals[start, default: (0, 0)].seconds += pair.value.reduce(0) { $0 + $1.seconds }
+                totals[start, default: (0, 0)].sessions += pair.value.count
             }
         }
         var timeline: [Bucket] = []
         if var date = calendar.dateInterval(of: unit, for: bounds.start)?.start {
             // Keep pathological imported dates from expanding into millions of empty chart marks.
             if unit == .year && count > 366 * 120 {
-                timeline = sums.keys.sorted().map { Bucket(date: $0, seconds: sums[$0] ?? 0) }
+                timeline = sums.sorted { $0.key < $1.key }.map { date, total in
+                    Bucket(date: date, seconds: total.seconds, sessionCount: total.sessions)
+                }
             } else {
                 while date < bounds.end {
-                    timeline.append(Bucket(date: date, seconds: sums[date] ?? 0))
+                    let sum = sums[date] ?? (seconds: 0, sessions: 0)
+                timeline.append(Bucket(date: date, seconds: sum.seconds, sessionCount: sum.sessions))
                     guard let next = calendar.date(byAdding: unit, value: 1, to: date), next > date else { break }
                     date = next
                 }
@@ -119,46 +125,55 @@ struct FocusInsights {
         }
         buckets = timeline
 
-        var firstMinutes: [Int] = []
-        var lastMinutes: [Int] = []
         var grid = Array(repeating: Array(repeating: 0, count: 24), count: 7)
-        if selected.count >= 5 && byDay.count >= 3 {
-            func minute(_ date: Date) -> Int {
-                calendar.component(.hour, from: date) * 60 + calendar.component(.minute, from: date)
-            }
-            for blocks in byDay.values {
-                if let first = blocks.map(\.startedAt).min(), let dayStart = calendar.dateInterval(of: .day, for: first)?.start {
-                    firstMinutes.append(minute(first))
-                    let last = blocks.map { $0.startedAt.addingTimeInterval(Self.wallTime($0)) }.max() ?? first
-                    let daysLater = calendar.dateComponents([.day], from: dayStart, to: calendar.startOfDay(for: last)).day ?? 0
-                    lastMinutes.append(daysLater * 1440 + minute(last))
-                }
-            }
-        }
-        typicalStart = Self.median(firstMinutes)
-        typicalEnd = Self.median(lastMinutes)
         var hours = Array(repeating: 0, count: 24)
         var weekdays = Array(repeating: 0, count: 7)
+        var estimated = 0
+        var dayBounds: [Date: (first: Date, last: Date)] = [:]
+        let measureDays = selected.count >= 5 && byDay.count >= 3
         for entry in selected {
-            let start = entry.startedAt
-            let span = Self.wallTime(entry)
-            let end = start.addingTimeInterval(span)
-            var at = start
+            let runs: [FocusRun]
+            if let recorded = entry.verifiedRuns {
+                runs = recorded
+            } else {
+                estimated += 1
+                runs = [FocusRun(start: entry.startedAt, end: entry.startedAt.addingTimeInterval(Self.wallTime(entry)))]
+            }
+            if measureDays, let first = runs.first, let last = runs.last {
+                let day = calendar.startOfDay(for: entry.startedAt)
+                let bounds = dayBounds[day]
+                dayBounds[day] = (min(bounds?.first ?? first.start, first.start), max(bounds?.last ?? last.end, last.end))
+            }
+            let duration = runs.reduce(0) { $0 + $1.duration }
+            var elapsed: TimeInterval = 0
             var credited = 0
-            while at < end {
-                guard let hour = calendar.dateInterval(of: .hour, for: at), hour.end > at else { break }
-                let next = min(hour.end, end)
-                let through = Int((next.timeIntervalSince(start) / span * Double(entry.seconds)).rounded())
-                let share = through - credited
-                let hourIndex = calendar.component(.hour, from: at)
-                let weekday = calendar.component(.weekday, from: at) - 1
-                hours[hourIndex] += share
-                weekdays[weekday] += share
-                grid[weekday][hourIndex] += share
-                credited = through
-                at = next
+            for run in runs {
+                var at = run.start
+                while at < run.end {
+                    guard let hour = calendar.dateInterval(of: .hour, for: at), hour.end > at else { break }
+                    let next = min(hour.end, run.end)
+                    let through = Int(((elapsed + next.timeIntervalSince(run.start)) / duration * Double(entry.seconds)).rounded())
+                    let share = through - credited
+                    let index = calendar.component(.hour, from: at)
+                    let weekday = calendar.component(.weekday, from: at) - 1
+                    hours[index] += share
+                    weekdays[weekday] += share
+                    grid[weekday][index] += share
+                    credited = through
+                    at = next
+                }
+                elapsed += run.duration
             }
         }
+        estimatedSessions = estimated
+        func minute(_ date: Date) -> Int {
+            calendar.component(.hour, from: date) * 60 + calendar.component(.minute, from: date)
+        }
+        typicalStart = Self.median(dayBounds.values.map { minute($0.first) })
+        typicalEnd = Self.median(dayBounds.map { day, bounds in
+            let offset = calendar.dateComponents([.day], from: day, to: calendar.startOfDay(for: bounds.last)).day ?? 0
+            return offset * 1440 + minute(bounds.last)
+        })
         hourly = hours
         hoursByWeekday = grid
         let firstWeekday = calendar.component(.weekday, from: bounds.start) - 1
@@ -173,6 +188,11 @@ struct FocusInsights {
         let groupedSubjects = Self.groups(selected, key: { $0.insightSubject.map { "subject:" + $0.lowercased() } ?? "none" },
                                           name: { $0.insightSubject ?? "No subject" })
         subjects = groupedSubjects.contains { $0.id != "none" } ? groupedSubjects : []
+    }
+
+    func sessions(in bucket: Bucket, calendar: Calendar) -> [FocusEntry] {
+        guard let end = calendar.dateInterval(of: bucketUnit, for: bucket.date)?.end else { return [] }
+        return entries.filter { $0.startedAt >= bucket.date && $0.startedAt < end }
     }
 
     private static func wallTime(_ entry: FocusEntry) -> TimeInterval {
@@ -215,27 +235,26 @@ struct FocusShareReport: Identifiable {
     let longest: Int
     let summary: String
 
-    init(_ report: FocusInsights, calendar: Calendar) {
-        var dates = Date.FormatStyle.dateTime.month(.abbreviated).day().year()
+    init(_ report: FocusInsights, calendar: Calendar, formatDuration: (Int) -> String) {
+        let dates = DateFormatter()
+        dates.locale = calendar.locale ?? .current
         dates.calendar = calendar
         dates.timeZone = calendar.timeZone
-        let start = report.firstDay.formatted(dates)
-        let end = report.lastDay.formatted(dates)
+        dates.setLocalizedDateFormatFromTemplate("yMMMd")
+        let start = dates.string(from: report.firstDay)
+        let end = dates.string(from: report.lastDay)
         dateRange = start == end ? start : "\(start) – \(end)"
         let firstKey = Journal.dayKey(report.firstDay, zone: calendar.timeZone)
         let lastKey = Journal.dayKey(report.lastDay, zone: calendar.timeZone)
         fileName = "Deep-\(firstKey)-\(lastKey).png"
 
-        var endpoints: Date.FormatStyle
         switch report.bucketUnit {
-        case .year: endpoints = .dateTime.year()
-        case .month: endpoints = .dateTime.month(.abbreviated).year()
-        default: endpoints = .dateTime.month(.abbreviated).day()
+        case .year: dates.setLocalizedDateFormatFromTemplate("y")
+        case .month: dates.setLocalizedDateFormatFromTemplate("yMMM")
+        default: dates.setLocalizedDateFormatFromTemplate("MMMd")
         }
-        endpoints.calendar = calendar
-        endpoints.timeZone = calendar.timeZone
-        firstLabel = report.firstDay.formatted(endpoints)
-        lastLabel = report.lastDay.formatted(endpoints)
+        firstLabel = dates.string(from: report.firstDay)
+        lastLabel = dates.string(from: report.lastDay)
         // Keep even unusually long imported histories legible at the export width.
         let stride = max(1, (report.buckets.count + 39) / 40)
         totals = Swift.stride(from: 0, to: report.buckets.count, by: stride).map { start in
@@ -255,18 +274,14 @@ struct FocusShareReport: Identifiable {
         longest = report.longest
         var lines = [
             "Deep · \(dateRange)",
-            "Focus time · \(durationLabel(seconds))",
+            "Focus time · \(formatDuration(seconds))",
             "Sessions · \(sessions)",
             "Active days · \(activeDays) of \(dayCount)",
-            "Average session · \(durationLabel(report.averageBlock))",
-            "Longest session · \(durationLabel(longest))",
-            "Per active day · \(durationLabel(report.perActiveDay))"
+            "Average session · \(formatDuration(report.averageBlock))",
+            "Longest session · \(formatDuration(longest))",
+            "Per active day · \(formatDuration(report.perActiveDay))"
         ]
         if report.knownTargets > 0 { lines.append("Ran to target · \(report.reachedTarget) of \(report.knownTargets)") }
         summary = lines.joined(separator: "\n")
     }
-}
-
-func durationLabel(_ seconds: Int) -> String {
-    Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 2))
 }

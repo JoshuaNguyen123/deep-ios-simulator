@@ -139,6 +139,23 @@ final class FirstSessionTests: XCTestCase {
         XCTAssertTrue(total.label.contains(duration(8700)))
         XCTAssertTrue(app.buttons["insights.share"].exists)
         photograph(app, "Focus insights overview")
+        let dates = app.buttons["insights.dates"]
+        dates.tap()
+        let mostRecentDay = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "insights.date.")).firstMatch
+        XCTAssertTrue(mostRecentDay.waitForExistence(timeout: 5))
+        mostRecentDay.tap()
+        XCTAssertTrue(app.buttons["insights.session.a"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["insights.session.b"].exists)
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        let chart = app.descendants(matching: .any).matching(identifier: "insights.timeline").firstMatch
+        XCTAssertTrue(chart.waitForExistence(timeout: 5))
+        chart.coordinate(withNormalizedOffset: CGVector(dx: 0.47, dy: 0.50)).tap()
+        let selection = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "View sessions"), object: dates)
+        XCTAssertEqual(XCTWaiter.wait(for: [selection], timeout: 5), .completed)
+        dates.tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "insights.session.")).firstMatch.waitForExistence(timeout: 5))
+        app.navigationBars.buttons.element(boundBy: 0).tap()
         app.buttons["insights.period"].tap()
         app.buttons["Last 30 days"].tap()
         let updated = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", duration(10500)), object: total)

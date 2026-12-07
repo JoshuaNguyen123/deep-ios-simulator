@@ -62,7 +62,7 @@ struct FocusInsightsView: View {
                 if let report, loadedPeriod == period, !report.entries.isEmpty {
                     ToolbarItem(placement: .topBarLeading) {
                         Button {
-                            shareReport = FocusShareReport(report, calendar: calendar)
+                            shareReport = FocusShareReport(report, calendar: calendar, formatDuration: durationLabel)
                         } label: {
                             Label("Share focus summary", systemImage: "square.and.arrow.up")
                         }.accessibilityIdentifier("insights.share")
@@ -108,7 +108,7 @@ struct FocusInsightsView: View {
                             .accessibilityIdentifier("insights.comparison")
                     }
                     if !report.entries.isEmpty {
-                        InsightTimeline(report: report).id(period)
+                        InsightTimeline(report: report, calendar: calendar, openEntry: openEntry).id(period)
                             .padding(.top, 5)
                     }
                 }
@@ -230,6 +230,8 @@ struct FocusInsightsView: View {
 private struct InsightTimeline: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     let report: FocusInsights
+    let calendar: Calendar
+    let openEntry: (String) -> Void
     @State private var selection: String?
     private var selectedIndex: Int? {
         guard let selection, let index = Int(selection) else { return nil }
@@ -267,14 +269,48 @@ private struct InsightTimeline: View {
             .chartXSelection(value: $selection)
             .frame(height: typeSize.isAccessibilitySize ? 156 : 126)
             .accessibilityLabel("Focused time by \(unitName)")
-            if let selectedIndex {
-                let bucket = buckets[selectedIndex]
-                Text("\(label(bucket.date, compact: false)) · \(durationLabel(bucket.seconds))")
-                    .font(.footnote.weight(.medium)).monospacedDigit()
-            } else {
-                Text("\(unit) per \(unitName)").font(.footnote).foregroundStyle(.secondary)
+            .accessibilityIdentifier("insights.timeline")
+            let selected = selectedIndex.map { buckets[$0] }
+            NavigationLink {
+                if let selected, selected.sessionCount > 0 {
+                    sessionsView(selected)
+                } else {
+                    List(buckets.reversed().filter { $0.sessionCount > 0 }) { bucket in
+                        NavigationLink {
+                            sessionsView(bucket)
+                        } label: {
+                            MetadataRow(value: durationLabel(bucket.seconds)) {
+                                Text(label(bucket.date, compact: false))
+                            }
+                        }
+                        .accessibilityIdentifier("insights.date." + Journal.dayKey(bucket.date, zone: calendar.timeZone))
+                    }
+                    .navigationTitle("Focus by date")
+                }
+            } label: {
+                let layout = typeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 3)) : AnyLayout(HStackLayout(spacing: 6))
+                layout {
+                    Text(selected.map { label($0.date, compact: false) + " · " + durationLabel($0.seconds) }
+                         ?? "\(unit) per \(unitName)")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    if !typeSize.isAccessibilitySize { Spacer(minLength: 6) }
+                    HStack(spacing: 4) {
+                        Text((selected?.sessionCount ?? 0) > 0 ? "View sessions" : "View dates")
+                            .font(.footnote.weight(.medium))
+                        Image(systemName: "chevron.forward").font(.caption2).accessibilityHidden(true)
+                    }
+                }
+                .frame(minHeight: 44).contentShape(Rectangle())
             }
+            .buttonStyle(.borderless)
+            .accessibilityIdentifier("insights.dates")
         }
+    }
+
+    private func sessionsView(_ bucket: FocusInsights.Bucket) -> some View {
+        InsightSessionList(title: label(bucket.date, compact: false), entries: report.sessions(in: bucket, calendar: calendar),
+                           openEntry: openEntry)
     }
 
     private var unitName: String {
@@ -282,14 +318,19 @@ private struct InsightTimeline: View {
     }
 
     private func label(_ date: Date, compact: Bool) -> String {
+        var format: Date.FormatStyle
         switch report.bucketUnit {
-        case .year: return date.formatted(.dateTime.year())
-        case .month: return date.formatted(compact ? .dateTime.month(.abbreviated) : .dateTime.month(.wide).year())
-        case .weekOfYear: return compact ? date.formatted(.dateTime.month().day()) : "Week of \(date.formatted(.dateTime.month().day()))"
+        case .year: format = .dateTime.year()
+        case .month: format = compact ? .dateTime.month(.abbreviated) : .dateTime.month(.wide).year()
+        case .weekOfYear: format = .dateTime.month().day()
         default:
-            if compact, report.buckets.count == 7 { return date.formatted(.dateTime.weekday(.abbreviated)) }
-            return date.formatted(compact ? .dateTime.month().day() : .dateTime.weekday(.abbreviated).month().day())
+            if compact, report.buckets.count == 7 { format = .dateTime.weekday(.abbreviated) }
+            else { format = compact ? .dateTime.month().day() : .dateTime.weekday(.abbreviated).month().day() }
         }
+        format.calendar = calendar
+        format.timeZone = calendar.timeZone
+        let text = date.formatted(format)
+        return !compact && report.bucketUnit == .weekOfYear ? "Week of \(text)" : text
     }
 }
 
@@ -323,18 +364,7 @@ private struct InsightGroups: View {
 
     private func groupLink(_ group: FocusInsights.Group) -> some View {
         NavigationLink {
-            List(group.entries) { entry in
-                Button { openEntry(entry.id) } label: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(entry.title).font(.headline)
-                        Text("\(entry.startedAt.formatted(date: .abbreviated, time: .shortened)) · \(durationLabel(entry.seconds))")
-                            .font(.subheadline).foregroundStyle(.secondary)
-                    }
-                }
-                .foregroundStyle(.primary)
-                .accessibilityIdentifier("insights.session.\(entry.id)")
-            }
-            .navigationTitle(group.name)
+            InsightSessionList(title: group.name, entries: group.entries, openEntry: openEntry)
         } label: {
             VStack(alignment: .leading, spacing: 6) {
                 LabeledContent(group.name, value: durationLabel(group.seconds))
@@ -343,6 +373,27 @@ private struct InsightGroups: View {
             }.padding(.vertical, 3)
         }
         .accessibilityIdentifier("insights.group.\(group.id)")
+    }
+}
+
+private struct InsightSessionList: View {
+    let title: String
+    let entries: [FocusEntry]
+    let openEntry: (String) -> Void
+
+    var body: some View {
+        List(entries) { entry in
+            Button { openEntry(entry.id) } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(entry.title).font(.headline)
+                    Text("\(entry.startedAt.formatted(date: .abbreviated, time: .shortened)) · \(durationLabel(entry.seconds))")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+            .foregroundStyle(.primary)
+            .accessibilityIdentifier("insights.session.\(entry.id)")
+        }
+        .navigationTitle(title)
     }
 }
 
@@ -390,8 +441,14 @@ private struct InsightPatterns: View {
                 .chartYAxis { AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) }
                 .frame(height: 145).padding(.vertical, 8)
             } footer: {
-                Text(byHour ? "Focused minutes per hour. Within a session, recorded focus time is spread across the hours it covered." :
-                        "Average focused minutes per weekday. Days without focus count toward the average.")
+                if !byHour { Text("Days without focus count toward each weekday’s average.") }
+                if report.estimatedSessions == 0 {
+                    Text("Counts only the time your timer ran.")
+                } else if report.estimatedSessions == report.entries.count {
+                    Text("These sessions have totals only. Each total is spread across the hours the session covered.")
+                } else {
+                    Text("Recorded intervals exclude pauses. \(report.estimatedSessions) of \(report.entries.count) sessions have totals only and use estimates.")
+                }
             }
             Section(byHour ? "Focus by hour" : "Average by weekday") {
                 if ranked.isEmpty { Text("No focus time").foregroundStyle(.secondary) }
