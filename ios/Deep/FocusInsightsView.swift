@@ -18,6 +18,7 @@ struct FocusInsightsView: View {
     let calendar: Calendar
     let openEntry: (String) -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var period: InsightPeriod = .week
     @State private var showingMeasures = false
     @State private var report: FocusInsights?
@@ -69,12 +70,15 @@ struct FocusInsightsView: View {
     }
 
     private func dashboard(_ report: FocusInsights, at now: Date) -> some View {
-        List {
+        let heading = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+            : AnyLayout(HStackLayout())
+        return List {
             Section {
                 VStack(alignment: .leading, spacing: 9) {
-                    HStack {
+                    heading {
                         Text("Focus time").font(.subheadline).foregroundStyle(.secondary)
-                        Spacer()
+                        if !typeSize.isAccessibilitySize { Spacer() }
                         rangeMenu(at: now)
                     }
                     Text(durationLabel(report.seconds))
@@ -99,11 +103,16 @@ struct FocusInsightsView: View {
                     .listRowBackground(Color.clear)
             } else {
                 Section {
-                    HStack {
-                        measure("Sessions", value: "\(report.entries.count)")
-                        Divider().padding(.vertical, 2)
-                        measure("Active days", value: "\(report.activeDays) of \(report.dayCount)")
-                    }.padding(.vertical, 3)
+                    if typeSize.isAccessibilitySize {
+                        LabeledContent("Sessions", value: String(report.entries.count))
+                        LabeledContent("Active days", value: "\(report.activeDays) of \(report.dayCount)")
+                    } else {
+                        HStack {
+                            measure("Sessions", value: "\(report.entries.count)")
+                            Divider().padding(.vertical, 2)
+                            measure("Active days", value: "\(report.activeDays) of \(report.dayCount)")
+                        }.padding(.vertical, 3)
+                    }
                     Button {
                         showingMeasures.toggle()
                     } label: {
@@ -206,6 +215,7 @@ struct FocusInsightsView: View {
 }
 
 private struct InsightTimeline: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let report: FocusInsights
     @State private var selection: String?
     private var selectedIndex: Int? {
@@ -216,7 +226,7 @@ private struct InsightTimeline: View {
     var body: some View {
         let buckets = report.buckets
         let last = max(0, buckets.count - 1)
-        let ticks = Array(Set([0, last / 3, 2 * last / 3, last])).sorted()
+        let ticks = Array(Set(typeSize.isAccessibilitySize ? [0, last] : [0, last / 3, 2 * last / 3, last])).sorted()
         let inHours = (buckets.map(\.seconds).max() ?? 0) >= 7200
         let unit = inHours ? "Hours" : "Minutes"
         VStack(alignment: .leading, spacing: 6) {
@@ -242,7 +252,7 @@ private struct InsightTimeline: View {
             }
             .chartYAxis { AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) }
             .chartXSelection(value: $selection)
-            .frame(height: 126)
+            .frame(height: typeSize.isAccessibilitySize ? 156 : 126)
             .accessibilityLabel("Focused time by \(unitName)")
             if let selectedIndex {
                 let bucket = buckets[selectedIndex]
@@ -305,6 +315,7 @@ private struct InsightGroups: View {
 }
 
 private struct InsightPatterns: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let report: FocusInsights
     let calendar: Calendar
     @State private var byHour = true
@@ -315,6 +326,9 @@ private struct InsightPatterns: View {
         let hours = selectedWeekday.map { report.hoursByWeekday[$0] } ?? report.hourly
         let values = byHour ? hours : report.weekdayAverages
         let order = byHour ? Array(0..<24) : weekdayOrder
+        let ticks = typeSize.isAccessibilitySize
+            ? (byHour ? [0, 12] : [weekdayOrder[0], weekdayOrder[6]])
+            : (byHour ? [0, 6, 12, 18] : order)
         let ranked = order.filter { values[$0] > 0 }.sorted { values[$0] > values[$1] }
         List {
             Section {
@@ -337,7 +351,7 @@ private struct InsightPatterns: View {
                         .accessibilityLabel(label(index)).accessibilityValue(durationLabel(values[index]))
                 }
                 .chartXAxis {
-                    AxisMarks(values: (byHour ? [0, 6, 12, 18] : order).map { label($0, short: true) }) {
+                    AxisMarks(values: ticks.map { label($0, short: true) }) {
                         AxisValueLabel()
                     }
                 }

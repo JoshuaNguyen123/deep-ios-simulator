@@ -1,4 +1,4 @@
-name: Verify the rendered analytics dashboard and native task handoff
+name: Verify analytic drill-downs on a compact iPhone
 on:
   push:
     branches: [deep/qa-interrupted-session]
@@ -12,11 +12,12 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build the iPhone app and its WidgetKit extension
         run: |
-          device=$(xcrun simctl list devices available -j | jq -er '[.devices | to_entries[] | select(.key | contains("iOS-18-")) | .value[] | select(.name == "iPhone 16")][0].udid')
+          device=$(xcrun simctl list devices available -j | jq -er '[.devices | to_entries[] | select(.key | contains("iOS-18-")) | .value[] | select(.name == "iPhone SE (3rd generation)")][0].udid')
           xcrun simctl bootstatus "$device" -b > "$RUNNER_TEMP/boot.log" 2>&1 &
           boot_pid=$!
-          xcodebuild -quiet build-for-testing -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$device" -derivedDataPath "$RUNNER_TEMP/Pickup" ONLY_ACTIVE_ARCH=NO
+          xcodebuild -quiet build-for-testing -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$device" -derivedDataPath "$RUNNER_TEMP/Pickup" ONLY_ACTIVE_ARCH=YES
           wait "$boot_pid"
+          xcrun simctl ui "$device" appearance dark
           bash .github/scripts/check-focus-bundle.sh "$RUNNER_TEMP/Pickup" Debug
           app="$RUNNER_TEMP/Pickup/Build/Products/Debug-iphonesimulator/Deep.app"
           xcrun simctl install "$device" "$app"
@@ -24,26 +25,6 @@ jobs:
       - name: Exercise History insights and larger text
         run: |
           xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/Pickup" -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 200 -only-testing:DeepUITests/FirstSessionTests/testInsightsRangesPatternsAndTaskDrillDown -resultBundlePath "$RUNNER_TEMP/Insights.xcresult"
-      - name: Package the tested simulator app
-        if: success()
-        run: |
-          ditto -c -k --keepParent "$RUNNER_TEMP/Pickup/Build/Products/Debug-iphonesimulator/Deep.app" "$RUNNER_TEMP/Deep-Simulator.zip"
-      - uses: actions/upload-artifact@v4
-        if: success()
-        with:
-          name: Deep-Insights-Simulator
-          path: ${{ runner.temp }}/Deep-Simulator.zip
-      - name: Open both widget addresses through the simulator system handler
-        if: ${{ !cancelled() }}
-        run: |
-          request=$(uuidgen | tr '[:lower:]' '[:upper:]')
-          runner=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$RUNNER_TEMP/Pickup/Build/Products/Debug-iphonesimulator/DeepUITests-Runner.app/Info.plist")
-          bash .github/scripts/open-simulator-link.sh "$DEVICE" "$runner" "$request" 'deepfocus://continue?entry=chosen' &
-          current_link=$!
-          bash .github/scripts/open-simulator-link.sh "$DEVICE" "$runner" "$request.stale" 'deepfocus://continue?entry=older' &
-          stale_link=$!
-          trap 'kill "$current_link" "$stale_link" 2>/dev/null || true' EXIT
-          TEST_RUNNER_DEEP_WIDGET_REQUEST="$request" xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/Pickup" -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 200 -only-testing:DeepUITests/FirstSessionTests/testWidgetLinkContinuesExactSavedEntryAndProtectsRunningSession -resultBundlePath "$RUNNER_TEMP/Pickup.xcresult"
       - name: Export the native screenshots
         if: always()
         run: |

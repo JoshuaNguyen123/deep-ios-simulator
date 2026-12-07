@@ -141,10 +141,16 @@ final class FirstSessionTests: XCTestCase {
         app.buttons["Last 30 days"].tap()
         let updated = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", duration(10500)), object: total)
         XCTAssertEqual(XCTWaiter.wait(for: [updated], timeout: 5), .completed)
-        app.buttons["Session details"].tap()
-        XCTAssertTrue(app.staticTexts["Ran to target"].exists)
+        let measures = app.buttons["Session details"]
+        measures.tap()
+        let target = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH %@", "Ran to target")).firstMatch
+        // List materializes off-screen rows as the user scrolls on a compact iPhone.
+        for _ in 0..<3 where !target.exists || !target.isHittable { app.swipeUp() }
+        XCTAssertTrue(target.waitForExistence(timeout: 5))
         photograph(app, "Session measures and targets")
-        app.buttons["Session details"].tap()
+        for _ in 0..<3 where !measures.exists || !measures.isHittable { app.swipeDown() }
+        measures.tap()
         let patterns = app.buttons["Focus patterns"]
         if !patterns.isHittable { app.swipeUp() }
         patterns.tap()
@@ -629,8 +635,15 @@ final class FirstSessionTests: XCTestCase {
         photograph(app, "Save a pickup note in landscape with large text")
         save.tap()
         device.orientation = .portrait
-        app.tabBars.buttons["History"].tap()
+        XCTAssertTrue(app.navigationBars["Today"].waitForExistence(timeout: 6))
+        let history = app.tabBars.buttons["History"]
+        history.tap()
+        // A tap during the rotation animation can land before the tab bar has settled.
+        if !app.navigationBars["History"].waitForExistence(timeout: 2) { history.tap() }
+        XCTAssertTrue(app.navigationBars["History"].waitForExistence(timeout: 5))
         let entry = app.descendants(matching: .any).matching(identifier: "history.entry").firstMatch
+        if !entry.exists { app.swipeUp() }
+        XCTAssertTrue(entry.waitForExistence(timeout: 5))
         XCTAssertTrue(entry.label.contains("Compare both abstracts."))
     }
 
