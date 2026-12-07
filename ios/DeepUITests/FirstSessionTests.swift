@@ -277,6 +277,75 @@ final class FirstSessionTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Insights"].waitForExistence(timeout: 5))
     }
 
+    func testHourOpensTheSessionsAndShowsOnlyThePortionInThatHour() throws {
+        let calendar = Calendar.current
+        let yesterday = try XCTUnwrap(calendar.date(byAdding: .day, value: -1, to: .now))
+        let day = calendar.startOfDay(for: yesterday)
+        func stamp(_ hour: Int, _ minute: Int) throws -> Int {
+            let value = try XCTUnwrap(calendar.date(bySettingHour: hour, minute: minute, second: 0, of: day))
+            return Int(value.timeIntervalSince1970 * 1000)
+        }
+        let backup = """
+        {"version":3,"dailyItems":[],"sessions":[
+        {"id":"across","task":"Draft a chapter","startedAt":\(try stamp(8, 30)),"durationSeconds":3600},
+        {"id":"short","task":"Read notes","startedAt":\(try stamp(9, 10)),"durationSeconds":1200},
+        {"id":"later","task":"File notes","startedAt":\(try stamp(11, 0)),"durationSeconds":1200}]}
+        """
+        let app = launch(backup: backup)
+        app.tabBars.buttons["History"].tap()
+        app.buttons["history.insights"].tap()
+        let patterns = app.buttons["Focus patterns"]
+        for _ in 0..<3 where !patterns.isHittable { app.swipeUp() }
+        patterns.tap()
+        let hour = app.buttons["insights.hour.9"]
+        for _ in 0..<3 where !hour.isHittable { app.swipeUp() }
+        XCTAssertTrue(hour.waitForExistence(timeout: 6))
+        hour.tap()
+        let across = app.buttons["insights.session.across"]
+        XCTAssertTrue(across.waitForExistence(timeout: 6))
+        XCTAssertTrue(across.label.contains("30 min"))
+        XCTAssertTrue(across.label.contains("in this hour"))
+        XCTAssertTrue(app.buttons["insights.session.short"].exists)
+        XCTAssertFalse(app.buttons["insights.session.later"].exists)
+        photograph(app, "Sessions behind a focus hour")
+    }
+
+    func testExploreTenThousandSavedSessions() {
+        let app = launch(installedJournal: true)
+        let start = ProcessInfo.processInfo.systemUptime
+        app.tabBars.buttons["History"].tap()
+        let insights = app.buttons["history.insights"]
+        XCTAssertTrue(insights.waitForExistence(timeout: 50))
+        print("DEEP TIMING History ready after tap", ProcessInfo.processInfo.systemUptime - start)
+        insights.tap()
+        let period = app.buttons["insights.period"]
+        XCTAssertTrue(period.waitForExistence(timeout: 25))
+        period.tap()
+        let switchTime = ProcessInfo.processInfo.systemUptime
+        app.buttons["All time"].tap()
+        let total = app.descendants(matching: .any).matching(identifier: "insights.total").firstMatch
+        let expected = Duration.seconds(15_000_000).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 2))
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", expected), object: total)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 45), .completed)
+        print("DEEP TIMING All time, 10,000 sessions", ProcessInfo.processInfo.systemUptime - switchTime)
+        photograph(app, "Ten thousand saved sessions")
+        app.navigationBars["Insights"].buttons["Done"].tap()
+        let search = app.searchFields.firstMatch
+        if !search.isHittable { app.swipeDown() }
+        search.tap()
+        let searched = ProcessInfo.processInfo.systemUptime
+        search.typeText("sundial\n")
+        let rows = app.descendants(matching: .any).matching(identifier: "history.entry")
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 30))
+        XCTAssertEqual(rows.count, 1)
+        XCTAssertTrue(rows.firstMatch.label.contains("sundial annotation"))
+        print("DEEP TIMING Search, 10,000 sessions", ProcessInfo.processInfo.systemUptime - searched)
+        rows.firstMatch.tap()
+        let note = app.descendants(matching: .any).matching(identifier: "history.note").firstMatch
+        XCTAssertTrue(note.waitForExistence(timeout: 12))
+        XCTAssertEqual(note.value as? String, "Keep the sundial annotation.")
+    }
+
     func testAnnualFocusCardShowsTheSelectedYearsDailyRecord() throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .current

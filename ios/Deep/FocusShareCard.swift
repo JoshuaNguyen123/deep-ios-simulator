@@ -100,9 +100,17 @@ private struct FocusCardArtwork: View {
                 if let year = report.yearCalendar {
                     Text("Focus by day").font(.system(size: 15, weight: .medium))
                     yearCalendar(year)
-                    Text("Most in a day · \(durationLabel(year.secondsByDay.max() ?? 0))")
-                        .font(.system(size: 12, design: .monospaced))
-                        .foregroundStyle(ink.opacity(0.72))
+                    HStack(spacing: 4) {
+                        Text("Most in a day · \(durationLabel(year.secondsByDay.max() ?? 0))")
+                        Spacer()
+                        Text("0")
+                        ForEach([0, 1, 1800, 3600, 7200], id: \.self) { seconds in
+                            RoundedRectangle(cornerRadius: 1).fill(dayInk(seconds)).frame(width: 7, height: 7)
+                        }
+                        Text("\(durationLabel(7200))+")
+                    }
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(ink.opacity(0.76))
                 } else {
                     Text(report.chartTitle).font(.system(size: 15, weight: .medium))
                     chart
@@ -148,18 +156,21 @@ private struct FocusCardArtwork: View {
                 let slot = year.firstRow + day
                 let rect = CGRect(x: CGFloat(slot / 7) * pitch, y: 19 + CGFloat(slot % 7) * pitch,
                                   width: side, height: side)
-                let color: Color
-                switch seconds {
-                case 0: color = ink.opacity(0.13)
-                case ..<1800: color = accent.opacity(0.43)
-                case ..<3600: color = accent.opacity(0.62)
-                case ..<7200: color = accent.opacity(0.82)
-                default: color = accent
-                }
-                context.fill(Path(roundedRect: rect, cornerRadius: 0.8), with: .color(color))
+                context.fill(Path(roundedRect: rect, cornerRadius: 0.8), with: .color(dayInk(seconds)))
             }
         }
         .frame(height: 66)
+    }
+
+    private func dayInk(_ seconds: Int) -> Color {
+        let sage = scheme == .dark ? Color(red: 0.62, green: 0.74, blue: 0.56) : Color(red: 0.26, green: 0.40, blue: 0.28)
+        switch seconds {
+        case 0: return ink.opacity(0.13)
+        case ..<1800: return sage.opacity(0.43)
+        case ..<3600: return sage.opacity(0.62)
+        case ..<7200: return sage.opacity(0.82)
+        default: return sage
+        }
     }
 
     private var chart: some View {

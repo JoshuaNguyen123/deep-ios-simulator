@@ -137,6 +137,27 @@ final class FocusInsightsTests: XCTestCase {
         XCTAssertEqual(report.hourly.reduce(0, +), 900)
     }
 
+    func testHourDrillDownReconcilesToEveryCellAndCombinesRunsOfOneSession() {
+        let start = at("2026-03-02T13:45:00Z")
+        var split = entry("split", "2026-03-02T13:45:00Z", 3900, wall: 86400 + 2700)
+        split.runs = [FocusRun(start: start, end: start.addingTimeInterval(2100)),
+                      FocusRun(start: start.addingTimeInterval(86400 + 900), end: split.endedAt)]
+        let other = entry("other", "2026-03-03T14:10:00Z", 600)
+        let report = FocusInsights(entries: [split, other], period: .week, now: at("2026-03-04T16:00:00Z"), calendar: calendar)
+        let credits = report.contributions(duringHour: 9, weekday: nil)
+        XCTAssertEqual(credits.map(\.id), ["other", "split"])
+        XCTAssertEqual(credits.map(\.seconds), [600, 3000])
+        for hour in 0..<24 {
+            XCTAssertEqual(report.contributions(duringHour: hour, weekday: nil).map(\.seconds).reduce(0, +), report.hourly[hour])
+            for day in 0..<7 {
+                XCTAssertEqual(report.contributions(duringHour: hour, weekday: day).map(\.seconds).reduce(0, +),
+                               report.hoursByWeekday[day][hour])
+            }
+        }
+        XCTAssertEqual(report.contributions(duringHour: 9, weekday: 1).map(\.seconds), [1200])
+        XCTAssertEqual(report.contributions(duringHour: 9, weekday: 2).map(\.seconds), [600, 1800])
+    }
+
     func testTimeOnReviewBeforeAnExtensionIsExcludedEvenWithTheHostClosed() throws {
         let start = at("2026-03-10T13:55:00Z")
         var journal = Journal()

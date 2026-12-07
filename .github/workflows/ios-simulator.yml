@@ -1,4 +1,4 @@
-name: Save Deep’s focus card through Files on a compact iPhone
+name: Explore ten thousand saved sessions on iPhone SE
 on:
   push:
     branches: [deep/qa-interrupted-session]
@@ -11,6 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build the iPhone app and its WidgetKit extension
+        id: build
         run: |
           device=$(xcrun simctl list devices available -j | jq -er '[.devices | to_entries[] | select(.key | contains("iOS-18-")) | .value[] | select(.name == "iPhone SE (3rd generation)")][0].udid')
           xcrun simctl bootstatus "$device" -b > "$RUNNER_TEMP/boot.log" 2>&1 &
@@ -22,30 +23,36 @@ jobs:
           app="$RUNNER_TEMP/Pickup/Build/Products/Debug-iphonesimulator/Deep.app"
           xcrun simctl install "$device" "$app"
           echo "DEVICE=$device" >> "$GITHUB_ENV"
-      - name: Share the focus card and save its PNG through Files
+      - name: Explore hour contributions and exact notes on iPhone SE
         run: |
-          TEST_RUNNER_DEEP_EXPORT_CARD=1 xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/Pickup" -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 200 -only-testing:DeepUITests/FirstSessionTests/testFocusCardOffersAnImageAndPrivateTextForTheDisplayedPeriod -resultBundlePath "$RUNNER_TEMP/Insights.xcresult"
-          python3 - "$HOME/Library/Developer/CoreSimulator/Devices/$DEVICE/data" "$RUNNER_TEMP/Deep-Focus-Card.png" <<'PYTHON'
-          import shutil, struct, sys
+          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/Pickup" -parallel-testing-enabled NO -only-testing:DeepUITests/FirstSessionTests/testHourOpensTheSessionsAndShowsOnlyThePortionInThatHour -only-testing:DeepUITests/FirstSessionTests/testInsightsRangesPatternsAndTaskDrillDown -resultBundlePath "$RUNNER_TEMP/Dates.xcresult"
+      - name: Open an installed journal with 10,000 sessions, inspect its total and find one old note
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          container=$(xcrun simctl get_app_container "$DEVICE" com.example.DeepFocus data)
+          python3 - "$container/Library/Application Support/Deep/journal.json" <<'PYSEED'
           from pathlib import Path
-          files = [f for f in Path(sys.argv[1]).rglob("Deep-????-??-??-????-??-??*.png") if "File Provider Storage" in f.parts or "Mobile Documents" in f.parts]
-          print("Files document:", *files)
-          if not files:
-              raise SystemExit("The simulator did not save the dated focus card")
-          png = files[0].read_bytes()
-          assert png[:8] == bytes.fromhex("89504e470d0a1a0a")
-          width, height = struct.unpack(">II", png[16:24])
-          assert width == 1200 and height >= 900, (width, height)
-          shutil.copyfile(files[0], sys.argv[2])
-          print(files[0].name, width, height)
-          PYTHON
-      - name: Verify the chart, saved intervals, and annual report on compact iPhone
-        run: |
-          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/Pickup" -parallel-testing-enabled NO -only-testing:DeepUITests/FirstSessionTests/testStartPauseReopenAndSave -only-testing:DeepUITests/FirstSessionTests/testAnnualFocusCardShowsTheSelectedYearsDailyRecord -only-testing:DeepUITests/FirstSessionTests/testInsightsRangesPatternsAndTaskDrillDown -resultBundlePath "$RUNNER_TEMP/Dates.xcresult"
+          import json,sys,time
+          base = time.time() - 978307200 - 3600
+          sessions = []
+          for n in range(10000):
+              t = base - n * 7200
+              s = {"id": "saved-"+str(n), "taskID": "t"+str(n % 20), "title": ("Writing" if n % 2 else "Study")+" — Project "+str(n % 20),
+                   "startedAt":t, "endedAt":t+2100, "seconds":1500, "targetSeconds":1500}
+              if n % 5:
+                  s["runs"] = [{"start":t, "end":t+600},{"start":t+1200,"end":t+2100}]
+              if n == 8031:
+                  s["note"] = "Keep the sundial annotation."
+              sessions.append(s)
+          path = Path(sys.argv[1]); path.parent.mkdir(parents=True,exist_ok=True)
+          path.write_text(json.dumps({"version":1,"tasks":[],"sessions":sessions},separators=(",",":")))
+          print("Synthetic journal bytes",path.stat().st_size)
+          PYSEED
+          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/Pickup" -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 360 -only-testing:DeepUITests/FirstSessionTests/testExploreTenThousandSavedSessions -resultBundlePath "$RUNNER_TEMP/Scale.xcresult"
       - name: Export the native screenshots
         if: always()
         run: |
-          for name in Dates Insights; do
+          for name in Dates Scale; do
             if [[ -d "$RUNNER_TEMP/$name.xcresult" ]]; then
               xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$name.xcresult" --output-path "$RUNNER_TEMP/$name-screenshots"
             fi
@@ -53,9 +60,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Deep-Insights-evidence
+          name: Deep-dense-history-evidence
           path: |
-            ${{ runner.temp }}/Deep-Focus-Card.png
+            ${{ runner.temp }}/Scale.xcresult
+            ${{ runner.temp }}/Scale-screenshots
             ${{ runner.temp }}/Dates-screenshots
             ${{ runner.temp }}/Dates.xcresult
             ${{ runner.temp }}/Pickup-screenshots

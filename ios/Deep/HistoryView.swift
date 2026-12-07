@@ -236,7 +236,7 @@ private struct RecordedIntervals: View {
             let formatter = intervalFormatter
             VStack(alignment: .leading, spacing: 12) {
                 ForEach(Array(runs.enumerated()), id: \.offset) { index, run in
-                    MetadataRow(value: durationLabel(Int(run.duration.rounded()))) {
+                    MetadataRow(value: run.duration < 1 ? "Under 1 sec" : durationLabel(Int(run.duration.rounded()))) {
                         Text(formatter.string(from: run.start, to: run.end))
                     }
                     .accessibilityElement(children: .combine)
