@@ -85,15 +85,15 @@ struct HistoryView: View {
                     } else {
                         Button { choosingFile = true } label: { Image(systemName: "square.and.arrow.down") }
                             .accessibilityLabel("Import Deep backup")
-                            .accessibilityHint("Choose a JSON file in Files. Existing journal edits are kept.")
+                            .accessibilityHint("Choose desktop JSON backups in Files. Existing journal edits are kept.")
                     }
                 }
             }
         }
-        .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.json]) { result in
+        .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.json], allowsMultipleSelection: true) { result in
             switch result {
-            case let .success(url):
-                Task { await store.importBackup(url) }
+            case let .success(urls):
+                Task { await store.importBackups(urls) }
             case let .failure(error):
                 let failure = error as NSError
                 if failure.domain != NSCocoaErrorDomain || failure.code != NSUserCancelledError {

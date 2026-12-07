@@ -1,4 +1,4 @@
-name: Install the downloadable universal iPhone package on the minimum simulator runtime
+name: Install the exact final universal download on Intel iOS 17 and verify the real user journeys
 on:
   push:
     branches: [deep/qa-ios17]
@@ -50,26 +50,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          package=""
-          modern=47824648153
-          prior=47824266810
-          for attempt in {1..60}; do
-            package=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$modern/artifacts" --jq '.artifacts[] | select(.name=="Deep-universal-iOS26-SDK-simulator" and (.expired|not)) | .id')
-            if [[ -n "$package" ]]; then break; fi
-            state=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$modern" --jq .status)
-            if [[ "$state" == "completed" ]]; then break; fi
-            sleep 15
-          done
-          if [[ -n "$package" ]]; then sdk=26; else
-            sdk=18
-            package=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$prior/artifacts" --jq '.artifacts[] | select(.name=="Deep-universal-iOS-simulator" and (.expired|not)) | .id')
-          fi
-          test -n "$package"
+          sdk=26
+          package=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/47833238178/artifacts" --jq '.artifacts[] | select(.name=="Deep-published-universal-simulator" and (.expired|not)) | .id')
+          test "$package" = "16065917541"
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$package/zip" > "$RUNNER_TEMP/Published.zip"
           mkdir -p "$RUNNER_TEMP/Archive" "$RUNNER_TEMP/From-published-zip"
           ditto -x -k "$RUNNER_TEMP/Published.zip" "$RUNNER_TEMP/Archive"
           ditto -x -k "$RUNNER_TEMP/Archive/Deep-Simulator.zip" "$RUNNER_TEMP/From-published-zip"
+          echo "db03253d2935b055a599a861047b1a5473d5a96fc6816b0ead0503f8c79b60a1  $RUNNER_TEMP/Archive/Deep-Simulator.zip" | shasum -a 256 -c -
           app="$RUNNER_TEMP/From-published-zip/Deep.app"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleDocumentTypes:0:LSItemContentTypes:0' "$app/Info.plist"
           actual=$(/usr/libexec/PlistBuddy -c 'Print :DTSDKName' "$app/Info.plist")
           [[ "$actual" == iphonesimulator"$sdk".* ]]
           for binary in Deep PlugIns/DeepFocusMonitor.appex/DeepFocusMonitor PlugIns/DeepLockScreen.appex/DeepLockScreen; do xcrun lipo "$app/$binary" -verify_arch arm64 x86_64; done
