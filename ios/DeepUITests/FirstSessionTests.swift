@@ -132,6 +132,7 @@ final class FirstSessionTests: XCTestCase {
             Duration.seconds(value).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 2))
         }
         XCTAssertTrue(total.label.contains(duration(8700)))
+        XCTAssertTrue(app.buttons["insights.share"].exists)
         photograph(app, "Focus insights overview")
         app.buttons["insights.period"].tap()
         app.buttons["Last 30 days"].tap()

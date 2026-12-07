@@ -38,6 +38,8 @@ struct FocusInsights {
         let seconds: Int
     }
 
+    let firstDay: Date
+    let lastDay: Date
     let entries: [FocusEntry]
     let seconds: Int
     let activeDays: Int
@@ -69,6 +71,8 @@ struct FocusInsights {
         // The desktop dashboard and History assign a saved block to its local start day.
         let valid = source.filter { $0.seconds > 0 && $0.startedAt <= now }
         let bounds = period.bounds(ending: now, first: valid.map(\.startedAt).min(), calendar: calendar)
+        firstDay = bounds.start
+        lastDay = calendar.date(byAdding: .day, value: -1, to: bounds.end) ?? bounds.start
         let selected = valid.filter { $0.startedAt >= bounds.start && $0.startedAt < bounds.end }
             .sorted { $0.startedAt > $1.startedAt }
         entries = selected

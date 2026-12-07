@@ -56,6 +56,13 @@ struct FocusInsightsView: View {
             .navigationTitle("Insights")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                if let report, loadedPeriod == period, !report.entries.isEmpty {
+                    ToolbarItem(placement: .topBarLeading) {
+                        ShareLink(item: summary(report)) {
+                            Label("Share focus summary", systemImage: "square.and.arrow.up")
+                        }.accessibilityIdentifier("insights.share")
+                    }
+                }
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
         }
@@ -145,6 +152,24 @@ struct FocusInsightsView: View {
         .accessibilityIdentifier("insights.period")
     }
 
+    private func summary(_ report: FocusInsights) -> String {
+        var format = Date.FormatStyle.dateTime.month(.abbreviated).day().year()
+        format.timeZone = calendar.timeZone
+        let start = report.firstDay.formatted(format)
+        let end = report.lastDay.formatted(format)
+        var lines = [
+            "Deep · \(start == end ? start : "\(start) – \(end)")",
+            "Focus time · \(durationLabel(report.seconds))",
+            "Sessions · \(report.entries.count)",
+            "Active days · \(report.activeDays) of \(report.dayCount)",
+            "Average session · \(durationLabel(report.averageBlock))",
+            "Longest session · \(durationLabel(report.longest))",
+            "Per active day · \(durationLabel(report.perActiveDay))"
+        ]
+        if report.knownTargets > 0 { lines.append("Ran to target · \(report.reachedTarget) of \(report.knownTargets)") }
+        return lines.joined(separator: "\n")
+    }
+
     private func comparison(_ delta: Int) -> String {
         let reference: String
         switch period {
@@ -167,10 +192,9 @@ struct FocusInsightsView: View {
 
 private struct InsightTimeline: View {
     let report: FocusInsights
-    @State private var selection: Double?
+    @State private var selection: String?
     private var selectedIndex: Int? {
-        guard let selection else { return nil }
-        let index = Int(selection.rounded())
+        guard let selection, let index = Int(selection) else { return nil }
         return report.buckets.indices.contains(index) ? index : nil
     }
 
@@ -182,7 +206,7 @@ private struct InsightTimeline: View {
         let unit = inHours ? "Hours" : "Minutes"
         VStack(alignment: .leading, spacing: 6) {
             Chart(Array(buckets.enumerated()), id: \.element.id) { index, bucket in
-                BarMark(x: .value("Period", Double(index)),
+                BarMark(x: .value("Period", String(index)),
                         y: .value(unit, Double(bucket.seconds) / (inHours ? 3600 : 60)),
                         width: .ratio(0.68))
                     .cornerRadius(2)
@@ -190,11 +214,14 @@ private struct InsightTimeline: View {
                     .accessibilityLabel(label(bucket.date, compact: false))
                     .accessibilityValue(durationLabel(bucket.seconds))
             }
-            .chartXScale(domain: -0.5...(Double(last) + 0.5))
+            .chartXScale(domain: buckets.indices.map { String($0) })
             .chartXAxis {
-                AxisMarks(values: ticks.map(Double.init)) { value in
-                    if let raw = value.as(Double.self), buckets.indices.contains(Int(raw)) {
-                        AxisValueLabel { Text(label(buckets[Int(raw)].date, compact: true)) }
+                AxisMarks(values: ticks.map { String($0) }) { value in
+                    if let category = value.as(String.self), let index = Int(category), buckets.indices.contains(index) {
+                        let anchor: UnitPoint = index == 0 ? .topLeading : (index == last ? .topTrailing : .top)
+                        AxisValueLabel(centered: true, anchor: anchor) {
+                            Text(label(buckets[index].date, compact: true))
+                        }
                     }
                 }
             }
@@ -221,7 +248,9 @@ private struct InsightTimeline: View {
         case .year: return date.formatted(.dateTime.year())
         case .month: return date.formatted(compact ? .dateTime.month(.abbreviated) : .dateTime.month(.wide).year())
         case .weekOfYear: return compact ? date.formatted(.dateTime.month().day()) : "Week of \(date.formatted(.dateTime.month().day()))"
-        default: return date.formatted(compact ? .dateTime.month().day() : .dateTime.weekday(.abbreviated).month().day())
+        default:
+            if compact, report.buckets.count == 7 { return date.formatted(.dateTime.weekday(.abbreviated)) }
+            return date.formatted(compact ? .dateTime.month().day() : .dateTime.weekday(.abbreviated).month().day())
         }
     }
 }
