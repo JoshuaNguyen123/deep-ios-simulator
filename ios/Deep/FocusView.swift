@@ -20,8 +20,9 @@ struct FocusView: View {
                         ReviewSession(focus: focus, tab: $tab).id(focus.id).navigationTitle("Review session")
                     } else {
                         let task = store.journal.tasks.first { $0.id == focus.taskID }
+                        let savedSessions = task.map { store.journal.savedSessions(for: $0) } ?? []
                         let pickup = task.flatMap { task -> String? in
-                            let text = store.journal.pickup(for: task)
+                            let text = store.journal.pickup(for: task, from: savedSessions)
                             return text == task.title ? nil : text
                         }
                         TimelineView(.periodic(from: focus.startedAt, by: 1)) { tick in
@@ -69,7 +70,7 @@ struct FocusView: View {
                                             }
                                         }
                                     }
-                                    if let task, !task.steps.isEmpty || task.note != nil || task.link != nil || task.dueDay != nil || pickup != nil {
+                                    if let task, !task.steps.isEmpty || task.note != nil || task.link != nil || task.dueDay != nil || pickup != nil || !savedSessions.isEmpty {
                                         Button("Task details", systemImage: "list.bullet") { sheet = .details }
                                     }
                                     if store.journal.openTasks(on: day).contains(where: { $0.id != focus.taskID }) {
@@ -263,7 +264,8 @@ struct TaskDetailsSheet: View {
                             }
                         }
                     }
-                    let pickup = store.journal.pickup(for: task)
+                    let savedSessions = store.journal.savedSessions(for: task)
+                    let pickup = store.journal.pickup(for: task, from: savedSessions)
                     if pickup != task.title && pickup != task.note && !task.steps.contains(where: { !$0.done && $0.text == pickup }) {
                         Section("Where to pick up") { Text(pickup) }
                     }
@@ -288,11 +290,46 @@ struct TaskDetailsSheet: View {
                     if let note = task.note { Section("Note") { Text(note) } }
                     if let link = task.link, let url = URL(string: link), let scheme = url.scheme?.lowercased(),
                        ["https", "http"].contains(scheme), let host = url.host { Link(host, destination: url) }
+                    if !savedSessions.isEmpty {
+                        Section {
+                            NavigationLink {
+                                TaskSessionHistory(taskID: task.id, openFocus: {
+                                    dismiss()
+                                    openFocus?()
+                                })
+                            } label: {
+                                MetadataRow(value: durationLabel(savedSessions.reduce(0) { $0 + $1.seconds })) {
+                                    Text("Previous sessions")
+                                }
+                            }
+                            .accessibilityIdentifier("task.previousSessions")
+                        }
+                    }
                 }
             }
             .navigationTitle("Task details").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
+    }
+}
+
+private struct TaskSessionHistory: View {
+    @EnvironmentObject private var store: JournalStore
+    let taskID: String
+    let openFocus: () -> Void
+
+    var body: some View {
+        List {
+            if let task = store.journal.tasks.first(where: { $0.id == taskID }) {
+                let entries = store.journal.savedSessions(for: task).sorted {
+                    $0.startedAt == $1.startedAt ? $0.id < $1.id : $0.startedAt > $1.startedAt
+                }
+                ForEach(entries) { entry in
+                    SessionHistoryLink(entry: entry, showsNote: true, openFocus: openFocus)
+                }
+            }
+        }
+        .navigationTitle("Previous sessions")
     }
 }
 

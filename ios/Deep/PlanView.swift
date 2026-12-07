@@ -3,7 +3,9 @@ import SwiftUI
 struct PlanView: View {
     @EnvironmentObject private var store: JournalStore
     @State private var destination = TaskDestination.today
+    let openFocus: () -> Void
     @State private var adding = false
+    @State private var inspectingTask: FocusTask?
     @State private var renamingTask: FocusTask?
     @State private var titleDraft = ""
 
@@ -31,6 +33,7 @@ struct PlanView: View {
                             Spacer()
                             if !inFocus {
                                 Menu {
+                                    Button("Task details", systemImage: "list.bullet") { inspectingTask = task }
                                     Button("Rename") {
                                         titleDraft = task.title
                                         renamingTask = task
@@ -75,6 +78,12 @@ struct PlanView: View {
             Button("Cancel", role: .cancel) {}
             Button("Save") { store.change { $0.renamePlannedTask(task.id, title: titleDraft) } }
                 .disabled(titleDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+        .sheet(item: $inspectingTask) { task in
+            TaskDetailsSheet(taskID: task.id, openFocus: {
+                inspectingTask = nil
+                openFocus()
+            })
         }
         .sheet(isPresented: $adding) { AddTaskView(destination: destination).presentationDragIndicator(.visible) }
     }
