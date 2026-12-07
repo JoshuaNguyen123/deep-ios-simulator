@@ -50,7 +50,7 @@ struct FocusShareView: View {
                     }
                         .accessibilityIdentifier("insights.text.share")
                 } footer: {
-                    Text("Shares totals for this period. Your task names, subjects and notes stay private.")
+                    Text("Shares dates and focus totals. Your tasks, subjects, notes and mood stay private.")
                         .foregroundStyle(FocusStyle.supportingText)
                 }
             }
@@ -127,8 +127,8 @@ private struct FocusCardArtwork: View {
 
             Rectangle().fill(ink.opacity(0.20)).frame(height: 1)
             HStack(alignment: .top, spacing: 12) {
-                fact("Sessions", value: String(report.sessions))
-                fact("Active days", value: "\(report.activeDays) of \(report.dayCount)")
+                fact("Sessions", value: report.sessions.formatted())
+                fact("Active days", value: "\(report.activeDays.formatted()) of \(report.dayCount.formatted())")
                 fact("Longest session", value: durationLabel(report.longest))
             }
             .padding(.top, 16)

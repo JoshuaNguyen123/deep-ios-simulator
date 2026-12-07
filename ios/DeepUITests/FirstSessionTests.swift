@@ -315,6 +315,51 @@ final class FirstSessionTests: XCTestCase {
         photograph(app, "Sessions behind a focus hour")
     }
 
+    func testSavePrivateDesktopYearThroughFiles() throws {
+        let variant = try XCTUnwrap(ProcessInfo.processInfo.environment["DEEP_CARD_VARIANT"])
+        let title = variant == "A" ? "Coastal field manuscript" : "Winter grant review"
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        let start = try XCTUnwrap(calendar.date(from: DateComponents(year: 2024, month: 1, day: 1, hour: 9)))
+        var sessions: [[String: Any]] = []
+        for day in stride(from: 0, through: 360, by: 3) {
+            let date = try XCTUnwrap(calendar.date(byAdding: .day, value: day, to: start))
+            sessions.append(["id": "private-\(variant)-\(day)", "task": title, "notes": "Secret notes for " + title,
+                             "subject": "Private study " + variant, "mood": variant == "A" ? 2 : 9, "interruptions": variant == "A" ? 0 : 3,
+                             "startedAt": Int(date.timeIntervalSince1970 * 1000), "durationSeconds": (day % 8 + 1) * 600])
+        }
+        let data = try JSONSerialization.data(withJSONObject: ["version": 3, "dailyItems": [], "sessions": sessions] as [String: Any])
+        let app = launch(backup: try XCTUnwrap(String(data: data, encoding: .utf8)))
+        app.tabBars.buttons["History"].tap()
+        app.buttons["history.insights"].tap()
+        app.buttons["insights.period"].tap()
+        app.buttons["2024"].tap()
+        let share = app.buttons["insights.share"]
+        XCTAssertTrue(share.waitForExistence(timeout: 10))
+        share.tap()
+        let preview = app.descendants(matching: .any).matching(identifier: "insights.card.preview").firstMatch
+        XCTAssertTrue(preview.waitForExistence(timeout: 8))
+        XCTAssertTrue(preview.label.contains("Most in a day"))
+        XCTAssertTrue(preview.label.contains("121 of 366"))
+        XCTAssertFalse(preview.label.contains(title))
+        XCTAssertFalse(preview.label.localizedCaseInsensitiveContains("mood"))
+        XCTAssertFalse(preview.label.localizedCaseInsensitiveContains("interruption"))
+        print("DEEP_PRIVATE_TEXT", Data(preview.label.utf8).base64EncodedString())
+        let image = app.buttons["insights.card.share"]
+        image.tap()
+        let files = app.descendants(matching: .any).matching(NSPredicate(format: "label ==[c] %@", "Save to Files")).firstMatch
+        for _ in 0..<4 where !files.isHittable { app.swipeUp() }
+        XCTAssertTrue(files.waitForExistence(timeout: 10))
+        files.tap()
+        let save = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"].buttons["Save"]
+        XCTAssertTrue(save.waitForExistence(timeout: 45))
+        save.tap()
+        let replace = app.alerts.buttons["Replace"]
+        if replace.waitForExistence(timeout: 3) { replace.tap() }
+        XCTAssertTrue(image.waitForExistence(timeout: 10))
+        photograph(app, "Year in focus calendar")
+    }
+
     func testAnnualFocusCardShowsTheSelectedYearsDailyRecord() throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .current
@@ -340,6 +385,44 @@ final class FirstSessionTests: XCTestCase {
         XCTAssertTrue(preview.label.contains("121 of 366"))
         XCTAssertFalse(preview.label.contains("Personal draft"))
         photograph(app, "Year in focus calendar")
+    }
+
+    func testDesktopSessionPatternsOpenTheSourceMoodAndInterruptionCount() throws {
+        let moods: [Int?] = [7, 8, 6, 9, 8, nil, 5, 7]
+        let sessions: [[String: Any]] = moods.enumerated().map { index, mood in
+            var row: [String: Any] = ["id": "desk-\(index)", "task": "Writing — Private field study", "subject": "Writing",
+                                      "startedAt": Int(Date().addingTimeInterval(-Double(9 - index) * 86400).timeIntervalSince1970 * 1000),
+                                      "durationSeconds": (index + 1) * 300, "interruptions": index % 3]
+            if let mood { row["mood"] = mood }
+            return row
+        }
+        let data = try JSONSerialization.data(withJSONObject: ["version": 3, "dailyItems": [], "sessions": sessions] as [String: Any])
+        let app = launch(backup: try XCTUnwrap(String(data: data, encoding: .utf8)))
+        app.tabBars.buttons["History"].tap()
+        app.buttons["history.insights"].tap()
+        app.buttons["insights.period"].tap()
+        app.buttons["All time"].tap()
+        let patterns = app.buttons["Focus patterns"]
+        for _ in 0..<4 where !patterns.isHittable { app.swipeUp() }
+        patterns.tap()
+        let desktop = app.buttons["insights.desktop"]
+        for _ in 0..<8 where !desktop.isHittable { app.swipeUp() }
+        desktop.tap()
+        let mood = app.descendants(matching: .any).matching(identifier: "insights.desktop.mood").firstMatch
+        let rate = app.descendants(matching: .any).matching(identifier: "insights.desktop.interruptions").firstMatch
+        XCTAssertTrue(mood.waitForExistence(timeout: 6))
+        XCTAssertTrue(mood.label.contains("7.1"), mood.label)
+        XCTAssertTrue(rate.label.contains("2.3"), rate.label)
+        photograph(app, "Private desktop session patterns")
+        let source = app.buttons["insights.session.desk-3"]
+        for _ in 0..<5 where !source.isHittable { app.swipeUp() }
+        XCTAssertTrue(source.label.contains("Mood 9/10"))
+        source.tap()
+        let details = app.buttons["Desktop details"]
+        for _ in 0..<4 where !details.isHittable { app.swipeUp() }
+        details.tap()
+        let rating = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "9 of 10")).firstMatch
+        XCTAssertTrue(rating.waitForExistence(timeout: 5))
     }
 
     func testHistoryFindsPickupNotesAndFiltersTheTotal() {

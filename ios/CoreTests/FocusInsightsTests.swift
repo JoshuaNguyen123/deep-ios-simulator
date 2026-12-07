@@ -372,4 +372,45 @@ final class FocusInsightsTests: XCTestCase {
         XCTAssertEqual(journal.sessions[0].subject, "History")
         XCTAssertEqual(journal.sessions[0].note, "My edit")
     }
+
+    func testDesktopContextSurvivesReimportAndMissingOrMalformedOptionalFields() throws {
+        func backup(_ details: String) -> Data {
+            Data("""
+            {"version":3,"dailyItems":[],"sessions":[{"id":"a","task":"Research","startedAt":1741615200000,"durationSeconds":600,\(details)}]}
+            """.utf8)
+        }
+        var journal = Journal()
+        _ = try journal.importDesktop(backup(#""mood":11,"interruptions":"unknown""#))
+        XCTAssertNil(journal.sessions[0].desktopContext)
+        _ = try journal.importDesktop(backup(#""mood":7,"interruptions":-1"#))
+        journal.updateSessionNote(id: "a", note: "My revised pickup")
+        XCTAssertEqual(journal.sessions[0].desktopContext, DesktopSessionContext(mood: 7, interruptions: nil))
+        XCTAssertEqual(try journal.importDesktop(backup(#""mood":4,"interruptions":0"#)).sessions, 0)
+        let restored = try JSONDecoder().decode(Journal.self, from: JSONEncoder().encode(journal))
+        XCTAssertEqual(restored.sessions[0].desktopContext, DesktopSessionContext(mood: 7, interruptions: 0))
+        XCTAssertEqual(restored.sessions[0].note, "My revised pickup")
+    }
+
+    func testDesktopPatternsUseOnlyRecordedRatingsAndEligibleInterruptionCounts() throws {
+        let now = at("2026-03-12T21:00:00Z")
+        var entries = (1...5).map { i in
+            var saved = entry("desk-\(i)", "2026-03-11T12:00:00Z", 600)
+            saved.desktopContext = DesktopSessionContext(mood: i + 2, interruptions: i - 1)
+            return saved
+        }
+        var short = entry("short", "2026-03-11T13:00:00Z", 60)
+        short.desktopContext = DesktopSessionContext(mood: 8, interruptions: 10)
+        entries += [short, entry("legacy", "2026-03-11T15:00:00Z", 1800)]
+        let report = FocusInsights(entries: entries, period: .week, now: now, calendar: calendar)
+        let patterns = try XCTUnwrap(report.desktopPatterns)
+        XCTAssertEqual(patterns.ratedSessions, 6)
+        XCTAssertEqual(patterns.meanMood, 5.5)
+        XCTAssertEqual(patterns.countedSessions, 5)
+        XCTAssertEqual(patterns.interruptionsPerHour, 12)
+        XCTAssertEqual(patterns.entries.count, 6)
+        XCTAssertNil(FocusInsights(entries: Array(entries.prefix(4)), period: .week, now: now, calendar: calendar).desktopPatterns)
+        let share = FocusShareReport(report, calendar: calendar, formatDuration: String.init)
+        XCTAssertFalse(share.summary.localizedCaseInsensitiveContains("mood"))
+        XCTAssertFalse(share.summary.localizedCaseInsensitiveContains("interruption"))
+    }
 }

@@ -81,6 +81,32 @@ struct FocusInsights {
         }
     }
 
+    struct DesktopPatterns {
+        let entries: [FocusEntry]
+        let ratedSessions: Int
+        let meanMood: Double?
+        let countedSessions: Int
+        let interruptionsPerHour: Double?
+
+        init?(_ selected: [FocusEntry]) {
+            let recorded = selected.filter { $0.desktopContext != nil }
+            let moods = recorded.compactMap { $0.desktopContext?.mood }
+            let counted = recorded.filter { $0.seconds >= 300 && $0.desktopContext?.interruptions != nil }
+            guard moods.count >= 5 || counted.count >= 5 else { return nil }
+            entries = recorded
+            ratedSessions = moods.count
+            meanMood = moods.count >= 5 ? Double(moods.reduce(0, +)) / Double(moods.count) : nil
+            countedSessions = counted.count
+            if counted.count >= 5 {
+                let interruptions = counted.reduce(0.0) { $0 + Double($1.desktopContext?.interruptions ?? 0) }
+                let seconds = counted.reduce(0.0) { $0 + Double($1.seconds) }
+                interruptionsPerHour = interruptions * 3600 / seconds
+            } else {
+                interruptionsPerHour = nil
+            }
+        }
+    }
+
     private struct IntervalCredit {
         let entryIndex: Int
         var seconds: Int
@@ -139,6 +165,7 @@ struct FocusInsights {
     let buckets: [Bucket]
     let estimatedSessions: Int
     let timerStretches: StretchSummary?
+    let desktopPatterns: DesktopPatterns?
     let hourly: [Int]
     let hoursByWeekday: [[Int]]
     let typicalStart: Int?
@@ -163,7 +190,8 @@ struct FocusInsights {
         var year = calendar.dateInterval(of: .year, for: now)!
         var years = Set([year.start])
         for entry in valid where entry.startedAt < year.start || entry.startedAt >= year.end {
-            year = calendar.dateInterval(of: .year, for: entry.startedAt)!
+            guard let interval = calendar.dateInterval(of: .year, for: entry.startedAt) else { continue }
+            year = interval
             years.insert(year.start)
         }
         availableYears = years.sorted(by: >)
@@ -173,6 +201,7 @@ struct FocusInsights {
         let selected = valid.filter { $0.startedAt >= bounds.start && $0.startedAt < bounds.end }
             .sorted { $0.startedAt > $1.startedAt }
         entries = selected
+        desktopPatterns = DesktopPatterns(selected)
         seconds = selected.reduce(0) { $0 + $1.seconds }
         previousSeconds = bounds.previous.map { prior in
             valid.reduce(0) { $0 + ($1.startedAt >= prior.start && $1.startedAt < prior.end ? $1.seconds : 0) }
@@ -407,16 +436,19 @@ struct FocusShareReport: Identifiable {
         activeDays = report.activeDays
         dayCount = report.dayCount
         longest = report.longest
+        let countStyle = IntegerFormatStyle<Int>(locale: dates.locale)
         var lines = [
             "Deep · \(dateRange)",
             "Focus time · \(formatDuration(seconds))",
-            "Sessions · \(sessions)",
-            "Active days · \(activeDays) of \(dayCount)",
+            "Sessions · \(sessions.formatted(countStyle))",
+            "Active days · \(activeDays.formatted(countStyle)) of \(dayCount.formatted(countStyle))",
             "Average session · \(formatDuration(report.averageBlock))",
             "Longest session · \(formatDuration(longest))",
             "Per active day · \(formatDuration(report.perActiveDay))"
         ]
-        if report.knownTargets > 0 { lines.append("Ran to target · \(report.reachedTarget) of \(report.knownTargets)") }
+        if report.knownTargets > 0 {
+            lines.append("Ran to target · \(report.reachedTarget.formatted(countStyle)) of \(report.knownTargets.formatted(countStyle))")
+        }
         if let peak = report.yearCalendar?.secondsByDay.max() {
             lines.append("Most in a day · \(formatDuration(peak))")
         }

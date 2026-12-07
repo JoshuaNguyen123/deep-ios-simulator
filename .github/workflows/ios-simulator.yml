@@ -39,6 +39,7 @@ jobs:
           device=$active
           echo "DEEP_TEST_DEVICE=$device" >> "$GITHUB_ENV"
       - name: Prepare the independent UI test runner
+        id: build
         run: |
           xcodebuild build-for-testing -quiet ONLY_ACTIVE_ARCH=NO -project ios/Deep.xcodeproj -scheme Deep \
             -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Test-build"
@@ -48,7 +49,8 @@ jobs:
           products="$RUNNER_TEMP/Test-build/Build/Products/Debug-iphonesimulator"
           app="$products/Deep.app"
           for executable in "$app/Deep" "$app/PlugIns/DeepLockScreen.appex/DeepLockScreen" "$app/PlugIns/DeepFocusMonitor.appex/DeepFocusMonitor"; do
-            xcrun lipo -verify_arch arm64 x86_64 "$executable"
+            xcrun lipo -archs "$executable"
+            xcrun lipo "$executable" -verify_arch arm64 x86_64
           done
           ditto -c -k --keepParent "$app" "$RUNNER_TEMP/Deep-Simulator.zip"
           mkdir -p "$RUNNER_TEMP/package-install"
@@ -63,6 +65,7 @@ jobs:
           path: ${{ runner.temp }}/Deep-Simulator.zip
           if-no-files-found: error
       - name: Verify reminders, the widget link, and accessible saving on iOS 17.5
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           request=$(uuidgen | tr '[:lower:]' '[:upper:]')
           runner=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$RUNNER_TEMP/Test-build/Build/Products/Debug-iphonesimulator/DeepUITests-Runner.app/Info.plist")
@@ -73,6 +76,7 @@ jobs:
           trap 'kill "$live_link" "$stale_link" 2>/dev/null || true' EXIT
           cases=(
             testFocusCardOffersAnImageAndPrivateTextForTheDisplayedPeriod
+            testDesktopSessionPatternsOpenTheSourceMoodAndInterruptionCount
             testAnnualFocusCardShowsTheSelectedYearsDailyRecord
             testTypedTargetStartsFromKeyboardWithTheDesktopSubject
             testResumeFromInsightsKeepsTheOlderSelectedPickup
@@ -93,6 +97,68 @@ jobs:
             -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 300 "${selected[@]}" \
             -resultBundlePath "$RUNNER_TEMP/Minimum.xcresult"
           xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Minimum.xcresult" | jq -e --argjson count "${#cases[@]}" '.passedTests == $count and .skippedTests == 0'
+      - name: Compare two real year cards saved to Files with different private journals
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          set -o pipefail
+          for variant in A B; do
+            TEST_RUNNER_DEEP_CARD_VARIANT="$variant" xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Test-build" -parallel-testing-enabled NO -only-testing:DeepUITests/FirstSessionTests/testSavePrivateDesktopYearThroughFiles -resultBundlePath "$RUNNER_TEMP/Private-$variant.xcresult" | tee "$RUNNER_TEMP/private-$variant.log"
+            python3 - "$HOME/Library/Developer/CoreSimulator/Devices/$DEEP_TEST_DEVICE/data" "$RUNNER_TEMP/Year-$variant.png" <<'PYFILE'
+          from pathlib import Path
+          import shutil,sys,struct,time
+          destination=Path(sys.argv[2])
+          baseline=destination.parent/"first-save-receipt"
+          for attempt in range(15):
+              choices=[p for p in Path(sys.argv[1]).rglob("Deep-2024-01-01-2024-12-31*.png") if "File Provider Storage" in p.parts or "Mobile Documents" in p.parts]
+              if choices:
+                  path=max(choices,key=lambda p:p.stat().st_mtime_ns)
+                  stamp=f"{path}:{path.stat().st_ino}:{path.stat().st_mtime_ns}"
+                  if destination.name=="Year-A.png":
+                      baseline.write_text(stamp)
+                      break
+                  if stamp != baseline.read_text(): break
+              time.sleep(1)
+          else: raise AssertionError("Files did not record a fresh save")
+          width,height=struct.unpack(">II",path.read_bytes()[16:24])
+          assert width==1200 and height>900
+          shutil.copyfile(path,sys.argv[2])
+          print("Year card from Files",path,width,height)
+          PYFILE
+          done
+          python3 - "$RUNNER_TEMP" <<'PYCMP'
+          from pathlib import Path
+          import base64,sys,re
+          root=Path(sys.argv[1])
+          text=[base64.b64decode(re.search(r"DEEP_PRIVATE_TEXT ([A-Za-z0-9+/=]+)",(root/f"private-{v}.log").read_text()).group(1)) for v in "AB"]
+          assert text[0]==text[1] and b"Most in a day" in text[0]
+          print("Identical aggregate text for both private journals")
+          PYCMP
+          swift - "$RUNNER_TEMP/Year-A.png" "$RUNNER_TEMP/Year-B.png" <<'SWIFTCMP'
+          import Foundation
+          import CoreGraphics
+          import ImageIO
+          func pixels(_ path: String) -> [UInt8] {
+              let url = URL(fileURLWithPath: path) as CFURL
+              let image = CGImageSourceCreateImageAtIndex(CGImageSourceCreateWithURL(url,nil)!,0,nil)!
+              let row = image.width * 4
+              var bytes = [UInt8](repeating:0,count:row * image.height)
+              bytes.withUnsafeMutableBytes { buffer in
+                  let context = CGContext(data:buffer.baseAddress,width:image.width,height:image.height,bitsPerComponent:8,bytesPerRow:row,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue)!
+                  context.draw(image,in:CGRect(x:0,y:0,width:CGFloat(image.width),height:CGFloat(image.height)))
+              }
+              return bytes
+          }
+          precondition(pixels(CommandLine.arguments[1]) == pixels(CommandLine.arguments[2]))
+          print("All rendered pixels of both real exported cards match")
+          SWIFTCMP
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: Deep-private-year-card
+          path: |
+            ${{ runner.temp }}/Year-A.png
+            ${{ runner.temp }}/Year-B.png
+          if-no-files-found: ignore
       - name: Export the observed screens
         if: always()
         run: |

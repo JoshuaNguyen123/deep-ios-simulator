@@ -14,6 +14,7 @@ struct HistoryView: View {
     @State private var query = ""
     @State private var notesOnly = false
     @State private var showingInsights = false
+    @State private var history: HistoryResults?
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -22,72 +23,26 @@ struct HistoryView: View {
                     ContentUnavailableView("No sessions yet", systemImage: "clock",
                                            description: Text("Saved focus blocks and pickup notes appear here."))
                 } else {
-                    let calendar = localCalendar
-                    let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-                    let matches = store.journal.matchingSessions(query: term, notesOnly: notesOnly)
-                    let filtering = notesOnly || !term.isEmpty
-                    let byDay = Dictionary(grouping: matches) { calendar.startOfDay(for: $0.startedAt) }
+                    let journal = store.journal
+                    let request = HistoryRequest(entries: journal.sessions,
+                                                 term: query.trimmingCharacters(in: .whitespacesAndNewlines),
+                                                 notesOnly: notesOnly, calendar: localCalendar)
                     List {
-                        if filtering {
-                            if matches.isEmpty {
-                                ContentUnavailableView {
-                                    Label("No matching sessions", systemImage: "magnifyingglass")
-                                } actions: {
-                                    Button("Clear filters") { query = ""; notesOnly = false }
-                                }.listRowBackground(Color.clear)
-                            } else {
-                                let count = matches.count
-                                Section(notesOnly ? "Sessions with notes" : "Search results") {
-                                    LabeledContent(count == 1 ? "1 session" : "\(count) sessions",
-                                                   value: durationLabel(matches.reduce(0) { $0 + $1.seconds }))
-                                        .accessibilityElement(children: .combine)
-                                        .accessibilityIdentifier("history.matchSummary")
-                                }
-                            }
+                        if let history {
+                            sessionRows(history, calendar: request.calendar)
                         } else {
-                            Section {
-                                TimelineView(.periodic(from: .now, by: 60)) { timeline in
-                                    WeekHistorySummary(days: DailyFocusTotal.lastSevenDays(
-                                        ending: timeline.date, calendar: calendar, entriesByDay: byDay)) { showingInsights = true }
-                                }
-                                .listRowBackground(Color.clear)
-                                .listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 0, trailing: 4))
-                            }
+                            ProgressView("Loading history").listRowBackground(Color.clear)
                         }
-                        ForEach(byDay.keys.sorted(by: >), id: \.self) { day in
-                            let entries = byDay[day] ?? []
-                            Section {
-                                ForEach(entries.sorted { $0.startedAt > $1.startedAt }) { entry in
-                                    NavigationLink(value: entry.id) {
-                                        VStack(alignment: .leading, spacing: 4) {
-                                            Text(entry.title).font(.headline)
-                                                .fixedSize(horizontal: false, vertical: true)
-                                            let subject = subjectMatch(for: entry, term: term)
-                                            Text("\(entry.startedAt, style: .time) · \(durationLabel(entry.seconds))\(subject.map { " · " + $0 } ?? "")")
-                                                .font(.subheadline).foregroundStyle(.secondary)
-                                            if let note = entry.note {
-                                                Text(note)
-                                                    .font(.callout).foregroundStyle(.secondary)
-                                                    .fixedSize(horizontal: false, vertical: true)
-                                                    .padding(.top, 3)
-                                            }
-                                        }
-                                        .padding(.vertical, 4)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .contentShape(Rectangle())
-                                    }
-                                    .accessibilityIdentifier("history.entry")
-                                    .accessibilityHint("Opens the pickup note for editing")
-                                }
-                            } header: {
-                                let total = durationLabel(entries.reduce(0) { $0 + $1.seconds })
-                                Text("\(day, format: .dateTime.month(.wide).day().year()) · \(total)")
-                                    .textCase(nil).fixedSize(horizontal: false, vertical: true)
-                                    .accessibilityIdentifier("history.dayTotal")
-                            }
+                    }
+                    .listStyle(.insetGrouped)
+                    .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Tasks, subjects and notes")
+                    .task(id: request) {
+                        let work = Task.detached(priority: .userInitiated) {
+                            HistoryResults(journal: journal, request: request)
                         }
-                    }.listStyle(.insetGrouped)
-                        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Tasks, subjects and notes")
+                        let next = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
+                        if !Task.isCancelled, let next { history = next }
+                    }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -138,6 +93,68 @@ struct HistoryView: View {
         }
     }
 
+    @ViewBuilder
+    private func sessionRows(_ history: HistoryResults, calendar: Calendar) -> some View {
+        if history.notesOnly || !history.term.isEmpty {
+            if history.count == 0 {
+                ContentUnavailableView {
+                    Label("No matching sessions", systemImage: "magnifyingglass")
+                } actions: {
+                    Button("Clear filters") { query = ""; notesOnly = false }
+                }.listRowBackground(Color.clear)
+            } else {
+                let count = history.count
+                Section(history.notesOnly ? "Sessions with notes" : "Search results") {
+                    LabeledContent(count == 1 ? "1 session" : "\(count.formatted()) sessions",
+                                   value: durationLabel(history.seconds))
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("history.matchSummary")
+                }
+            }
+        } else {
+            Section {
+                TimelineView(.periodic(from: .now, by: 60)) { timeline in
+                    WeekHistorySummary(days: DailyFocusTotal.lastSevenDays(
+                        ending: timeline.date, calendar: calendar, entriesByDay: history.byDay)) { showingInsights = true }
+                }
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 0, trailing: 4))
+            }
+        }
+        ForEach(history.dates, id: \.self) { day in
+            let entries = history.byDay[day] ?? []
+            Section {
+                ForEach(entries) { entry in
+                    NavigationLink(value: entry.id) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(entry.title).font(.headline)
+                                .fixedSize(horizontal: false, vertical: true)
+                            let subject = subjectMatch(for: entry, term: history.term)
+                            Text("\(entry.startedAt, style: .time) · \(durationLabel(entry.seconds))\(subject.map { " · " + $0 } ?? "")")
+                                .font(.subheadline).foregroundStyle(.secondary)
+                            if let note = entry.note {
+                                Text(note)
+                                    .font(.callout).foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .padding(.top, 3)
+                            }
+                        }
+                        .padding(.vertical, 4)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .accessibilityIdentifier("history.entry")
+                    .accessibilityHint("Opens the pickup note for editing")
+                }
+            } header: {
+                let total = durationLabel(entries.reduce(0) { $0 + $1.seconds })
+                Text("\(day, format: .dateTime.month(.wide).day().year()) · \(total)")
+                    .textCase(nil).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("history.dayTotal")
+            }
+        }
+    }
+
     private func subjectMatch(for entry: FocusEntry, term: String) -> String? {
         guard !term.isEmpty, let subject = entry.subject?.trimmingCharacters(in: .whitespacesAndNewlines),
               subject.localizedCaseInsensitiveContains(term), !entry.title.localizedCaseInsensitiveContains(subject)
@@ -149,6 +166,35 @@ struct HistoryView: View {
         var local = calendar
         local.timeZone = timeZone
         return local
+    }
+}
+
+private struct HistoryRequest: Equatable {
+    let entries: [FocusEntry]
+    let term: String
+    let notesOnly: Bool
+    let calendar: Calendar
+}
+
+private struct HistoryResults {
+    let term: String
+    let notesOnly: Bool
+    let dates: [Date]
+    let byDay: [Date: [FocusEntry]]
+    let count: Int
+    let seconds: Int
+
+    init?(journal: Journal, request: HistoryRequest) {
+        guard !Task.isCancelled else { return nil }
+        term = request.term
+        notesOnly = request.notesOnly
+        let matches = journal.matchingSessions(query: request.term, notesOnly: request.notesOnly)
+        guard !Task.isCancelled else { return nil }
+        let ordered = matches.sorted { $0.startedAt > $1.startedAt }
+        byDay = Dictionary(grouping: ordered) { request.calendar.startOfDay(for: $0.startedAt) }
+        dates = byDay.keys.sorted(by: >)
+        count = matches.count
+        seconds = matches.reduce(0) { $0 + $1.seconds }
     }
 }
 
@@ -233,6 +279,16 @@ private struct SessionNoteEditor: View {
                 }
                 if let stretches = entry.recordedStretches, stretches.count > 1 {
                     RecordedIntervals(stretches: stretches)
+                }
+                if let context = entry.desktopContext {
+                    DisclosureGroup("Desktop details") {
+                        VStack(spacing: 10) {
+                            if let mood = context.mood { LabeledContent("Mood", value: "\(mood) of 10") }
+                            if let count = context.interruptions { LabeledContent("Interruptions", value: count.formatted()) }
+                        }
+                        .padding(.top, 8)
+                    }
+                    .tint(FocusStyle.slate)
                 }
             }
             .frame(maxWidth: 540, alignment: .leading)

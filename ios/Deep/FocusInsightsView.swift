@@ -133,13 +133,13 @@ struct FocusInsightsView: View {
             } else {
                 Section {
                     if typeSize.isAccessibilitySize {
-                        LabeledContent("Sessions", value: String(report.entries.count))
-                        LabeledContent("Active days", value: "\(report.activeDays) of \(report.dayCount)")
+                        LabeledContent("Sessions", value: report.entries.count.formatted())
+                        LabeledContent("Active days", value: "\(report.activeDays.formatted()) of \(report.dayCount.formatted())")
                     } else {
                         HStack {
-                            measure("Sessions", value: "\(report.entries.count)")
+                            measure("Sessions", value: report.entries.count.formatted())
                             Divider().padding(.vertical, 2)
-                            measure("Active days", value: "\(report.activeDays) of \(report.dayCount)")
+                            measure("Active days", value: "\(report.activeDays.formatted()) of \(report.dayCount.formatted())")
                         }.padding(.vertical, 3)
                     }
                     Button {
@@ -162,11 +162,11 @@ struct FocusInsightsView: View {
                         LabeledContent("Longest session", value: durationLabel(report.longest))
                         LabeledContent("Per active day", value: durationLabel(report.perActiveDay))
                         if report.knownTargets > 0 {
-                            LabeledContent("Ran to target", value: "\(report.reachedTarget) of \(report.knownTargets)")
+                            LabeledContent("Ran to target", value: "\(report.reachedTarget.formatted()) of \(report.knownTargets.formatted())")
                                 .accessibilityHint("Uses sessions with a recorded target, within 30 seconds of the planned duration.")
                         }
                         if let stretches = report.timerStretches {
-                            LabeledContent("In one stretch", value: "\(stretches.singleStretch) of \(stretches.sessions)")
+                            LabeledContent("In one stretch", value: "\(stretches.singleStretch.formatted()) of \(stretches.sessions.formatted())")
                                 .accessibilityIdentifier("insights.singleStretch")
                             if stretches.singleStretch < stretches.sessions, let id = stretches.longestSessionID {
                                 NavigationLink {
@@ -460,6 +460,7 @@ private struct InsightSessionList: View {
 private struct InsightSessionLink: View {
     let entry: FocusEntry
     var creditedSeconds: Int?
+    var showDesktopDetails = false
     let openFocus: () -> Void
 
     var body: some View {
@@ -472,6 +473,12 @@ private struct InsightSessionLink: View {
                     .font(.subheadline).foregroundStyle(FocusStyle.supportingText)
                 if let creditedSeconds, creditedSeconds < entry.seconds {
                     Text(entry.verifiedRuns == nil ? "About \(durationLabel(creditedSeconds)) in this hour" : "\(durationLabel(creditedSeconds)) in this hour")
+                        .font(.footnote).foregroundStyle(FocusStyle.supportingText)
+                }
+                if showDesktopDetails, let context = entry.desktopContext {
+                    let mood = context.mood.map { "Mood \($0)/10" }
+                    let interruptions = context.interruptions.map { $0 == 1 ? "1 interruption" : "\($0.formatted()) interruptions" }
+                    Text([mood, interruptions].compactMap { $0 }.joined(separator: " · "))
                         .font(.footnote).foregroundStyle(FocusStyle.supportingText)
                 }
             }
@@ -572,6 +579,16 @@ private struct InsightPatterns: View {
                     Text("Start and finish are the median of your active days in this period.")
                 }
             }
+            if let desktop = report.desktopPatterns {
+                Section {
+                    NavigationLink {
+                        DesktopSessionPatterns(patterns: desktop, openFocus: openFocus)
+                    } label: {
+                        InsightActionLabel(desktop.title, symbol: "desktopcomputer")
+                    }
+                    .accessibilityIdentifier("insights.desktop")
+                }
+            }
         }
         .navigationTitle("Focus patterns")
     }
@@ -588,5 +605,47 @@ private struct InsightPatterns: View {
         format.timeZone = calendar.timeZone
         let text = date.formatted(format)
         return minutes >= 1440 ? "\(text) (+\(minutes / 1440)d)" : text
+    }
+}
+
+private extension FocusInsights.DesktopPatterns {
+    var title: LocalizedStringKey {
+        if meanMood == nil { return "Interruptions" }
+        return interruptionsPerHour == nil ? "Recorded mood" : "Mood and interruptions"
+    }
+}
+
+private struct DesktopSessionPatterns: View {
+    let patterns: FocusInsights.DesktopPatterns
+    let openFocus: () -> Void
+
+    var body: some View {
+        List {
+            if let mood = patterns.meanMood {
+                Section {
+                    LabeledContent("Average mood", value: "\(mood.formatted(.number.precision(.fractionLength(0...1)))) of 10")
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("insights.desktop.mood")
+                } footer: {
+                    Text("Based on \(patterns.ratedSessions) mood ratings you saved on desktop.")
+                }
+            }
+            if let rate = patterns.interruptionsPerHour {
+                Section {
+                    let value = rate > 0 && rate < 0.05 ? "Under 0.1" : rate.formatted(.number.precision(.fractionLength(0...1)))
+                    LabeledContent("Interruptions per focus hour", value: value)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("insights.desktop.interruptions")
+                } footer: {
+                    Text("Uses \(patterns.countedSessions) desktop sessions of at least five minutes with a recorded count.")
+                }
+            }
+            Section("Recorded sessions") {
+                ForEach(patterns.entries) { entry in
+                    InsightSessionLink(entry: entry, showDesktopDetails: true, openFocus: openFocus)
+                }
+            }
+        }
+        .navigationTitle(patterns.title)
     }
 }
