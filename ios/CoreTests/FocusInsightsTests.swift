@@ -56,6 +56,20 @@ final class FocusInsightsTests: XCTestCase {
         }
     }
 
+    func testOffsetChangeAtQuarterToTheHourKeepsBothClockHours() throws {
+        var local = Calendar(identifier: .gregorian)
+        local.timeZone = try XCTUnwrap(TimeZone(identifier: "Pacific/Chatham"))
+        // In Chatham the clock moves between 02:45 and 03:45.
+        for (start, expected) in [("2026-09-26T13:45:00Z", [2: 900, 3: 900, 4: 900]),
+                                  ("2026-04-04T13:45:00Z", [2: 900, 3: 1800])] {
+            var saved = entry("a", start, 2700)
+            saved.runs = [FocusRun(start: saved.startedAt, end: saved.endedAt)]
+            let report = FocusInsights(entries: [saved], period: .week, now: saved.endedAt, calendar: local)
+            XCTAssertEqual(report.hourly.reduce(0, +), saved.seconds)
+            for (hour, seconds) in expected { XCTAssertEqual(report.hourly[hour], seconds) }
+        }
+    }
+
     func testTypicalDayUsesDailyMediansAndWaitsForEnoughHistory() {
         let entries = [entry("a", "2026-03-09T13:00:00Z", 3600), entry("b", "2026-03-09T18:00:00Z", 1800),
                        entry("c", "2026-03-10T13:00:00Z", 3600), entry("d", "2026-03-10T19:00:00Z", 1800),
@@ -211,6 +225,31 @@ final class FocusInsightsTests: XCTestCase {
         XCTAssertEqual(report.dayCount, 7)
         XCTAssertTrue(report.summary.contains("Ran to target · 1 of 1"))
         XCTAssertFalse(report.summary.localizedCaseInsensitiveContains("private"))
+    }
+
+    func testYearCardUsesLocalLeapDaysAndKeepsFutureDatesOutOfTheGrid() throws {
+        var local = calendar
+        local.firstWeekday = 2
+        let dates = ["2024-01-01T16:00:00Z", "2024-01-03T16:00:00Z", "2024-01-04T16:00:00Z",
+                     "2024-02-28T16:00:00Z", "2024-03-01T04:30:00Z"]
+        let entries = dates.enumerated().map { index, date in entry("s\(index)", date, 600 * (index + 1)) }
+        let now = at("2024-03-01T16:00:00Z")
+        let insights = FocusInsights(entries: entries, period: .year(2024), now: now, calendar: local)
+        let year = try XCTUnwrap(insights.yearCalendar)
+        XCTAssertEqual(year.firstRow, 0)
+        XCTAssertEqual(year.columns, 53)
+        XCTAssertEqual(year.months.count, 12)
+        XCTAssertEqual(year.secondsByDay.count, 61)
+        XCTAssertEqual(year.secondsByDay[59], 3000)
+        XCTAssertEqual(year.secondsByDay.last, 0)
+        XCTAssertEqual(year.secondsByDay.reduce(0, +), insights.seconds)
+        let card = FocusShareReport(insights, calendar: local, formatDuration: String.init)
+        XCTAssertEqual(card.monthLabels.count, 12)
+        XCTAssertTrue(card.summary.contains("Most in a day · 3000"))
+        XCTAssertNil(FocusInsights(entries: entries, period: .all, now: now, calendar: local).yearCalendar)
+        XCTAssertNil(FocusInsights(entries: Array(entries.prefix(4)), period: .year(2024), now: now, calendar: local).yearCalendar)
+        let finished = FocusInsights(entries: entries, period: .year(2024), now: at("2025-01-03T12:00:00Z"), calendar: local)
+        XCTAssertEqual(finished.yearCalendar?.secondsByDay.count, 366)
     }
 
     func testReimportEnrichesOldHistoryWithoutOverwritingEditedNotes() throws {

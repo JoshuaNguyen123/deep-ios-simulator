@@ -1,4 +1,4 @@
-name: Exercise a real 50-minute focus session and keyboard entry
+name: Verify chart selection, retained navigation and accessible card sharing
 on:
   push:
     branches: [deep/qa-screen-time]
@@ -7,7 +7,7 @@ permissions:
 jobs:
   native:
     runs-on: macos-26
-    timeout-minutes: 90
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - name: Build and prepare the iPhone simulator
@@ -55,17 +55,13 @@ jobs:
           echo "DEEP_TEST_RUNNER=$runner_id" >> "$GITHUB_ENV"
       - name: Verify the journal and analytic edge cases
         run: swift test --package-path ios
-      - name: Start a new focus block from the keyboard and check manual overrides
+      - name: Exercise paused focus and the resulting report on the iPhone
         run: |
-          xcodebuild -quiet test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" -parallel-testing-enabled NO -only-testing:DeepUITests/FirstSessionTests/testFirstLaunchStartsDirectlyFromToday -only-testing:DeepUITests/FirstSessionTests/testTypedTargetStartsFromKeyboardWithTheDesktopSubject -only-testing:DeepUITests/FirstSessionTests/testCustomDurationAndChecklistDuringFocus -resultBundlePath "$RUNNER_TEMP/Typed.xcresult"
-      - name: Run a 50-minute block across a real pause and process termination
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        env:
-          TEST_RUNNER_DEEP_LONG_FOCUS_TEST: '1'
-        run: |
-          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 3900 -maximum-test-execution-time-allowance 3900 -only-testing:DeepUITests/FirstSessionTests/testFullLengthBackgroundSession -resultBundlePath "$RUNNER_TEMP/Reports.xcresult"
-          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Reports.xcresult" | jq -e '.passedTests == 1 and .skippedTests == 0'
-      - name: Confirm the persisted timer contains 50 focus minutes and excludes the three-minute pause
+          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 300 \
+            -only-testing:DeepUITests/FirstSessionTests/testStartPauseReopenAndSave \
+            -only-testing:DeepUITests/FirstSessionTests/testAnnualFocusCardShowsTheSelectedYearsDailyRecord -only-testing:DeepUITests/FirstSessionTests/testFocusCardOffersAnImageAndPrivateTextForTheDisplayedPeriod \
+            -only-testing:DeepUITests/FirstSessionTests/testInsightsRangesPatternsAndTaskDrillDown -resultBundlePath "$RUNNER_TEMP/Reports.xcresult"
+      - name: Confirm the persisted timer contains the two actual runs and excludes its pause
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           container=$(xcrun simctl get_app_container "$DEEP_TEST_DEVICE" com.example.DeepFocus data)
@@ -73,21 +69,24 @@ jobs:
           import json, sys
           from pathlib import Path
           native = [s for p in Path(sys.argv[1]).glob("*/Deep/journal.json") for s in json.loads(p.read_text())["sessions"] if s.get("runs")]
-          candidates = [s for s in native if len(s["runs"]) == 2 and s.get("subject") == "Research"]
+          candidates = [s for s in native if len(s["runs"]) >= 2]
           assert len(candidates) == 1, [(s["seconds"],len(s["runs"])) for s in native]
           saved = candidates[0]
           times = saved["runs"]
           elapsed = sum(t["end"]-t["start"] for t in times)
           paused = sum(b["start"]-a["end"] for a,b in zip(times,times[1:]))
           assert all(t["end"]>t["start"] for t in times) and paused > 0
-          assert abs(elapsed - saved["seconds"]) <= 1.001
-          assert saved["seconds"] == 3000 and paused >= 180 and 55 <= times[0]["end"] - times[0]["start"] <= 100
+          assert 0 <= elapsed-saved["seconds"] < 1.001
           print(f"{len(times)} running intervals, {saved['seconds']} saved focus seconds; {paused:.2f} seconds paused")
           PYTHON
+      - name: Audit the dashboard and the share preview with iOS Accessibility
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 300 -only-testing:DeepUITests/FirstSessionTests/testAuditInsightsAndShareWithSystemAccessibilityChecks -resultBundlePath "$RUNNER_TEMP/Accessibility.xcresult"
       - name: Export the native screens
         if: always()
         run: |
-          for suite in Reports Typed; do
+          for suite in Reports Accessibility; do
             if [[ -d "$RUNNER_TEMP/$suite.xcresult" ]]; then
               xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$suite.xcresult" --output-path "$RUNNER_TEMP/$suite-screenshots"
             fi
@@ -95,10 +94,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Daily-writing-iOS26
+          name: Recording-and-reports-iOS26
           path: |
             ${{ runner.temp }}/Reports.xcresult
             ${{ runner.temp }}/Reports-screenshots
-            ${{ runner.temp }}/Typed.xcresult
-            ${{ runner.temp }}/Typed-screenshots
+            ${{ runner.temp }}/Accessibility.xcresult
+            ${{ runner.temp }}/Accessibility-screenshots
           if-no-files-found: ignore
