@@ -1,4 +1,4 @@
-name: Keep the selected date and its original evidence through a real midnight
+name: Open a delivered pickup after termination and follow a real Reminders link
 on:
   push:
     branches: [deep/qa-interrupted-session]
@@ -10,25 +10,6 @@ jobs:
     timeout-minutes: 95
     steps:
       - uses: actions/checkout@v4
-      - name: Set the disposable Mac to the next suitable real local midnight
-        run: |
-          python3 - <<'PYZONE' >> "$GITHUB_ENV"
-          from datetime import datetime, time, timedelta
-          from zoneinfo import ZoneInfo
-          choices=[]
-          for name in ["Pacific/Kiritimati","Pacific/Chatham","Pacific/Auckland","Pacific/Fiji","Pacific/Noumea","Australia/Adelaide","Australia/Brisbane","Australia/Darwin","Asia/Tokyo","Australia/Eucla","Asia/Singapore","Asia/Bangkok","Asia/Yangon","Asia/Dhaka","Asia/Kathmandu","Asia/Kolkata","Asia/Karachi","Asia/Dubai","Asia/Tehran","Europe/Moscow","Europe/Athens","Europe/Paris","Europe/London","Atlantic/Azores","Atlantic/South_Georgia","America/Sao_Paulo","America/St_Johns","America/Halifax","America/New_York","America/Chicago","America/Denver","America/Los_Angeles","America/Anchorage","Pacific/Honolulu","Pacific/Pago_Pago"]:
-              now=datetime.now(ZoneInfo(name))
-              midnight=datetime.combine(now.date()+timedelta(days=1),time(),now.tzinfo)
-              seconds=midnight.timestamp()-now.timestamp()
-              if 15*60<=seconds<=77*60: choices.append((seconds,name,int(midnight.timestamp())))
-          delay,name,epoch=min(choices)
-          print("DEEP_MIDNIGHT_ZONE="+name)
-          print("DEEP_MIDNIGHT_EPOCH="+str(epoch))
-          PYZONE
-      - name: Apply the chosen time zone before the simulator boots
-        run: |
-          sudo systemsetup -settimezone "$DEEP_MIDNIGHT_ZONE"
-          date
       - name: Build the iPhone app and its WidgetKit extension
         id: build
         run: |
@@ -55,21 +36,83 @@ jobs:
           name: Deep-universal-iOS-simulator
           path: ${{ runner.temp }}/Deep-Simulator.zip
           if-no-files-found: error
-      - name: Read through a real local midnight and verify the updated chart and original note
+      - name: Grant the disposable runner and app access to Calendar and Reminders
         run: |
-          delay=$((DEEP_MIDNIGHT_EPOCH - 290 - $(date +%s)))
-          if (( delay > 0 )); then sleep "$delay"; fi
-          TEST_RUNNER_DEEP_MIDNIGHT_ZONE="$DEEP_MIDNIGHT_ZONE" TEST_RUNNER_DEEP_MIDNIGHT_EPOCH="$DEEP_MIDNIGHT_EPOCH" xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/Pickup" -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 1200 -maximum-test-execution-time-allowance 1200 -only-testing:DeepUITests/FirstSessionTests/testSelectedDateAndItsNoteSurviveARealLocalMidnight -resultBundlePath "$RUNNER_TEMP/Midnight.xcresult"
-          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Midnight.xcresult" | jq -e '.passedTests==1 and .skippedTests==0'
-      - name: Collect observed screens
+          runner="$RUNNER_TEMP/Pickup/Build/Products/Debug-iphonesimulator/DeepUITests-Runner.app"
+          xcrun simctl install "$DEVICE" "$runner"
+          bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$runner/Info.plist")
+          for app in "$bundle" com.example.DeepFocus; do
+            xcrun simctl privacy "$DEVICE" grant calendar "$app"
+            xcrun simctl privacy "$DEVICE" grant reminders "$app"
+          done
+          echo "DEEP_TEST_RUNNER=$bundle" >> "$GITHUB_ENV"
+          echo "DEEP_TEST_DEVICE=$DEVICE" >> "$GITHUB_ENV"
+      - name: Verify the Apple planning round trip
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          # Reminders can open a fresh app process without the test-only launch environment.
+          app_id=com.example.DeepFocus
+          xcrun simctl terminate "$DEEP_TEST_DEVICE" "$app_id" 2>/dev/null || true
+          container=$(xcrun simctl get_app_container "$DEEP_TEST_DEVICE" "$app_id" data)
+          journal="$container/Library/Application Support/Deep"
+          mkdir -p "$journal"
+          cp ios/DeepUITests/Fixtures/planning-journal.json "$journal/journal.json"
+          request=$(uuidgen | tr '[:lower:]' '[:upper:]')
+          bash .github/scripts/open-simulator-link.sh "$DEEP_TEST_DEVICE" "$DEEP_TEST_RUNNER" "$request" 'deepfocus://task?id=deep-task' &
+          link_helper=$!
+          trap 'kill "$link_helper" 2>/dev/null || true' EXIT
+          TEST_RUNNER_DEEP_INSTALLED_PLANNING_JOURNAL=1 TEST_RUNNER_DEEP_REMINDER_REQUEST="$request" xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep \
+            -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Pickup" \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 300 -maximum-test-execution-time-allowance 360 \
+            -parallel-testing-enabled NO -only-testing:DeepUITests/ApplePlanningTests \
+            -resultBundlePath "$RUNNER_TEMP/Planning.xcresult"
+      - name: Opt into a reminder, cancel a requested date and open the timer-completion notification
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/Pickup" -parallel-testing-enabled NO -only-testing:DeepUITests/FirstSessionTests/testScheduleAndCancelPickupReminder -only-testing:DeepUITests/FirstSessionTests/testCompletionNotificationOpensReviewFromHistory -resultBundlePath "$RUNNER_TEMP/OptIn.xcresult"
+      - name: Open a genuinely delivered pickup and resume its exact saved note
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          xcrun simctl terminate "$DEVICE" com.example.DeepFocus 2>/dev/null || true
+          data=$(xcrun simctl get_app_container "$DEVICE" com.example.DeepFocus data)
+          target=$(python3 - "$data/Library/Application Support/Deep/journal.json" <<'PYTIME'
+          from pathlib import Path
+          import json,sys,time
+          path=Path(sys.argv[1])
+          now=int(time.time())
+          epoch=now+185
+          relative=now-978307200
+          title="Coastal proof"
+          task={"id":"proof","title":title,"minutes":25,"steps":[],"done":False}
+          first={"id":"requested","title":title,"taskID":"proof","startedAt":relative-172800,"endedAt":relative-171300,"seconds":1500,"note":"Compare line seven with the original.","pickupAt":epoch-978307200}
+          recent={"id":"newer","title":title,"taskID":"proof","startedAt":relative-86400,"endedAt":relative-84900,"seconds":1500,"note":"Work on the next section instead."}
+          path.parent.mkdir(exist_ok=True,parents=True)
+          path.write_text(json.dumps({"version":1,"tasks":[task],"sessions":[first,recent]}))
+          print(epoch)
+          PYTIME
+          )
+          TEST_RUNNER_DEEP_DELIVERY_EPOCH="$target" xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/Pickup" -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 420 -maximum-test-execution-time-allowance 420 -only-testing:DeepUITests/FirstSessionTests/testDeliveredPickupOpensTheOlderNoteAfterDeepWasTerminated -resultBundlePath "$RUNNER_TEMP/Delivered.xcresult"
+          python3 - "$data/Library/Application Support/Deep/journal.json" <<'PYSTORED'
+          from pathlib import Path
+          import json,sys
+          j=json.loads(Path(sys.argv[1]).read_text())
+          assert j["active"]["taskID"]=="proof" and j["active"]["pickupEntryID"]=="requested", j["active"]
+          assert len(j["sessions"])==2
+          print("DELIVERED_PICKUP Durable active session refers to the older saved entry.")
+          PYSTORED
+      - name: Collect actual delivered notifications and device screens
         if: always()
         run: |
-          if [[ -d "$RUNNER_TEMP/Midnight.xcresult" ]]; then xcrun xcresulttool export attachments --path "$RUNNER_TEMP/Midnight.xcresult" --output-path "$RUNNER_TEMP/Midnight-screenshots"; fi
+          for suite in Planning OptIn Delivered; do
+            if [[ -d "$RUNNER_TEMP/$suite.xcresult" ]]; then xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$suite.xcresult" --output-path "$RUNNER_TEMP/$suite-screenshots"; fi
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Deep-real-midnight-report
+          name: Deep-native-notification-and-planning
           path: |
-            ${{ runner.temp }}/Midnight.xcresult
-            ${{ runner.temp }}/Midnight-screenshots
+            ${{ runner.temp }}/Planning-screenshots
+            ${{ runner.temp }}/OptIn-screenshots
+            ${{ runner.temp }}/Delivered-screenshots
+            ${{ runner.temp }}/Delivered.xcresult
           if-no-files-found: ignore

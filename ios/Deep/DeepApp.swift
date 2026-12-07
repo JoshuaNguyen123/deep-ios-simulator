@@ -202,13 +202,7 @@ struct RootView: View {
         }
         .environmentObject(planning)
         .environmentObject(blocking)
-        .onChange(of: notifications.openedSessionID, initial: true) { _, id in
-            guard let id else { return }
-            notifications.openedSessionID = nil
-            guard !store.loadFailed, let focus = store.journal.active, id.isEmpty || id == focus.id else { return }
-            linkedTask = nil
-            tab = .focus
-        }
+        .onChange(of: notifications.openedSessionID) { _, _ in openPendingSession() }
         .onChange(of: screenTime.authorizationStatus) { previous, current in
             if previous == .approved && current != .approved { blocking.forgetRevokedSelection() }
             syncBlocking()
@@ -219,7 +213,7 @@ struct RootView: View {
         .onChange(of: notifications.openedPickupID) { _, _ in openPendingPickup() }
         .onChange(of: pickupEntries) { _, _ in syncPickups() }
         .onChange(of: store.loadFailed) { _, failed in
-            if !failed { syncPickups(); openPendingPickup() }
+            if !failed { syncPickups(); openPendingSession(); openPendingPickup() }
         }
         .sheet(item: $linkedTask) { task in
             TaskDetailsSheet(taskID: task.id, openFocus: {
@@ -235,6 +229,7 @@ struct RootView: View {
             reconcile()
             planning.refresh(store)
             openPendingURL()
+            openPendingSession()
             openPendingPickup()
             syncPickups()
         }
@@ -261,12 +256,21 @@ struct RootView: View {
             reconcile()
             planning.refresh(store)
             openPendingURL()
+            openPendingSession()
             openPendingPickup()
             syncPickups()
         } }
         .alert("Deep", isPresented: Binding(get: { store.message != nil }, set: { if !$0 { store.message = nil } })) {
             Button("OK") { store.message = nil }
         } message: { Text(store.message ?? "") }
+    }
+
+    private func openPendingSession() {
+        guard opened, scenePhase == .active, !store.loadFailed, let id = notifications.openedSessionID else { return }
+        notifications.openedSessionID = nil
+        guard let focus = store.journal.active, id.isEmpty || id == focus.id else { return }
+        linkedTask = nil
+        tab = .focus
     }
 
     private func openPendingPickup() {

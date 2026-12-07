@@ -1,5 +1,6 @@
 import Charts
 import SwiftUI
+import UIKit
 
 private extension InsightPeriod {
     func title(calendar: Calendar) -> String {
@@ -274,18 +275,6 @@ private struct InsightTimeline: View {
         return report.buckets.firstIndex { $0.date == selectedDate }
     }
 
-    private var chartSelection: Binding<String?> {
-        Binding {
-            selectedIndex.map { String($0) }
-        } set: { category in
-            guard let category, let index = Int(category), report.buckets.indices.contains(index) else {
-                selectedDate = nil
-                return
-            }
-            selectedDate = report.buckets[index].date
-        }
-    }
-
     var body: some View {
         let buckets = report.buckets
         let highlighted = selectedIndex
@@ -315,14 +304,22 @@ private struct InsightTimeline: View {
                 }
             }
             .chartYAxis { AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) }
-            .chartXSelection(value: chartSelection)
-            .chartGesture { proxy in
-                SpatialTapGesture().onEnded { proxy.selectXValue(at: $0.location.x) }
-                    .simultaneously(with: DragGesture(minimumDistance: 12).onChanged { drag in
-                        if abs(drag.translation.width) > abs(drag.translation.height) {
-                            proxy.selectXValue(at: drag.location.x)
+            .chartOverlay { proxy in
+                GeometryReader { geometry in
+                    if let frame = proxy.plotFrame {
+                        let plot = geometry[frame]
+                        ChartSelectionSurface { x in
+                            let point = min(max(x, 0), max(0, plot.width - 0.5))
+                            if let category = proxy.value(atX: point, as: String.self),
+                               let index = Int(category), buckets.indices.contains(index) {
+                                selectedDate = buckets[index].date
+                            }
                         }
-                    })
+                        .frame(width: plot.width, height: plot.height)
+                        .position(x: plot.midX, y: plot.midY)
+                        .accessibilityHidden(true)
+                    }
+                }
             }
             .frame(height: typeSize.isAccessibilitySize ? 156 : 126)
             .accessibilityLabel("Focused time by \(unitName)")
@@ -373,6 +370,52 @@ private struct InsightTimeline: View {
         report.dateLabel(date, compact: compact, calendar: calendar)
     }
 
+}
+
+private struct ChartSelectionSurface: UIViewRepresentable {
+    let select: (CGFloat) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(select: select) }
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        let coordinator = context.coordinator
+        let tap = UITapGestureRecognizer(target: coordinator, action: #selector(Coordinator.pick(_:)))
+        let pan = UIPanGestureRecognizer(target: coordinator, action: #selector(Coordinator.pick(_:)))
+        pan.maximumNumberOfTouches = 1
+        pan.delegate = coordinator
+        view.addGestureRecognizer(tap)
+        view.addGestureRecognizer(pan)
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {
+        context.coordinator.select = select
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var select: (CGFloat) -> Void
+        init(select: @escaping (CGFloat) -> Void) { self.select = select }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return true }
+            // Let the surrounding native list own a vertical swipe from the first touch.
+            let direction = pan.velocity(in: pan.view)
+            return abs(direction.x) > abs(direction.y)
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+            otherGestureRecognizer is UIPanGestureRecognizer
+        }
+
+        @objc func pick(_ recognizer: UIGestureRecognizer) {
+            switch recognizer.state {
+            case .began, .changed, .ended: select(recognizer.location(in: recognizer.view).x)
+            default: break
+            }
+        }
+    }
 }
 
 private extension FocusInsights {

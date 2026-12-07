@@ -184,7 +184,7 @@ private struct TodayFeature: View {
                 .accessibilityAddTraits(.isHeader).accessibilityFocused(headingFocus)
                 .accessibilityIdentifier("today.heading")
             if let draft {
-                TextField("Task name", text: draft, prompt: Text("e.g. Write outline 25m").foregroundColor(.white.opacity(0.75)))
+                TextField("Task name", text: draft, prompt: Text(typeSize.isAccessibilitySize ? "Task name" : "e.g. Write outline 25m").foregroundColor(.white.opacity(0.75)))
                     .font(.body).tint(.white)
                     .padding(.horizontal, 12).frame(minHeight: 44)
                     .background(.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
@@ -203,7 +203,14 @@ private struct TodayFeature: View {
                 : AnyLayout(HStackLayout(spacing: 12))
             layout {
                 Button { action(duration, duration) } label: {
-                    Label(actionTitle, systemImage: symbol).font(.headline)
+                    HStack(spacing: 8) {
+                        Image(systemName: symbol).accessibilityHidden(true)
+                        Text(actionTitle)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .font(.headline)
+                    .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : nil)
                 }
                 .nativeActionStyle().buttonBorderShape(.capsule).controlSize(.large)
                 .disabled(!canStart)

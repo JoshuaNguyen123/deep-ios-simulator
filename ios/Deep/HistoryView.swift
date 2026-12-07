@@ -65,14 +65,13 @@ struct HistoryView: View {
             .toolbar {
                 if !store.journal.sessions.isEmpty {
                     ToolbarItem(placement: .topBarLeading) {
-                        Button {
-                            notesOnly.toggle()
-                        } label: {
+                        Toggle(isOn: $notesOnly) {
                             Label("Only sessions with notes", systemImage: notesOnly ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
-                                .frame(minWidth: 44, minHeight: 44)
                         }
+                        .toggleStyle(.button)
+                        .tint(FocusStyle.slate)
                         .accessibilityValue(notesOnly ? "On" : "Off")
-                        .accessibilityAddTraits(notesOnly ? .isSelected : [])
+                        .accessibilityIdentifier("history.notesOnly")
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {

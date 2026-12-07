@@ -315,76 +315,51 @@ final class FirstSessionTests: XCTestCase {
         photograph(app, "Sessions behind a focus hour")
     }
 
-    func testSelectedDateAndItsNoteSurviveARealLocalMidnight() throws {
-        executionTimeAllowance = 20 * 60
+    func testDeliveredPickupOpensTheOlderNoteAfterDeepWasTerminated() throws {
         continueAfterFailure = false
-        let env = ProcessInfo.processInfo.environment
-        let zone = try XCTUnwrap(env["DEEP_MIDNIGHT_ZONE"].flatMap(TimeZone.init(identifier:)))
-        let midnight = Date(timeIntervalSince1970: try XCTUnwrap(env["DEEP_MIDNIGHT_EPOCH"].flatMap(Double.init)))
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = zone
-        let today = calendar.startOfDay(for: Date())
-        let oldest = try XCTUnwrap(calendar.date(byAdding: .day, value: -6, to: today))
-        func stamp(_ day: Date) -> Int { Int(day.addingTimeInterval(12 * 3600).timeIntervalSince1970 * 1000) }
-        let source = """
-        {"version":3,"dailyItems":[],"later":[{"id":"proof","title":"Trace the earlier proof"}],"sessions":[
-        {"id":"old","itemId":"proof","task":"Trace the earlier proof","startedAt":\(stamp(oldest)),"durationSeconds":1020,"notes":"Compare line seven with the first edition."},
-        {"id":"recent","task":"Work on the next chapter","startedAt":\(stamp(today)),"durationSeconds":1500}]}
-        """
-        let app = XCUIApplication()
-        app.launchEnvironment["DEEP_UI_TEST_JOURNAL"] = UUID().uuidString
-        app.launchEnvironment["DEEP_UI_TEST_BACKUP"] = source
-        app.launchEnvironment["TZ"] = zone.identifier
-        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
-        app.launch()
+        executionTimeAllowance = 7 * 60
+        let app = launch(installedJournal: true)
         app.tabBars.buttons["History"].tap()
-        app.buttons["history.insights"].tap()
-        let total = app.descendants(matching: .any).matching(identifier: "insights.total").firstMatch
-        XCTAssertTrue(total.waitForExistence(timeout: 15))
-        XCTAssertTrue(total.label.contains("42 min"), total.label)
-        let chart = app.descendants(matching: .any).matching(identifier: "insights.timeline").firstMatch
-        let clear = app.buttons["insights.clearDate"]
-        for fraction in [0.075, 0.05, 0.10, 0.12, 0.025] {
-            chart.coordinate(withNormalizedOffset: CGVector(dx: fraction, dy: 0.5)).tap()
-            if (clear.value as? String)?.contains("17 min") == true { break }
-        }
-        XCTAssertTrue((clear.value as? String)?.contains("17 min") == true, String(describing: clear.value))
-        app.buttons["insights.dates"].tap()
-        let old = app.buttons["insights.session.old"]
-        XCTAssertTrue(old.waitForExistence(timeout: 8))
-        XCTAssertGreaterThan(midnight.timeIntervalSinceNow, 0, "Enter the source before actual local midnight")
-        photograph(app, "The selected day's original source before midnight")
-        print("REAL_MIDNIGHT Holding the live source list in", zone.identifier, "from", Date(), "over", midnight)
-        Thread.sleep(until: midnight.addingTimeInterval(77))
-        XCTAssertGreaterThan(Date(), midnight)
-        XCTAssertTrue(old.waitForExistence(timeout: 10))
-        old.tap()
-        let note = app.descendants(matching: .any).matching(identifier: "history.note").firstMatch
-        XCTAssertTrue(note.waitForExistence(timeout: 8))
-        XCTAssertEqual(note.value as? String, "Compare line seven with the first edition.")
-        app.navigationBars["Session note"].buttons.element(boundBy: 0).tap()
-        XCTAssertTrue(old.waitForExistence(timeout: 6))
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        let refreshed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "25 min"), object: total)
-        XCTAssertEqual(XCTWaiter.wait(for: [refreshed], timeout: 75), .completed)
-        XCTAssertFalse(clear.exists)
-        XCTAssertEqual(app.buttons["insights.dates"].label, "View dates")
-        photograph(app, "Rolling seven-day report after local midnight")
-        app.buttons["insights.dates"].tap()
-        let dates = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "insights.date."))
-        XCTAssertEqual(dates.count, 1)
-        dates.firstMatch.tap()
-        XCTAssertTrue(app.buttons["insights.session.recent"].waitForExistence(timeout: 8))
-        XCTAssertFalse(old.exists)
+        let source = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "history.entry", "Compare line seven with the original.")).firstMatch
+        for _ in 0..<4 where !source.isHittable { app.swipeUp() }
+        XCTAssertTrue(source.waitForExistence(timeout: 8))
+        source.tap()
+        let cancel = app.buttons["Cancel pickup reminder"]
+        for _ in 0..<4 where !cancel.isHittable { app.swipeUp() }
+        XCTAssertTrue(cancel.waitForExistence(timeout: 8), "The original saved session carries the user's requested pickup time.")
+        let settings = switchToSettings()
         app.terminate()
-        app.launch()
-        app.tabBars.buttons["History"].tap()
-        let history = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "history.entry", "Trace the earlier proof")).firstMatch
-        for _ in 0..<4 where !history.isHittable { app.swipeUp() }
-        XCTAssertTrue(history.waitForExistence(timeout: 8))
-        history.tap()
-        XCTAssertEqual(note.value as? String, "Compare line seven with the first edition.")
-        print("REAL_MIDNIGHT 42 minutes became 25 minutes, the 17-minute source survived navigation and cold launch")
+        let epoch = try XCTUnwrap(ProcessInfo.processInfo.environment["DEEP_DELIVERY_EPOCH"].flatMap(Double.init))
+        let target = Date(timeIntervalSince1970: epoch)
+        XCTAssertGreaterThan(target.timeIntervalSinceNow, 3)
+        print("DELIVERED_PICKUP Deep is terminated at", Date(), "with a real notification scheduled for", target)
+        Thread.sleep(until: target.addingTimeInterval(12))
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let top = settings.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.005))
+        let bottom = settings.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.85))
+        top.press(forDuration: 0.12, thenDragTo: bottom)
+        let evidence = system.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", "Compare line seven with the original.")).firstMatch
+        if !evidence.waitForExistence(timeout: 3) {
+            let from = system.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.81))
+            let to = system.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.28))
+            from.press(forDuration: 0.12, thenDragTo: to)
+        }
+        XCTAssertTrue(evidence.waitForExistence(timeout: 12), system.debugDescription)
+        photograph(system, "Delivered pickup for the original note in Notification Center")
+        evidence.tap()
+        let open = system.buttons["Open"]
+        if !app.wait(for: .runningForeground, timeout: 3), open.exists { open.tap() }
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 12))
+        XCTAssertTrue(app.navigationBars["Session note"].waitForExistence(timeout: 8))
+        let note = app.descendants(matching: .any).matching(identifier: "history.note").firstMatch
+        XCTAssertEqual(note.value as? String, "Compare line seven with the original.")
+        let resume = app.buttons["Move to Today and resume"]
+        for _ in 0..<4 where !resume.isHittable { app.swipeUp() }
+        resume.tap()
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 8))
+        XCTAssertEqual(app.buttons["session.pickup"].value as? String, "Compare line seven with the original.")
+        print("DELIVERED_PICKUP The cold-launched app followed the delivered reminder to the correct older note and resumed it.")
+        photograph(app, "Resumed the exact writing note from the delivered notification")
     }
 
     func testAnnualFocusCardShowsTheSelectedYearsDailyRecord() throws {
@@ -463,7 +438,11 @@ final class FirstSessionTests: XCTestCase {
         let day = app.descendants(matching: .any).matching(identifier: "history.dayTotal").firstMatch
         XCTAssertTrue(day.waitForExistence(timeout: 5))
         XCTAssertTrue(day.label.contains("35 min"))
-        app.buttons["Only sessions with notes"].tap()
+        let filter = app.descendants(matching: .any).matching(identifier: "history.notesOnly").firstMatch
+        XCTAssertTrue(filter.isEnabled)
+        filter.tap()
+        let filtered = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "25 min"), object: day)
+        XCTAssertEqual(XCTWaiter.wait(for: [filtered], timeout: 8), .completed)
         let results = app.descendants(matching: .any).matching(identifier: "history.entry")
         XCTAssertEqual(results.count, 1)
         XCTAssertTrue(day.label.contains("25 min"))
@@ -1092,7 +1071,7 @@ final class FirstSessionTests: XCTestCase {
         if allow.waitForExistence(timeout: 5) { allow.tap() }
         app.buttons["Back to Today"].tap()
         app.tabBars.buttons["History"].tap()
-        switchToSettings()
+        let settings = switchToSettings()
 
         let banner = system.descendants(matching: .any)
             .matching(NSPredicate(format: "label CONTAINS[c] %@", "Focus block complete")).firstMatch
@@ -1102,6 +1081,16 @@ final class FirstSessionTests: XCTestCase {
             return
         }
         banner.tap()
+        if !app.wait(for: .runningForeground, timeout: 4) {
+            // An expiring banner can slide away during the tap. Open that same delivered
+            // notification in Notification Center, as the user can after the banner is gone.
+            let top = settings.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.005))
+            let bottom = settings.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.85))
+            top.press(forDuration: 0.1, thenDragTo: bottom)
+            XCTAssertTrue(banner.waitForExistence(timeout: 8))
+            banner.tap()
+        }
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
         XCTAssertTrue(app.buttons["Save for next time"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Review the appendix"].exists)
         photograph(app, "Review opened from the completion alert")

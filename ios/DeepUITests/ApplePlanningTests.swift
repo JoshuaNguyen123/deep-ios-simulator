@@ -40,12 +40,17 @@ final class ApplePlanningTests: XCTestCase {
         try events.save(event, span: .thisEvent)
 
         let app = XCUIApplication()
-        app.launchEnvironment["DEEP_UI_TEST_JOURNAL"] = UUID().uuidString
-        app.launchEnvironment["DEEP_UI_TEST_BACKUP"] = #"{"version":3,"dailyItems":[],"later":[{"id":"deep-task","title":"Sketch the outline","targetMinutes":25}],"sessions":[]}"#
+        if ProcessInfo.processInfo.environment["DEEP_INSTALLED_PLANNING_JOURNAL"] != "1" {
+            app.launchEnvironment["DEEP_UI_TEST_JOURNAL"] = UUID().uuidString
+            app.launchEnvironment["DEEP_UI_TEST_BACKUP"] = #"{"version":3,"dailyItems":[],"later":[{"id":"deep-task","title":"Sketch the outline","targetMinutes":25}],"sessions":[]}"#
+        }
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         app.buttons["Plan"].tap()
         let scope = app.segmentedControls.firstMatch
+        scope.buttons["Later"].tap()
+        XCTAssertTrue(app.staticTexts["Sketch the outline"].waitForExistence(timeout: 8),
+                      "The local task must exist in Deep before connecting its Reminders list.")
         scope.buttons["Tomorrow"].tap()
         let agenda = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Editorial review")).firstMatch
         XCTAssertFalse(agenda.exists)
