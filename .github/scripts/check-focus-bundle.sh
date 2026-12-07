@@ -19,6 +19,7 @@ group=$("$plist" -c 'Print :DeepAppGroup' "$app/Info.plist")
 test "$("$plist" -c 'Print :CFBundleIdentifier' "$monitor/Info.plist")" = "$bundle.FocusMonitor"
 test "$("$plist" -c 'Print :CFBundleIdentifier' "$widget/Info.plist")" = "$bundle.LockScreen"
 test "$("$plist" -c 'Print :DeepAppGroup' "$monitor/Info.plist")" = "$group"
+test "$("$plist" -c 'Print :DeepAppGroup' "$widget/Info.plist")" = "$group"
 test "$("$plist" -c 'Print :NSExtension:NSExtensionPointIdentifier' "$monitor/Info.plist")" = com.apple.deviceactivity.monitor-extension
 test "$("$plist" -c 'Print :NSExtension:NSExtensionPrincipalClass' "$monitor/Info.plist")" = DeepFocusMonitor.FocusMonitor
 for bundleFile in Deep.app DeepFocusMonitor.appex; do
@@ -27,3 +28,5 @@ for bundleFile in Deep.app DeepFocusMonitor.appex; do
   test "$("$plist" -c 'Print :com.apple.developer.family-controls' "$entitlements")" = true
   test "$("$plist" -c 'Print :com.apple.security.application-groups:0' "$entitlements")" = "$group"
 done
+widgetEntitlements="$intermediates/DeepLockScreen.build/DeepLockScreen.appex-Simulated.xcent"
+test "$("$plist" -c 'Print :com.apple.security.application-groups:0' "$widgetEntitlements")" = "$group"
