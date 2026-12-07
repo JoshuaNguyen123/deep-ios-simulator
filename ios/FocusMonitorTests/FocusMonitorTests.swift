@@ -154,3 +154,58 @@ final class FocusMonitorTests: XCTestCase {
         }
     }
 }
+
+#if targetEnvironment(simulator) && DEBUG
+final class DesktopJournalImportTests: XCTestCase {
+    @MainActor
+    func testLargeImportPreservesLiveEditsAndTheRunningTimer() async throws {
+        let key = UUID().uuidString
+        let previous = ProcessInfo.processInfo.environment["DEEP_UI_TEST_JOURNAL"]
+        setenv("DEEP_UI_TEST_JOURNAL", key, 1)
+        defer {
+            if let previous { setenv("DEEP_UI_TEST_JOURNAL", previous, 1) } else { unsetenv("DEEP_UI_TEST_JOURNAL") }
+            try? FileManager.default.removeItem(at: FileManager.default.temporaryDirectory.appendingPathComponent(key))
+        }
+        let store = JournalStore()
+        let now = Date()
+        XCTAssertTrue(store.change { journal in
+            journal.addTask(title: "Draft the introduction", minutes: 25, steps: [], startImmediately: true, now: now)
+            journal.sessions.append(FocusEntry(id:"desktop-0",taskID:nil,title:"Source note",startedAt:now.addingTimeInterval(-3600),
+                                              endedAt:now.addingTimeInterval(-3000),seconds:600,note:"Initial local wording"))
+        })
+        let activeID = try XCTUnwrap(store.journal.active?.id)
+        let records = (0..<40000).map { i in
+            #"{"id":"desktop-\#(i)","task":"Writing — Field study","startedAt":\#(1700000000000+i*3600000),"durationSeconds":600,"subject":"Writing","mood":7,"interruptions":1}"#
+        }
+        let data = Data(("{\"version\":3,\"dailyItems\":[],\"sessions\":[" + records.joined(separator:",") + "]}").utf8)
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(key).appendingPathComponent("desktop.json")
+        try data.write(to:file)
+        let started = ProcessInfo.processInfo.systemUptime
+        let importer = Task { await store.importBackup(file) }
+        let due = Date().addingTimeInterval(5)
+        while !store.importing && Date() < due { await Task.yield() }
+        XCTAssertTrue(store.importing)
+        var edits = 0
+        for i in 1...5 {
+            try await Task.sleep(nanoseconds:35_000_000)
+            guard store.importing else { break }
+            XCTAssertTrue(store.change { $0.updateSessionNote(id:"desktop-0",note:"Local revision \(i)") })
+            edits += 1
+        }
+        await importer.value
+        print("LIVE_IMPORT:",data.count,"file bytes;",edits,"saved edits during preparation;",ProcessInfo.processInfo.systemUptime-started,"seconds")
+        XCTAssertGreaterThan(edits,0)
+        XCTAssertEqual(store.journal.sessions.count,40000)
+        XCTAssertEqual(store.journal.active?.id,activeID)
+        XCTAssertTrue(store.message?.contains("Updated desktop details for 1 saved session") == true)
+        store.reload()
+        let old = try XCTUnwrap(store.journal.sessions.first { $0.id=="desktop-0" })
+        XCTAssertEqual(old.note,"Local revision \(edits)")
+        XCTAssertEqual(old.desktopContext?.mood,7)
+        XCTAssertEqual(old.desktopContext?.interruptions,1)
+        await store.importBackup(file)
+        XCTAssertEqual(store.journal.sessions.count,40000)
+        XCTAssertEqual(store.message,"Your journal is up to date with this backup.")
+    }
+}
+#endif

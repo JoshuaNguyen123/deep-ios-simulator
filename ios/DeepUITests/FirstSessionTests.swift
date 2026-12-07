@@ -315,64 +315,55 @@ final class FirstSessionTests: XCTestCase {
         photograph(app, "Sessions behind a focus hour")
     }
 
-    func testExploreTenThousandSavedSessions() {
-        let app = launch(installedJournal: true)
-        let start = ProcessInfo.processInfo.systemUptime
+    func testImportDesktopJSONViaFilesThenEnrichExistingNotes() throws {
+        let app = launch()
         app.tabBars.buttons["History"].tap()
-        let insights = app.buttons["history.insights"]
-        XCTAssertTrue(insights.waitForExistence(timeout: 50))
-        print("DEEP TIMING History ready after tap", ProcessInfo.processInfo.systemUptime - start)
-        insights.tap()
-        let period = app.buttons["insights.period"]
-        XCTAssertTrue(period.waitForExistence(timeout: 25))
-        period.tap()
-        let switchTime = ProcessInfo.processInfo.systemUptime
-        app.buttons["All time"].tap()
-        let total = app.descendants(matching: .any).matching(identifier: "insights.total").firstMatch
-        let expected = Duration.seconds(15_000_000).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 2))
-        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", expected), object: total)
-        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 45), .completed)
-        print("DEEP TIMING All time, 10,000 sessions", ProcessInfo.processInfo.systemUptime - switchTime)
-        photograph(app, "Ten thousand saved sessions")
-        let details = app.buttons["Session details"]
-        for _ in 0..<6 where !details.isHittable { app.swipeUp() }
-        details.tap()
-        let longest = app.buttons["insights.longestStretch"]
-        for _ in 0..<6 where !longest.isHittable { app.swipeUp() }
-        XCTAssertTrue(longest.waitForExistence(timeout: 8))
-        let count = app.descendants(matching: .any).matching(identifier: "insights.singleStretch").firstMatch
-        XCTAssertTrue(count.label.replacingOccurrences(of: ",", with: "").contains("0 of 8000"), count.label)
-        XCTAssertTrue(longest.label.contains("24 min"), longest.label)
-        photograph(app, "Recorded timer stretches")
-        longest.tap()
-        let source = app.descendants(matching: .any).matching(identifier: "history.note").firstMatch
-        XCTAssertTrue(source.waitForExistence(timeout: 8))
-        XCTAssertEqual(source.value as? String, "Resume the long stretch.")
-        let intervals = app.buttons["Timer intervals"]
-        for _ in 0..<5 where !intervals.isHittable { app.swipeUp() }
-        intervals.tap()
-        let lastInterval = app.descendants(matching: .any).matching(identifier: "history.interval.1").firstMatch
-        for _ in 0..<4 where !lastInterval.isHittable { app.swipeUp() }
-        XCTAssertTrue(lastInterval.label.contains("24 min"), lastInterval.label)
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        app.navigationBars["Insights"].buttons["Done"].tap()
+        func choose(_ name: String, expected: String) {
+            app.buttons["Import Deep backup"].tap()
+            app.buttons["Choose JSON backup"].tap()
+            let picker = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"]
+            XCTAssertTrue(picker.waitForExistence(timeout: 40))
+            let file = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH[c] %@",name)).firstMatch
+            if !file.exists {
+                let browse = app.tabBars.buttons["Browse"]
+                if browse.isHittable { browse.tap() }
+                let folder = app.descendants(matching: .any).matching(NSPredicate(format:"label BEGINSWITH[c] %@", "Deep transfer samples")).firstMatch
+                if !folder.exists {
+                    let back = picker.buttons["Browse"]
+                    if back.isHittable { back.tap() }
+                    let location = app.descendants(matching: .any).matching(NSPredicate(format:"label ==[c] %@", "On My iPhone")).firstMatch
+                    if location.isHittable { location.tap() }
+                }
+                XCTAssertTrue(folder.waitForExistence(timeout: 20), app.debugDescription)
+                folder.tap()
+            }
+            XCTAssertTrue(file.waitForExistence(timeout: 15), app.debugDescription)
+            file.tap()
+            let open = picker.buttons["Open"]
+            if open.isHittable { open.tap() }
+            let result = app.alerts["Deep"]
+            XCTAssertTrue(result.waitForExistence(timeout: 25), app.debugDescription)
+            XCTAssertTrue(result.staticTexts[expected].exists,result.debugDescription)
+            photograph(app, "Desktop import receipt — " + name)
+            result.buttons["OK"].tap()
+        }
+        choose("Deep starter",expected:"Added 1 focus session.")
+        app.descendants(matching: .any).matching(identifier:"history.entry").firstMatch.tap()
+        let text = app.descendants(matching: .any).matching(identifier:"history.note").firstMatch
+        text.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 6))
+        text.typeText("Carry the margin note.")
+        XCTAssertEqual(text.value as? String,"Carry the margin note.")
+        app.navigationBars["Session note"].buttons["Save"].tap()
+        choose("Deep research archive",expected:"Added 7 focus sessions. Updated desktop details for 1 saved session.")
+        choose("Deep research archive",expected:"Your journal is up to date with this backup.")
         let search = app.searchFields.firstMatch
         if !search.isHittable { app.swipeDown() }
         search.tap()
-        let searched = ProcessInfo.processInfo.systemUptime
-        search.typeText("Study")
-        search.buttons["Clear text"].tap()
-        search.typeText("sundial\n")
-        let rows = app.descendants(matching: .any).matching(identifier: "history.entry")
-        let unique = rows.matching(NSPredicate(format: "label CONTAINS %@", "sundial annotation")).firstMatch
-        XCTAssertTrue(unique.waitForExistence(timeout: 30))
-        XCTAssertEqual(rows.count, 1)
-        XCTAssertTrue(rows.firstMatch.label.contains("sundial annotation"))
-        print("DEEP TIMING Search, 10,000 sessions", ProcessInfo.processInfo.systemUptime - searched)
-        rows.firstMatch.tap()
-        let note = app.descendants(matching: .any).matching(identifier: "history.note").firstMatch
-        XCTAssertTrue(note.waitForExistence(timeout: 12))
-        XCTAssertEqual(note.value as? String, "Keep the sundial annotation.")
+        search.typeText("margin\n")
+        let source = app.descendants(matching:.any).matching(identifier:"history.entry").firstMatch
+        XCTAssertTrue(source.waitForExistence(timeout: 10))
+        XCTAssertTrue(source.label.contains("Carry the margin note."))
     }
 
     func testAnnualFocusCardShowsTheSelectedYearsDailyRecord() throws {

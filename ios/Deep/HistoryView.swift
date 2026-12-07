@@ -76,16 +76,20 @@ struct HistoryView: View {
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { showingImport = true } label: { Image(systemName: "square.and.arrow.down") }
-                        .accessibilityLabel("Import Deep backup")
+                    if store.importing {
+                        ProgressView().accessibilityLabel("Importing desktop backup")
+                    } else {
+                        Button { showingImport = true } label: { Image(systemName: "square.and.arrow.down") }
+                            .accessibilityLabel("Import Deep backup")
+                    }
                 }
             }
             .confirmationDialog("Import desktop tasks and focus history?", isPresented: $showingImport, titleVisibility: .visible) {
                 Button("Choose JSON backup") { choosingFile = true }
-            } message: { Text("Adds scheduled and Later tasks, their checklists, and saved focus sessions. Existing entries are kept.") }
+            } message: { Text("Adds scheduled and Later tasks, checklists and focus sessions. For existing sessions, Deep fills in missing desktop details and keeps your edits.") }
             .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.json]) { result in
                 switch result {
-                case let .success(url): store.importBackup(url)
+                case let .success(url): Task { await store.importBackup(url) }
                 case let .failure(error):
                     if (error as NSError).code != NSUserCancelledError { store.message = error.localizedDescription }
                 }

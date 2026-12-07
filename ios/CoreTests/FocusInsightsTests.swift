@@ -380,12 +380,16 @@ final class FocusInsightsTests: XCTestCase {
             """.utf8)
         }
         var journal = Journal()
-        _ = try journal.importDesktop(backup(#""mood":11,"interruptions":"unknown""#))
+        XCTAssertEqual(try journal.importDesktop(backup(#""mood":11,"interruptions":"unknown""#)).message, "Added 1 focus session.")
         XCTAssertNil(journal.sessions[0].desktopContext)
         _ = try journal.importDesktop(backup(#""mood":7,"interruptions":-1"#))
         journal.updateSessionNote(id: "a", note: "My revised pickup")
         XCTAssertEqual(journal.sessions[0].desktopContext, DesktopSessionContext(mood: 7, interruptions: nil))
-        XCTAssertEqual(try journal.importDesktop(backup(#""mood":4,"interruptions":0"#)).sessions, 0)
+        let enriched = try journal.importDesktop(backup(#""mood":4,"interruptions":0"#))
+        XCTAssertEqual(enriched.sessions, 0)
+        XCTAssertEqual(enriched.updatedSessions, 1)
+        XCTAssertEqual(enriched.message, "Updated desktop details for 1 saved session.")
+        XCTAssertEqual(try journal.importDesktop(backup(#""mood":4,"interruptions":0"#)).message, "Your journal is up to date with this backup.")
         let restored = try JSONDecoder().decode(Journal.self, from: JSONEncoder().encode(journal))
         XCTAssertEqual(restored.sessions[0].desktopContext, DesktopSessionContext(mood: 7, interruptions: 0))
         XCTAssertEqual(restored.sessions[0].note, "My revised pickup")
@@ -412,5 +416,16 @@ final class FocusInsightsTests: XCTestCase {
         let share = FocusShareReport(report, calendar: calendar, formatDuration: String.init)
         XCTAssertFalse(share.summary.localizedCaseInsensitiveContains("mood"))
         XCTAssertFalse(share.summary.localizedCaseInsensitiveContains("interruption"))
+    }
+
+    func testPreparingAnImportKeepsTheSourceAndEncodesOnlyAnActualChange() throws {
+        let data = Data(#"{"version":3,"dailyItems":[],"sessions":[{"id":"desktop","task":"Research","startedAt":1741615200000,"durationSeconds":600,"mood":7}]}"#.utf8)
+        let original = Journal()
+        let prepared = try original.preparingDesktopImport(data)
+        XCTAssertTrue(original.sessions.isEmpty)
+        XCTAssertEqual(prepared.result.sessions, 1)
+        let encoded = try XCTUnwrap(prepared.encoded)
+        XCTAssertEqual(try JSONDecoder().decode(Journal.self, from: encoded), prepared.journal)
+        XCTAssertNil(try prepared.journal.preparingDesktopImport(data).encoded)
     }
 }
