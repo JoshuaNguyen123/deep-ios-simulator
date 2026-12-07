@@ -354,6 +354,72 @@ final class FirstSessionTests: XCTestCase {
         for _ in 0..<4 where !card.isHittable { app.swipeDown() }
         XCTAssertTrue(card.isHittable)
     }
+    func testVerticalScrollOverTheChartAndHorizontalScrubbing() {
+        let day = Int(Date().addingTimeInterval(-86400).timeIntervalSince1970 * 1000)
+        let backup = """
+        {"version":3,"dailyItems":[],"sessions":[{"id":"work","task":"Write a review","startedAt":\(day),"durationSeconds":1500}]}
+        """
+        let app = launch(extraArguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXL"], backup: backup)
+        app.tabBars.buttons["History"].tap()
+        app.buttons["history.insights"].tap()
+        let chart = app.descendants(matching: .any).matching(identifier: "insights.timeline").firstMatch
+        XCTAssertTrue(chart.waitForExistence(timeout: 8))
+        let top = chart.frame.minY
+        let from = chart.coordinate(withNormalizedOffset: CGVector(dx: 0.52, dy: 0.8))
+        let to = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: from.screenPoint.x, dy: from.screenPoint.y - 220))
+        from.press(forDuration: 0.07, thenDragTo: to)
+        let moved = !chart.exists || chart.frame.minY < top - 25
+        XCTAssertTrue(moved, "The chart begins at \(top), then \(chart.frame.minY) after a vertical drag.")
+        let selection = app.buttons["insights.clearDate"]
+        XCTAssertFalse(selection.exists)
+        app.swipeDown()
+        XCTAssertTrue(chart.waitForExistence(timeout: 5))
+        let left = chart.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.45))
+        let right = chart.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.45))
+        left.press(forDuration: 0.1, thenDragTo: right)
+        XCTAssertTrue(selection.waitForExistence(timeout: 5))
+        selection.tap()
+        XCTAssertFalse(selection.exists)
+    }
+
+    func testAuditEverydayWritingAndReturningScreens() throws {
+        let app = launch()
+        let checks: XCUIAccessibilityAuditType = [.contrast, .hitRegion, .textClipped, .sufficientElementDescription]
+        continueAfterFailure = true
+        try XCTContext.runActivity(named: "Start on Today") { _ in
+            try app.performAccessibilityAudit(for: checks)
+        }
+        let title = app.textFields["today.quickTitle"]
+        title.tap()
+        title.typeText("Writing — Revise the introduction 25m\n")
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 8))
+        try XCTContext.runActivity(named: "Running focus timer") { _ in
+            try app.performAccessibilityAudit(for: checks)
+        }
+        app.buttons["Session options"].tap()
+        app.buttons["Finish session"].tap()
+        let field = app.descendants(matching: .any).matching(identifier: "review.nextStep").firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 8))
+        try XCTContext.runActivity(named: "Review unfinished work") { _ in
+            try app.performAccessibilityAudit(for: checks)
+        }
+        field.tap()
+        field.typeText("Compare paragraphs two and three.")
+        app.buttons["Save for next time"].tap()
+        app.tabBars.buttons["History"].tap()
+        let row = app.descendants(matching: .any).matching(identifier: "history.entry").firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 8))
+        try XCTContext.runActivity(named: "Read the saved writing session") { _ in
+            try app.performAccessibilityAudit(for: checks)
+        }
+        row.tap()
+        let note = app.descendants(matching: .any).matching(identifier: "history.note").firstMatch
+        XCTAssertTrue(note.waitForExistence(timeout: 8))
+        try XCTContext.runActivity(named: "Read the pickup note") { _ in
+            try app.performAccessibilityAudit(for: checks)
+        }
+    }
+
     func testNestedSessionNoteKeepsParagraphsAcrossColdLaunch() {
         let yesterday = Int(Date().addingTimeInterval(-86400).timeIntervalSince1970 * 1000)
         let backup = """
@@ -412,6 +478,35 @@ final class FirstSessionTests: XCTestCase {
         XCTAssertTrue(preview.label.contains("121 of 366"))
         XCTAssertFalse(preview.label.contains("Personal draft"))
         photograph(app, "Year in focus calendar")
+    }
+
+    func testDesktopSessionPatternsOpenTheSourceMoodAndInterruptionCount() throws {
+        let app = launch(backup: #"{"version":3,"exportedAt":"2026-12-07T10:22:14.552Z","sessions":[{"id":"desk-0","itemId":"chapter","startedAt":1795608000000,"endedAt":1795608400000,"durationSeconds":300,"subject":"Writing","task":"Writing — Private field study","sessionType":"focus","completed":true,"notes":null,"targetSeconds":1800,"interruptions":0,"mood":7},{"id":"desk-1","itemId":"chapter","startedAt":1795694400000,"endedAt":1795695100000,"durationSeconds":600,"subject":"Writing","task":"Writing — Private field study","sessionType":"focus","completed":true,"notes":null,"targetSeconds":1800,"interruptions":1,"mood":8},{"id":"desk-2","itemId":"chapter","startedAt":1795780800000,"endedAt":1795781800000,"durationSeconds":900,"subject":"Writing","task":"Writing — Private field study","sessionType":"focus","completed":true,"notes":null,"targetSeconds":1800,"interruptions":2,"mood":6},{"id":"desk-3","itemId":"chapter","startedAt":1795867200000,"endedAt":1795868500000,"durationSeconds":1200,"subject":"Writing","task":"Writing — Private field study","sessionType":"focus","completed":true,"notes":"Use the second example.","targetSeconds":1800,"interruptions":0,"mood":9},{"id":"desk-4","itemId":"chapter","startedAt":1795953600000,"endedAt":1795955200000,"durationSeconds":1500,"subject":"Writing","task":"Writing — Private field study","sessionType":"focus","completed":true,"notes":null,"targetSeconds":1800,"interruptions":1,"mood":8},{"id":"desk-5","itemId":"chapter","startedAt":1796040000000,"endedAt":1796041900000,"durationSeconds":1800,"subject":"Writing","task":"Writing — Private field study","sessionType":"focus","completed":true,"notes":null,"targetSeconds":1800,"interruptions":2,"mood":null},{"id":"desk-6","itemId":"chapter","startedAt":1796126400000,"endedAt":1796128600000,"durationSeconds":2100,"subject":"Writing","task":"Writing — Private field study","sessionType":"focus","completed":true,"notes":null,"targetSeconds":1800,"interruptions":0,"mood":5},{"id":"desk-7","itemId":"chapter","startedAt":1796212800000,"endedAt":1796215300000,"durationSeconds":2400,"subject":"Writing","task":"Writing — Private field study","sessionType":"focus","completed":true,"notes":null,"targetSeconds":1800,"interruptions":1,"mood":7}],"dailyItems":[],"calendarEvents":[],"goals":[],"routines":[],"later":[],"settings":{}}"#)
+        app.tabBars.buttons["History"].tap()
+        app.buttons["history.insights"].tap()
+        app.buttons["insights.period"].tap()
+        app.buttons["All time"].tap()
+        let patterns = app.buttons["Focus patterns"]
+        for _ in 0..<4 where !patterns.isHittable { app.swipeUp() }
+        patterns.tap()
+        let desktop = app.buttons["insights.desktop"]
+        for _ in 0..<8 where !desktop.isHittable { app.swipeUp() }
+        desktop.tap()
+        let mood = app.descendants(matching: .any).matching(identifier: "insights.desktop.mood").firstMatch
+        let rate = app.descendants(matching: .any).matching(identifier: "insights.desktop.interruptions").firstMatch
+        XCTAssertTrue(mood.waitForExistence(timeout: 6))
+        XCTAssertTrue(mood.label.contains("7.1"), mood.label)
+        XCTAssertTrue(rate.label.contains("2.3"), rate.label)
+        photograph(app, "Private desktop session patterns")
+        let source = app.buttons["insights.session.desk-3"]
+        for _ in 0..<5 where !source.isHittable { app.swipeUp() }
+        XCTAssertTrue(source.label.contains("Mood 9/10"))
+        source.tap()
+        let details = app.buttons["Desktop details"]
+        for _ in 0..<4 where !details.isHittable { app.swipeUp() }
+        details.tap()
+        let rating = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "9 of 10")).firstMatch
+        XCTAssertTrue(rating.waitForExistence(timeout: 5))
     }
 
     func testHistoryFindsPickupNotesAndFiltersTheTotal() {

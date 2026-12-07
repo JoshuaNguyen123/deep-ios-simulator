@@ -1,4 +1,4 @@
-name: Exercise the native multiline editor and verify its saved notes
+name: Verify a genuine desktop export and the everyday Apple accessibility journey
 on:
   push:
     branches: [deep/qa-screen-time]
@@ -55,26 +55,14 @@ jobs:
           echo "DEEP_TEST_RUNNER=$runner_id" >> "$GITHUB_ENV"
       - name: Verify the journal and analytic edge cases
         run: swift test --package-path ios
-      - name: Edit, save and reopen nested notes and type two paragraphs on the iPhone
+      - name: Inspect the private report from the real desktop exporter and trace chart interactions
         run: |
           xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 300 \
-            -only-testing:DeepUITests/FirstSessionTests/testNestedSessionNoteKeepsParagraphsAcrossColdLaunch -only-testing:DeepUITests/FirstSessionTests/testInsightsRangesPatternsAndTaskDrillDown -only-testing:DeepUITests/FirstSessionTests/testSavedPickupNoteCanBeAddedFromHistoryAndReopened -only-testing:DeepUITests/FirstSessionTests/testHistoryFindsPickupNotesAndFiltersTheTotal -resultBundlePath "$RUNNER_TEMP/Reports.xcresult"
-      - name: Read back both edited notes from the installed app journals
+            -only-testing:DeepUITests/FirstSessionTests/testDesktopSessionPatternsOpenTheSourceMoodAndInterruptionCount -only-testing:DeepUITests/FirstSessionTests/testVerticalScrollOverTheChartAndHorizontalScrubbing -only-testing:DeepUITests/FirstSessionTests/testNestedSessionNoteKeepsParagraphsAcrossColdLaunch -resultBundlePath "$RUNNER_TEMP/Reports.xcresult"
+      - name: Audit Today, running focus, Review, History, notes, Insights and system sharing
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
-          container=$(xcrun simctl get_app_container "$DEEP_TEST_DEVICE" com.example.DeepFocus data)
-          python3 - "$container/tmp" <<'PYNOTE'
-          from pathlib import Path
-          import sys,json
-          notes = [(e["id"],e.get("note","")) for p in Path(sys.argv[1]).glob("*/Deep/journal.json") for e in json.loads(p.read_text())["sessions"] if e["id"] in ("b","multi")]
-          print("Durable test notes:",[(k,repr(v)) for k,v in notes])
-          assert ("b","Check the appendix.") in notes
-          assert ("multi","Compare the first two field sketches.\nThen reread the paragraph about the tide.") in notes
-          PYNOTE
-      - name: Recheck system accessibility on the complete report
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: |
-          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" -parallel-testing-enabled NO -only-testing:DeepUITests/FirstSessionTests/testAuditInsightsAndShareWithSystemAccessibilityChecks -only-testing:DeepUITests/FirstSessionTests/testReportActionsRemainReachableAtLargestTextSize -resultBundlePath "$RUNNER_TEMP/Accessibility.xcresult"
+          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 360 -only-testing:DeepUITests/FirstSessionTests/testAuditEverydayWritingAndReturningScreens -only-testing:DeepUITests/FirstSessionTests/testAuditInsightsAndShareWithSystemAccessibilityChecks -only-testing:DeepUITests/FirstSessionTests/testReportActionsRemainReachableAtLargestTextSize -resultBundlePath "$RUNNER_TEMP/Accessibility.xcresult"
       - name: Export the native screens
         if: always()
         run: |

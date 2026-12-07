@@ -234,6 +234,16 @@ private struct SessionNoteEditor: View {
                 if let stretches = entry.recordedStretches, stretches.count > 1 {
                     RecordedIntervals(stretches: stretches)
                 }
+                if let context = entry.desktopContext {
+                    DisclosureGroup("Desktop details") {
+                        VStack(spacing: 10) {
+                            if let mood = context.mood { LabeledContent("Mood", value: "\(mood) of 10") }
+                            if let count = context.interruptions { LabeledContent("Interruptions", value: count.formatted()) }
+                        }
+                        .padding(.top, 8)
+                    }
+                    .tint(FocusStyle.slate)
+                }
             }
             .frame(maxWidth: 540, alignment: .leading)
             .padding(.horizontal, 24).padding(.top, 12).padding(.bottom, 32)

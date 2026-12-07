@@ -81,6 +81,11 @@ struct FocusStretch: Equatable {
     let seconds: Int
 }
 
+struct DesktopSessionContext: Codable, Equatable {
+    var mood: Int?
+    var interruptions: Int?
+}
+
 struct FocusEntry: Codable, Identifiable, Equatable {
     var id: String
     var taskID: String?
@@ -93,6 +98,7 @@ struct FocusEntry: Codable, Identifiable, Equatable {
     var targetSeconds: Int? = nil
     var subject: String? = nil
     var runs: [FocusRun]? = nil
+    var desktopContext: DesktopSessionContext? = nil
 
     var verifiedRuns: [FocusRun]? {
         guard let runs, !runs.isEmpty else { return nil }
