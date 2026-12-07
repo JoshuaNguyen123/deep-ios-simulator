@@ -11,6 +11,7 @@ struct HistoryView: View {
     @Environment(\.calendar) private var calendar
     @Environment(\.timeZone) private var timeZone
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.scenePhase) private var scenePhase
     @State private var choosingFile = false
     @State private var pickedBackup: URL?
     @State private var showingImport = false
@@ -51,8 +52,11 @@ struct HistoryView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .navigationTitle("History")
-            .onChange(of: path) { _, next in
+            .onChange(of: path) { previous, next in
                 if !next.isEmpty { showingInsights = false }
+                if next.isEmpty, scenePhase == .active, let id = previous.last {
+                    InterruptedHistoryEdit.discard(id)
+                }
             }
             .onChange(of: isVisible) { _, visible in
                 if !visible { showingInsights = false }
@@ -64,7 +68,7 @@ struct HistoryView: View {
                 }
             }
             .navigationDestination(for: String.self) { id in
-                SessionNoteDestination(entryID: id, openFocus: openFocus)
+                SessionNoteDestination(entryID: id, openFocus: openFocus, discardsOnDisappear: false)
             }
             .toolbar {
                 if !store.journal.sessions.isEmpty {
@@ -237,10 +241,11 @@ struct SessionNoteDestination: View {
     @EnvironmentObject private var store: JournalStore
     let entryID: String
     let openFocus: () -> Void
+    var discardsOnDisappear = true
 
     var body: some View {
         if let entry = store.journal.sessions.first(where: { $0.id == entryID }) {
-            SessionNoteEditor(entry: entry, openFocus: openFocus).id(entry.id)
+            SessionNoteEditor(entry: entry, openFocus: openFocus, discardsOnDisappear: discardsOnDisappear).id(entry.id)
         } else {
             ContentUnavailableView("Session unavailable", systemImage: "clock")
         }
@@ -251,6 +256,12 @@ enum InterruptedHistoryEdit {
     static let entryKey = "deep.historyNoteDraft.entry"
 
     static func textKey(_ id: String) -> String { "deep.historyNoteDraft.text." + id }
+
+    static func discard(_ id: String) {
+        let defaults = UserDefaults.standard
+        defaults.removeObject(forKey: textKey(id))
+        if defaults.string(forKey: entryKey) == id { defaults.removeObject(forKey: entryKey) }
+    }
 
     static func entry(in journal: Journal) -> String? {
         let defaults = UserDefaults.standard
@@ -272,9 +283,12 @@ private struct SessionNoteEditor: View {
 
     let openFocus: () -> Void
 
-    init(entry: FocusEntry, openFocus: @escaping () -> Void) {
+    let discardsOnDisappear: Bool
+
+    init(entry: FocusEntry, openFocus: @escaping () -> Void, discardsOnDisappear: Bool) {
         self.entry = entry
         self.openFocus = openFocus
+        self.discardsOnDisappear = discardsOnDisappear
         _draft = AppStorage(InterruptedHistoryEdit.textKey(entry.id))
     }
 
@@ -292,8 +306,7 @@ private struct SessionNoteEditor: View {
     }
 
     private func clearDraft() {
-        draft = nil
-        if editingID == entry.id { editingID = nil }
+        InterruptedHistoryEdit.discard(entry.id)
     }
 
     var body: some View {
@@ -371,8 +384,8 @@ private struct SessionNoteEditor: View {
         .navigationTitle("Session note")
         .navigationBarTitleDisplayMode(.inline)
         .onDisappear {
-            // Back discards an edit. Leaving the app keeps the draft for a cold return.
-            if scenePhase == .active { clearDraft() }
+            // History owns its Back action. A tab switch can cover the same note without popping it.
+            if discardsOnDisappear && scenePhase == .active { clearDraft() }
         }
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {

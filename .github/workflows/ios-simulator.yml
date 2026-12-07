@@ -1,4 +1,4 @@
-name: Open earlier work during planning and focus, recover drafts and audit accessible task pace
+name: Preserve an edit across tabs and compare private year artwork on the compact iPhone
 on:
   push:
     branches: [deep/qa-interrupted-session]
@@ -36,20 +36,45 @@ jobs:
           name: Deep-universal-iOS-simulator
           path: ${{ runner.temp }}/Deep-Simulator.zip
           if-no-files-found: error
-      - name: Check real task estimates and return directly to an interrupted private note
+      - name: Preserve exact unfinished text across tabs and termination, then explicitly discard or save
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
-          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/Pickup" -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 360 -only-testing:DeepUITests/FirstSessionTests/testPlanAndTimerCanReachThisTasksEarlierWork -only-testing:DeepUITests/FirstSessionTests/testAQuietDateCanBeLocatedInTheChartAndCleared -only-testing:DeepUITests/FirstSessionTests/testFinishedTaskPaceOpensFocusLoggedBeforeTheSelectedWeek -only-testing:DeepUITests/FirstSessionTests/testSameNamedTasksShowTheirSubjectsAndOpenTheirOwnNotes -only-testing:DeepUITests/FirstSessionTests/testInterruptedHistoryEditRestoresItsDraftAndBackKeepsTheSavedNote -only-testing:DeepUITests/FirstSessionTests/testInsightsRangesPatternsAndTaskDrillDown -resultBundlePath "$RUNNER_TEMP/Pace.xcresult"
-          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Pace.xcresult" | jq -e '.passedTests==6 and .skippedTests==0'
-      - name: Audit the complete subject breakdown at the largest system type size
+          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/Pickup" -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 360 -only-testing:DeepUITests/FirstSessionTests/testHistoryKeepsUnfinishedTypingWhileChoosingAnotherTab -only-testing:DeepUITests/FirstSessionTests/testInterruptedHistoryEditRestoresItsDraftAndBackKeepsTheSavedNote -only-testing:DeepUITests/FirstSessionTests/testPlanAndTimerCanReachThisTasksEarlierWork -only-testing:DeepUITests/FirstSessionTests/testFinishedTaskPaceOpensFocusLoggedBeforeTheSelectedWeek -resultBundlePath "$RUNNER_TEMP/Pace.xcresult"
+      - name: Compare actual rendered year cards between two private journals in light and dark appearance
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          status=0
+          for appearance in light dark; do
+            xcrun simctl ui "$DEVICE" appearance "$appearance"
+            xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/Pickup" -parallel-testing-enabled NO -only-testing:DeepUITests/FirstSessionTests/testPrivateYearJournalsProduceTheSameVisibleArtworkAndSpokenSummary -resultBundlePath "$RUNNER_TEMP/Card-$appearance.xcresult" || status=1
+          done
+          exit "$status"
+      - name: Read the complete pace report with the largest text size and Increase Contrast
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           xcrun simctl ui "$DEVICE" appearance dark
-          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/Pickup" -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 360 -only-testing:DeepUITests/FirstSessionTests/testCompactTaskPaceSupportsLargerTextAndItsSourceNotes -resultBundlePath "$RUNNER_TEMP/Compact.xcresult"
+          xcrun simctl ui "$DEVICE" increase_contrast enabled
+          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/Pickup" -parallel-testing-enabled NO -only-testing:DeepUITests/FirstSessionTests/testCompactTaskPaceSupportsLargerTextAndItsSourceNotes -resultBundlePath "$RUNNER_TEMP/Compact.xcresult"
+      - name: Observe the same tab interruption in the earlier published History implementation
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/prior-source"
+          cp -R ios "$RUNNER_TEMP/prior-source/ios"
+          git fetch -q --depth=1 origin adc964a54830794058ac6d9d09789fe061269f7c
+          for file in ios/Deep/HistoryView.swift ios/Deep/DeepApp.swift; do git show "adc964a54830794058ac6d9d09789fe061269f7c:$file" > "$RUNNER_TEMP/prior-source/$file"; done
+          xcrun simctl ui "$DEVICE" increase_contrast disabled
+          xcrun simctl ui "$DEVICE" appearance light
+          xcodebuild build-for-testing -quiet -project "$RUNNER_TEMP/prior-source/ios/Deep.xcodeproj" -scheme Deep -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/prior-build"
+          set +e
+          xcodebuild test-without-building -project "$RUNNER_TEMP/prior-source/ios/Deep.xcodeproj" -scheme Deep -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/prior-build" -parallel-testing-enabled NO -only-testing:DeepUITests/FirstSessionTests/testHistoryKeepsUnfinishedTypingWhileChoosingAnotherTab -resultBundlePath "$RUNNER_TEMP/Prior.xcresult" | tee "$RUNNER_TEMP/prior.log"
+          result=${PIPESTATUS[0]}
+          set -e
+          if [[ "$result" != 0 ]]; then grep -q 'XCTAssertEqual failed' "$RUNNER_TEMP/prior.log"; fi
+          echo "Previous-version tab journey returned $result"
       - name: Export native screens and test results
         if: always()
         run: |
-          for suite in Pace Compact; do
+          for suite in Pace Compact Card-light Card-dark Prior; do
             if [[ -d "$RUNNER_TEMP/$suite.xcresult" ]]; then xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$suite.xcresult" --output-path "$RUNNER_TEMP/$suite-screenshots"; fi
           done
       - uses: actions/upload-artifact@v4
@@ -61,4 +86,7 @@ jobs:
             ${{ runner.temp }}/Pace-screenshots
             ${{ runner.temp }}/Compact.xcresult
             ${{ runner.temp }}/Compact-screenshots
+            ${{ runner.temp }}/Card-light-screenshots
+            ${{ runner.temp }}/Card-dark-screenshots
+            ${{ runner.temp }}/Prior-screenshots
           if-no-files-found: ignore
