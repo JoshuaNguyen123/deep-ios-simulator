@@ -385,6 +385,67 @@ final class FirstSessionTests: XCTestCase {
         photograph(app, "Resumed the exact writing note from the delivered notification")
     }
 
+    func testChooseCopySavedByAppleFilesAndReopenFromRecents() throws {
+        let library = XCUIApplication(bundleIdentifier: "org.example.deepqa.TransferLibrary")
+        library.launch()
+        let export = library.buttons["Save Deep research archive"]
+        XCTAssertTrue(export.waitForExistence(timeout: 12))
+        export.tap()
+        let savePicker = library.navigationBars["FullDocumentManagerViewControllerNavigationBar"]
+        let save = savePicker.buttons["Save"]
+        XCTAssertTrue(save.waitForExistence(timeout: 45), library.debugDescription)
+        photograph(library,"Apple Files destination for the creator archive")
+        save.tap()
+        let replace = library.alerts.buttons["Replace"]
+        if replace.waitForExistence(timeout: 2) { replace.tap() }
+        XCTAssertTrue(export.waitForExistence(timeout: 10))
+        library.terminate()
+        let app = launch()
+        for expected in ["Added 8 focus sessions.", "Your journal is up to date with this backup."] {
+            app.tabBars.buttons["History"].tap()
+            app.buttons["Import Deep backup"].tap()
+            let picker = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"]
+            XCTAssertTrue(picker.waitForExistence(timeout: 45))
+            let file = app.cells.matching(NSPredicate(format:"label BEGINSWITH[c] %@", "Saved Deep research archive")).firstMatch
+            if !file.exists {
+                let recent = app.tabBars.buttons["Recents"]
+                if recent.isHittable { recent.tap() }
+            }
+            if !file.waitForExistence(timeout: 4) {
+                let browse = app.tabBars.buttons["Browse"]
+                if browse.isHittable { browse.tap() }
+                let local = app.descendants(matching:.any).matching(NSPredicate(format:"label ==[c] %@", "On My iPhone")).firstMatch
+                if !local.isHittable && picker.buttons["Browse"].isHittable { picker.buttons["Browse"].tap() }
+                if local.isHittable { local.tap() }
+                if !file.exists {
+                    let downloads = app.cells.matching(NSPredicate(format:"label BEGINSWITH[c] %@", "Downloads")).firstMatch
+                    if downloads.isHittable { downloads.tap() }
+                }
+            }
+            XCTAssertTrue(file.waitForExistence(timeout: 20),app.debugDescription)
+            photograph(app,"Saved JSON immediately before tapping")
+            let filename = file.staticTexts.matching(NSPredicate(format:"label BEGINSWITH[c] %@", "Saved Deep research archive")).firstMatch
+            if filename.isHittable { filename.tap() } else { file.tap() }
+            let result = app.alerts["Deep"]
+            if !result.waitForExistence(timeout: 5), picker.exists {
+                let open = picker.buttons["Open"]
+                if open.isHittable { open.tap() }
+                else if file.isHittable {
+                    file.press(forDuration: 1.2)
+                    photograph(app,"Available native document actions")
+                    let use = app.buttons.matching(NSPredicate(format:"label ==[c] %@", "Open")).firstMatch
+                    if use.isHittable { use.tap() }
+                }
+            }
+            XCTAssertTrue(result.waitForExistence(timeout: 20),app.debugDescription)
+            XCTAssertTrue(result.staticTexts[expected].exists,result.debugDescription)
+            result.buttons["OK"].tap()
+            XCTAssertGreaterThan(app.buttons.matching(identifier:"history.entry").count,1)
+            app.terminate()
+            app.launch()
+        }
+    }
+
     func testImportOriginalDesktopFileFirstAndAgainAfterColdLaunch() throws {
         let app = launch()
         app.tabBars.buttons["History"].tap()

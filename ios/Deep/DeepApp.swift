@@ -73,11 +73,13 @@ final class JournalStore: ObservableObject {
     }
 
     func importBackup(_ url: URL) async {
+        NSLog("DEEP_FILE_DIAG import starting %@ busy %d failed %d", url.lastPathComponent, importing, loadFailed)
         guard !importing, !loadFailed else { return }
         importing = true
         defer { importing = false }
         do {
             let data = try await Task.detached(priority: .userInitiated) { try Self.readBackup(url) }.value
+            NSLog("DEEP_FILE_DIAG archive read %d", data.count)
             while !loadFailed && !Task.isCancelled {
                 let original = journal
                 let prepared = try await Task.detached(priority: .userInitiated) { try original.preparingDesktopImport(data) }.value
@@ -85,6 +87,7 @@ final class JournalStore: ObservableObject {
                 // A note, timer or plan can change while a large desktop journal is being prepared.
                 guard journal == original else { continue }
                 if let encoded = prepared.encoded { try commit(prepared.journal, encoded: encoded) }
+                NSLog("DEEP_FILE_DIAG imported %@", prepared.result.message)
                 message = prepared.result.message
                 return
             }
@@ -95,6 +98,7 @@ final class JournalStore: ObservableObject {
 
     private nonisolated static func readBackup(_ url: URL) throws -> Data {
         let scoped = url.startAccessingSecurityScopedResource()
+        NSLog("DEEP_FILE_DIAG security scope %d", scoped)
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         var error: NSError?
         var result: Result<Data, Error>?

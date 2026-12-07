@@ -6,20 +6,44 @@ bundle="$dir/Library.app"
 mkdir -p "$bundle"
 cat > "$dir/Library.swift" <<'SWIFT'
 import SwiftUI
+struct ExportDocument: Identifiable {
+    let url: URL
+    var id: URL { url }
+}
+struct SaveBackup: UIViewControllerRepresentable {
+    let document: ExportDocument
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        UIDocumentPickerViewController(forExporting: [document.url], asCopy: true)
+    }
+    func updateUIViewController(_ viewController: UIDocumentPickerViewController, context: Context) { }
+}
 @main struct TransferLibrary: App {
     @State private var status = "Preparing backups"
+    @State private var export: ExportDocument?
+    private let names = ["Deep starter", "Deep research archive"]
     var body: some Scene {
         WindowGroup {
-            Text(status).task {
+            VStack(spacing: 24) {
+                Text(status)
+                ForEach(names, id: \.self) { name in
+                    Button("Save " + name) {
+                        let temp = FileManager.default.temporaryDirectory.appendingPathComponent("Saved " + name + ".json")
+                        let source = Bundle.main.url(forResource: name, withExtension: "json")!
+                        do {
+                            if !FileManager.default.fileExists(atPath: temp.path) { try FileManager.default.copyItem(at:source,to:temp) }
+                            export = ExportDocument(url:temp)
+                        } catch { status = error.localizedDescription }
+                    }
+                }
+            }
+            .sheet(item: $export) { document in SaveBackup(document:document) }
+            .task {
                 do {
-                    let directory = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask,
-                                                                appropriateFor: nil, create: true)
-                    for name in ["Deep starter", "Deep research archive"] {
+                    let directory = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+                    for name in names {
                         let source = Bundle.main.url(forResource: name, withExtension: "json")!
                         let target = directory.appendingPathComponent(source.lastPathComponent)
-                        if !FileManager.default.fileExists(atPath: target.path) {
-                            try FileManager.default.copyItem(at: source, to: target)
-                        }
+                        if !FileManager.default.fileExists(atPath: target.path) { try FileManager.default.copyItem(at: source, to: target) }
                     }
                     status = "Backups available in Files"
                 } catch { status = error.localizedDescription }

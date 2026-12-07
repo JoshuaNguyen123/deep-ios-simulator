@@ -83,7 +83,7 @@ struct HistoryView: View {
                     if store.importing {
                         ProgressView().accessibilityLabel("Importing desktop backup")
                     } else {
-                        Button { choosingFile = true } label: { Image(systemName: "square.and.arrow.down") }
+                        Button { NSLog("DEEP_FILE_DIAG request picker"); choosingFile = true } label: { Image(systemName: "square.and.arrow.down") }
                             .accessibilityLabel("Import Deep backup")
                             .accessibilityHint("Choose a JSON file in Files. Existing journal edits are kept.")
                     }
@@ -93,9 +93,11 @@ struct HistoryView: View {
         .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.json]) { result in
             switch result {
             case let .success(url):
+                NSLog("DEEP_FILE_DIAG received %@", url.lastPathComponent)
                 Task { await store.importBackup(url) }
             case let .failure(error):
                 let failure = error as NSError
+                NSLog("DEEP_FILE_DIAG picker failed %@ %d", failure.domain, failure.code)
                 if failure.domain != NSCocoaErrorDomain || failure.code != NSUserCancelledError {
                     store.message = error.localizedDescription
                 }
