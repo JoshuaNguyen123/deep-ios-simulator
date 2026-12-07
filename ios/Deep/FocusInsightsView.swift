@@ -20,6 +20,7 @@ struct FocusInsightsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var period: InsightPeriod = .week
+    @State private var shareReport: FocusShareReport?
     @State private var choosingPeriod = false
     @State private var showingMeasures = false
     @State private var report: FocusInsights?
@@ -60,7 +61,9 @@ struct FocusInsightsView: View {
             .toolbar {
                 if let report, loadedPeriod == period, !report.entries.isEmpty {
                     ToolbarItem(placement: .topBarLeading) {
-                        ShareLink(item: summary(report)) {
+                        Button {
+                            shareReport = FocusShareReport(report, calendar: calendar)
+                        } label: {
                             Label("Share focus summary", systemImage: "square.and.arrow.up")
                         }.accessibilityIdentifier("insights.share")
                     }
@@ -69,6 +72,7 @@ struct FocusInsightsView: View {
             }
         }
         .sheet(isPresented: $choosingPeriod) { periodPicker }
+        .sheet(item: $shareReport) { FocusShareView(report: $0) }
     }
 
     private func dashboard(_ report: FocusInsights) -> some View {
@@ -156,13 +160,9 @@ struct FocusInsightsView: View {
                         InsightPatterns(report: report, calendar: calendar)
                     } label: { Label("Focus patterns", systemImage: "clock") }
                     NavigationLink {
-                        InsightGroups(title: "Time by task", groups: report.tasks, total: report.seconds, openEntry: openEntry)
-                    } label: { Label("Time by task", systemImage: "list.bullet") }
-                    if !report.subjects.isEmpty {
-                        NavigationLink {
-                            InsightGroups(title: "Time by subject", groups: report.subjects, total: report.seconds, openEntry: openEntry)
-                        } label: { Label("Time by subject", systemImage: "tag") }
-                    }
+                        InsightGroups(report: report, openEntry: openEntry)
+                    } label: { Label("Tasks and subjects", systemImage: "list.bullet") }
+                    .accessibilityIdentifier("insights.work")
                 }
             }
         }
@@ -205,24 +205,6 @@ struct FocusInsightsView: View {
             .contentShape(Rectangle())
         }
         .accessibilityAddTraits(item == period ? .isSelected : [])
-    }
-
-    private func summary(_ report: FocusInsights) -> String {
-        var format = Date.FormatStyle.dateTime.month(.abbreviated).day().year()
-        format.timeZone = calendar.timeZone
-        let start = report.firstDay.formatted(format)
-        let end = report.lastDay.formatted(format)
-        var lines = [
-            "Deep · \(start == end ? start : "\(start) – \(end)")",
-            "Focus time · \(durationLabel(report.seconds))",
-            "Sessions · \(report.entries.count)",
-            "Active days · \(report.activeDays) of \(report.dayCount)",
-            "Average session · \(durationLabel(report.averageBlock))",
-            "Longest session · \(durationLabel(report.longest))",
-            "Per active day · \(durationLabel(report.perActiveDay))"
-        ]
-        if report.knownTargets > 0 { lines.append("Ran to target · \(report.reachedTarget) of \(report.knownTargets)") }
-        return lines.joined(separator: "\n")
     }
 
     private func comparison(_ delta: Int) -> String {
@@ -312,36 +294,55 @@ private struct InsightTimeline: View {
 }
 
 private struct InsightGroups: View {
-    let title: String
-    let groups: [FocusInsights.Group]
-    let total: Int
+    let report: FocusInsights
     let openEntry: (String) -> Void
+    @State private var bySubject = false
 
     var body: some View {
-        List(groups) { group in
-            NavigationLink {
-                List(group.entries) { entry in
-                    Button { openEntry(entry.id) } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(entry.title).font(.headline)
-                            Text("\(entry.startedAt.formatted(date: .abbreviated, time: .shortened)) · \(durationLabel(entry.seconds))")
-                                .font(.subheadline).foregroundStyle(.secondary)
-                        }
-                    }
-                    .foregroundStyle(.primary)
-                    .accessibilityIdentifier("insights.session.\(entry.id)")
-                }
-                .navigationTitle(group.name)
-            } label: {
-                VStack(alignment: .leading, spacing: 6) {
-                    LabeledContent(group.name, value: durationLabel(group.seconds))
-                    ProgressView(value: Double(group.seconds), total: Double(total))
-                        .tint(FocusStyle.slate).accessibilityHidden(true)
-                }.padding(.vertical, 3)
+        List {
+            Picker("Group focus time", selection: $bySubject) {
+                Text("Task").tag(false)
+                Text("Subject").tag(true)
             }
-            .accessibilityIdentifier("insights.group.\(group.id)")
+            .pickerStyle(.segmented)
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+
+            if bySubject && report.subjects.isEmpty {
+                ContentUnavailableView("No subjects in this period", systemImage: "tag", description:
+                    Text("Name a task “Writing — First chapter” to group its focus time under Writing."))
+                    .listRowBackground(Color.clear)
+            } else {
+                ForEach(bySubject ? report.subjects : report.tasks) { group in
+                    groupLink(group)
+                }
+            }
         }
-        .navigationTitle(title)
+        .navigationTitle("Tasks and subjects")
+    }
+
+    private func groupLink(_ group: FocusInsights.Group) -> some View {
+        NavigationLink {
+            List(group.entries) { entry in
+                Button { openEntry(entry.id) } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(entry.title).font(.headline)
+                        Text("\(entry.startedAt.formatted(date: .abbreviated, time: .shortened)) · \(durationLabel(entry.seconds))")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+                .foregroundStyle(.primary)
+                .accessibilityIdentifier("insights.session.\(entry.id)")
+            }
+            .navigationTitle(group.name)
+        } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                LabeledContent(group.name, value: durationLabel(group.seconds))
+                ProgressView(value: Double(group.seconds), total: Double(report.seconds))
+                    .tint(FocusStyle.slate).accessibilityHidden(true)
+            }.padding(.vertical, 3)
+        }
+        .accessibilityIdentifier("insights.group.\(group.id)")
     }
 }
 

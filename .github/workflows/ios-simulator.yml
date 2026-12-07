@@ -53,6 +53,7 @@ jobs:
           TEST_RUNNER_DEEP_WIDGET_REQUEST="$request" xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep \
             -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Test-build" \
             -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 300 \
+            -only-testing:DeepUITests/FirstSessionTests/testFocusCardOffersAnImageAndPrivateTextForTheDisplayedPeriod \
             -only-testing:DeepUITests/FirstSessionTests/testInsightsRangesPatternsAndTaskDrillDown \
             -only-testing:DeepUITests/FirstSessionTests/testScheduleAndCancelPickupReminder \
             -only-testing:DeepUITests/FirstSessionTests/testWidgetLinkContinuesExactSavedEntryAndProtectsRunningSession \
@@ -60,7 +61,7 @@ jobs:
             -only-testing:DeepUITests/FirstSessionTests/testAccessibilitySizeKeepsTimerAndPauseReachable \
             -only-testing:DeepUITests/FirstSessionTests/testContinueFromYesterdayShowsNoteAndStartsOriginalTask \
             -resultBundlePath "$RUNNER_TEMP/Minimum.xcresult"
-          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Minimum.xcresult" | jq -e '.passedTests == 6 and .skippedTests == 0'
+          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Minimum.xcresult" | jq -e '.passedTests == 7 and .skippedTests == 0'
           bash .github/scripts/check-focus-bundle.sh "$RUNNER_TEMP/Test-build" Debug
           ditto -c -k --keepParent "$RUNNER_TEMP/Test-build/Build/Products/Debug-iphonesimulator/Deep.app" "$RUNNER_TEMP/Deep-Simulator.zip"
       - uses: actions/upload-artifact@v4

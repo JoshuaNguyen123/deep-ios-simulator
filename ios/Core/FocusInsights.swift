@@ -170,9 +170,9 @@ struct FocusInsights {
         // IDs keep same-named tasks distinct. Old unlinked blocks are grouped by their recorded title.
         tasks = Self.groups(selected, key: { $0.taskID.map { "id:" + $0 } ?? "name:" + $0.title.lowercased() },
                             name: { $0.title })
-        subjects = selected.contains { $0.subject != nil }
-            ? Self.groups(selected, key: { $0.subject.map { "subject:" + $0.lowercased() } ?? "none" },
-                          name: { $0.subject ?? "No subject" }) : []
+        let groupedSubjects = Self.groups(selected, key: { $0.insightSubject.map { "subject:" + $0.lowercased() } ?? "none" },
+                                          name: { $0.insightSubject ?? "No subject" })
+        subjects = groupedSubjects.contains { $0.id != "none" } ? groupedSubjects : []
     }
 
     private static func wallTime(_ entry: FocusEntry) -> TimeInterval {
@@ -197,4 +197,76 @@ struct FocusInsights {
             return $0.id < $1.id
         }
     }
+}
+
+// Only aggregate values reach the renderer or either share representation.
+struct FocusShareReport: Identifiable {
+    let id = UUID()
+    let dateRange: String
+    let fileName: String
+    let firstLabel: String
+    let lastLabel: String
+    let chartTitle: String
+    let totals: [Int]
+    let seconds: Int
+    let sessions: Int
+    let activeDays: Int
+    let dayCount: Int
+    let longest: Int
+    let summary: String
+
+    init(_ report: FocusInsights, calendar: Calendar) {
+        var dates = Date.FormatStyle.dateTime.month(.abbreviated).day().year()
+        dates.calendar = calendar
+        dates.timeZone = calendar.timeZone
+        let start = report.firstDay.formatted(dates)
+        let end = report.lastDay.formatted(dates)
+        dateRange = start == end ? start : "\(start) – \(end)"
+        let firstKey = Journal.dayKey(report.firstDay, zone: calendar.timeZone)
+        let lastKey = Journal.dayKey(report.lastDay, zone: calendar.timeZone)
+        fileName = "Deep-\(firstKey)-\(lastKey).png"
+
+        var endpoints: Date.FormatStyle
+        switch report.bucketUnit {
+        case .year: endpoints = .dateTime.year()
+        case .month: endpoints = .dateTime.month(.abbreviated).year()
+        default: endpoints = .dateTime.month(.abbreviated).day()
+        }
+        endpoints.calendar = calendar
+        endpoints.timeZone = calendar.timeZone
+        firstLabel = report.firstDay.formatted(endpoints)
+        lastLabel = report.lastDay.formatted(endpoints)
+        // Keep even unusually long imported histories legible at the export width.
+        let stride = max(1, (report.buckets.count + 39) / 40)
+        totals = Swift.stride(from: 0, to: report.buckets.count, by: stride).map { start in
+            report.buckets[start..<min(start + stride, report.buckets.count)].reduce(0) { $0 + $1.seconds }
+        }
+        switch (stride, report.bucketUnit) {
+        case (1, .day): chartTitle = "Focus by day"
+        case (1, .weekOfYear): chartTitle = "Focus by week"
+        case (1, .month): chartTitle = "Focus by month"
+        case (1, .year): chartTitle = "Focus by year"
+        default: chartTitle = "Focus over time"
+        }
+        seconds = report.seconds
+        sessions = report.entries.count
+        activeDays = report.activeDays
+        dayCount = report.dayCount
+        longest = report.longest
+        var lines = [
+            "Deep · \(dateRange)",
+            "Focus time · \(durationLabel(seconds))",
+            "Sessions · \(sessions)",
+            "Active days · \(activeDays) of \(dayCount)",
+            "Average session · \(durationLabel(report.averageBlock))",
+            "Longest session · \(durationLabel(longest))",
+            "Per active day · \(durationLabel(report.perActiveDay))"
+        ]
+        if report.knownTargets > 0 { lines.append("Ran to target · \(report.reachedTarget) of \(report.knownTargets)") }
+        summary = lines.joined(separator: "\n")
+    }
+}
+
+func durationLabel(_ seconds: Int) -> String {
+    Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 2))
 }
