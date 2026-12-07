@@ -35,12 +35,14 @@ final class FirstSessionTests: XCTestCase {
         add(image)
     }
 
-    private func launch(extraArguments: [String] = [], backup: String? = nil) -> XCUIApplication {
+    private func launch(extraArguments: [String] = [], backup: String? = nil, installedJournal: Bool = false) -> XCUIApplication {
         continueAfterFailure = false
         if XCUIDevice.shared.orientation.isLandscape { XCUIDevice.shared.orientation = .portrait }
         let app = XCUIApplication()
-        app.launchEnvironment["DEEP_UI_TEST_JOURNAL"] = UUID().uuidString
-        app.launchEnvironment["DEEP_UI_TEST_BACKUP"] = backup
+        if !installedJournal {
+            app.launchEnvironment["DEEP_UI_TEST_JOURNAL"] = UUID().uuidString
+            app.launchEnvironment["DEEP_UI_TEST_BACKUP"] = backup
+        }
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + extraArguments
         app.launch()
         return app
@@ -159,9 +161,17 @@ final class FirstSessionTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Average by weekday"].firstMatch.exists || app.staticTexts["AVERAGE BY WEEKDAY"].firstMatch.exists)
         photograph(app, "Weekday focus patterns")
         app.navigationBars.buttons.element(boundBy: 0).tap()
-        let tasks = app.buttons["Time by task"]
+        let tasks = app.buttons["insights.work"]
         if !tasks.isHittable { app.swipeUp() }
         tasks.tap()
+        let grouping = app.segmentedControls
+        grouping.buttons["Subject"].tap()
+        let writing = app.buttons["insights.group.subject:writing"]
+        XCTAssertTrue(writing.waitForExistence(timeout: 5))
+        writing.tap()
+        XCTAssertTrue(app.buttons["insights.session.a"].waitForExistence(timeout: 5))
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        grouping.buttons["Task"].tap()
         let chapter = app.buttons["insights.group.id:chapter"]
         XCTAssertTrue(chapter.waitForExistence(timeout: 5))
         photograph(app, "Time by task")
@@ -721,7 +731,8 @@ final class FirstSessionTests: XCTestCase {
         {"id":"older","itemId":"plan","task":"Plan the sources","startedAt":1765011600000,"durationSeconds":600,"notes":"Wrong session."},
         {"id":"chosen","itemId":"paper","task":"Draft the paper","startedAt":1765015200000,"durationSeconds":900,"notes":"Check the first citation."}]}
         """
-        let app = launch(backup: backup)
+        let installedJournal = ProcessInfo.processInfo.environment["DEEP_INSTALLED_WIDGET_JOURNAL"] == "1"
+        let app = launch(backup: backup, installedJournal: installedJournal)
         app.tabBars.buttons["History"].tap()
         let seed = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Check the first citation.")).firstMatch
         XCTAssertTrue(seed.waitForExistence(timeout: 5))

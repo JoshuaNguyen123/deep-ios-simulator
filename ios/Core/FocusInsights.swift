@@ -170,9 +170,9 @@ struct FocusInsights {
         // IDs keep same-named tasks distinct. Old unlinked blocks are grouped by their recorded title.
         tasks = Self.groups(selected, key: { $0.taskID.map { "id:" + $0 } ?? "name:" + $0.title.lowercased() },
                             name: { $0.title })
-        subjects = selected.contains { $0.subject != nil }
-            ? Self.groups(selected, key: { $0.subject.map { "subject:" + $0.lowercased() } ?? "none" },
-                          name: { $0.subject ?? "No subject" }) : []
+        let groupedSubjects = Self.groups(selected, key: { $0.insightSubject.map { "subject:" + $0.lowercased() } ?? "none" },
+                                          name: { $0.insightSubject ?? "No subject" })
+        subjects = groupedSubjects.contains { $0.id != "none" } ? groupedSubjects : []
     }
 
     private static func wallTime(_ entry: FocusEntry) -> TimeInterval {

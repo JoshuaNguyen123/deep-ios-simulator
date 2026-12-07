@@ -46,6 +46,18 @@ struct FocusEntry: Codable, Identifiable, Equatable {
     var pickupAt: Date? = nil
     var targetSeconds: Int? = nil
     var subject: String? = nil
+
+    // Desktop Deep recognizes a subject before the first spaced dash in a task name.
+    static func subject(in title: String) -> String? {
+        guard let separator = title.range(of: #"\s+[—–-]\s+"#, options: .regularExpression) else { return nil }
+        let prefix = title[..<separator.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
+        return !prefix.isEmpty && prefix.utf16.count <= 48 ? prefix : nil
+    }
+
+    var insightSubject: String? {
+        if let saved = subject?.trimmingCharacters(in: .whitespacesAndNewlines), !saved.isEmpty { return saved }
+        return Self.subject(in: title)
+    }
 }
 
 struct DailyFocusTotal: Identifiable {
@@ -132,7 +144,7 @@ struct ActiveFocus: Codable, Equatable, Identifiable {
         return FocusEntry(id: id, taskID: taskID, title: title, startedAt: startedAt,
                           endedAt: endDate(at: now) ?? now,
                           seconds: Int(Double(targetSeconds) - remaining(at: now)),
-                          note: text.isEmpty ? nil : text, targetSeconds: targetSeconds)
+                          note: text.isEmpty ? nil : text, targetSeconds: targetSeconds, subject: FocusEntry.subject(in: title))
     }
 }
 

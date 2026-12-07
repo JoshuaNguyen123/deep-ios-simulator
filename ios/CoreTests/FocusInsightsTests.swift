@@ -87,6 +87,29 @@ final class FocusInsightsTests: XCTestCase {
         XCTAssertEqual(FocusInsights(entries: [], period: .quarter, now: now, calendar: calendar).activeDays, 0)
     }
 
+    func testNativeAndOlderSessionsUseDesktopSubjectsAndKeepRecordedLabels() throws {
+        let now = at("2026-03-12T21:00:00Z")
+        let task = FocusTask(id: "a", title: "Writing — First chapter", minutes: 25, steps: [], done: false)
+        let focus = ActiveFocus(task: task, now: now.addingTimeInterval(-600))
+        let saved = focus.entry(at: now, note: "Private pickup")
+        XCTAssertEqual(saved.subject, "Writing")
+        var legacy = entry("b", "2026-03-11T12:00:00Z", 300)
+        legacy.title = "writing  -  Line-edit the draft"
+        var tagged = entry("c", "2026-03-10T12:00:00Z", 120)
+        tagged.title = "Writing – Bibliography"
+        tagged.subject = " Research "
+        let untagged = entry("d", "2026-03-09T12:00:00Z", 60)
+        let report = FocusInsights(entries: [saved, legacy, tagged, untagged], period: .week, now: now, calendar: calendar)
+        XCTAssertEqual(report.subjects.map(\.name), ["Writing", "Research", "No subject"])
+        XCTAssertEqual(report.subjects.map(\.seconds), [900, 120, 60])
+        XCTAssertEqual(report.subjects.first?.entries.map(\.id), [saved.id, legacy.id])
+        XCTAssertNil(legacy.subject)
+        XCTAssertNil(FocusEntry.subject(in: "Line-edit a chapter"))
+        XCTAssertNil(FocusEntry.subject(in: String(repeating: "a", count: 49) + " — Task"))
+        XCTAssertEqual(FocusEntry.subject(in: "Graph theory – Trees - Notes"), "Graph theory")
+        XCTAssertTrue(FocusInsights(entries: [untagged], period: .week, now: now, calendar: calendar).subjects.isEmpty)
+    }
+
     func testReimportEnrichesOldHistoryWithoutOverwritingEditedNotes() throws {
         let backup = Data(#"{"version":3,"dailyItems":[],"sessions":[{"id":"a","task":"Research","startedAt":1741615200000,"durationSeconds":600,"targetSeconds":900,"subject":" History ","notes":"Original"}]}"#.utf8)
         var journal = Journal()
