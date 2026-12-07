@@ -1,13 +1,14 @@
 import Charts
 import SwiftUI
+import UIKit
 
 private extension InsightPeriod {
-    var title: String {
+    func title(calendar: Calendar) -> String {
         switch self {
         case .week: return "Last 7 days"
         case .month: return "Last 30 days"
         case .quarter: return "Last 90 days"
-        case let .year(year): return String(year)
+        case let .year(date): return Self.yearTitle(containing: date, calendar: calendar)
         case .all: return "All time"
         }
     }
@@ -30,6 +31,7 @@ struct FocusInsightsView: View {
     @State private var report: FocusInsights?
     @State private var loadedPeriod: InsightPeriod?
     @State private var dateDestination: InsightDateDestination?
+    @State private var dateReport: (report: FocusInsights, calendar: Calendar)?
 
     private struct ReportKey: Equatable {
         let entries: [FocusEntry]
@@ -62,9 +64,13 @@ struct FocusInsightsView: View {
                 }
             }
             .navigationDestination(item: $dateDestination) { destination in
-                if let report {
-                    InsightDateList(report: report, calendar: calendar, destination: destination, openFocus: openFocus)
+                if let dateReport {
+                    InsightDateList(report: dateReport.report, calendar: dateReport.calendar,
+                                    destination: destination, openFocus: openFocus)
                 }
+            }
+            .onChange(of: dateDestination) { _, destination in
+                if destination == nil { dateReport = nil }
             }
             .navigationTitle("Insights")
             .navigationBarTitleDisplayMode(.inline)
@@ -98,7 +104,7 @@ struct FocusInsightsView: View {
                         if !typeSize.isAccessibilitySize { Spacer() }
                         Button { choosingPeriod = true } label: {
                             HStack(spacing: 5) {
-                                Text(period.title)
+                                Text(period.title(calendar: calendar))
                                 Image(systemName: "chevron.up.chevron.down").imageScale(.small)
                             }
                             .font(.subheadline.weight(.medium))
@@ -106,7 +112,7 @@ struct FocusInsightsView: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.borderless)
-                        .accessibilityLabel("Period, \(period.title)")
+                        .accessibilityLabel("Period, \(period.title(calendar: calendar))")
                         .accessibilityIdentifier("insights.period")
                     }
                     Text(durationLabel(report.seconds))
@@ -120,7 +126,11 @@ struct FocusInsightsView: View {
                             .accessibilityIdentifier("insights.comparison")
                     }
                     if !report.entries.isEmpty {
-                        InsightTimeline(report: report, calendar: calendar) { dateDestination = $0 }.id(period)
+                        InsightTimeline(report: report, calendar: calendar) { destination in
+                            // Keep the source rows the reader opened while the rolling report advances at midnight.
+                            dateReport = (report, calendar)
+                            dateDestination = destination
+                        }.id(period)
                             .padding(.top, 5)
                     }
                 }
@@ -133,13 +143,13 @@ struct FocusInsightsView: View {
             } else {
                 Section {
                     if typeSize.isAccessibilitySize {
-                        LabeledContent("Sessions", value: String(report.entries.count))
-                        LabeledContent("Active days", value: "\(report.activeDays) of \(report.dayCount)")
+                        LabeledContent("Sessions", value: report.entries.count.formatted())
+                        LabeledContent("Active days", value: "\(report.activeDays.formatted()) of \(report.dayCount.formatted())")
                     } else {
                         HStack {
-                            measure("Sessions", value: "\(report.entries.count)")
+                            measure("Sessions", value: report.entries.count.formatted())
                             Divider().padding(.vertical, 2)
-                            measure("Active days", value: "\(report.activeDays) of \(report.dayCount)")
+                            measure("Active days", value: "\(report.activeDays.formatted()) of \(report.dayCount.formatted())")
                         }.padding(.vertical, 3)
                     }
                     Button {
@@ -162,9 +172,25 @@ struct FocusInsightsView: View {
                         LabeledContent("Longest session", value: durationLabel(report.longest))
                         LabeledContent("Per active day", value: durationLabel(report.perActiveDay))
                         if report.knownTargets > 0 {
-                            LabeledContent("Ran to target", value: "\(report.reachedTarget) of \(report.knownTargets)")
+                            LabeledContent("Ran to target", value: "\(report.reachedTarget.formatted()) of \(report.knownTargets.formatted())")
                                 .accessibilityHint("Uses sessions with a recorded target, within 30 seconds of the planned duration.")
                         }
+                        if let stretches = report.timerStretches {
+                            LabeledContent("In one stretch", value: "\(stretches.singleStretch.formatted()) of \(stretches.sessions.formatted())")
+                                .accessibilityIdentifier("insights.singleStretch")
+                            if stretches.singleStretch < stretches.sessions, let id = stretches.longestSessionID {
+                                NavigationLink {
+                                    SessionNoteDestination(entryID: id, openFocus: openFocus)
+                                } label: {
+                                    MetadataRow(value: durationLabel(stretches.longestSeconds)) { Text("Longest stretch") }
+                                }
+                                .accessibilityIdentifier("insights.longestStretch")
+                            }
+                        }
+                    }
+                } footer: {
+                    if showingMeasures, report.timerStretches != nil {
+                        Text("A stretch is time the timer ran continuously. This uses sessions of at least five minutes with recorded intervals.")
                     }
                 }
                 Section {
@@ -182,16 +208,13 @@ struct FocusInsightsView: View {
     }
 
     private var periodPicker: some View {
-        let now = Date.now
-        let years = Set(entries.lazy.filter { $0.seconds > 0 && $0.startedAt <= now }
-            .map { calendar.component(.year, from: $0.startedAt) }).union([calendar.component(.year, from: now)])
-        return NavigationStack {
+        NavigationStack {
             List {
                 Section {
                     ForEach([InsightPeriod.week, .month, .quarter, .all], id: \.self) { periodOption($0) }
                 }
                 Section("Year") {
-                    ForEach(years.sorted(by: >), id: \.self) { periodOption(.year($0)) }
+                    ForEach(report?.availableYears ?? [], id: \.self) { periodOption(.year($0)) }
                 }
             }
             .navigationTitle("Period")
@@ -210,7 +233,7 @@ struct FocusInsightsView: View {
             choosingPeriod = false
         } label: {
             HStack {
-                Text(item.title).foregroundStyle(.primary)
+                Text(item.title(calendar: calendar)).foregroundStyle(.primary)
                 Spacer()
                 if item == period { Image(systemName: "checkmark").accessibilityHidden(true) }
             }
@@ -222,7 +245,9 @@ struct FocusInsightsView: View {
     private func comparison(_ delta: Int) -> String {
         let reference: String
         switch period {
-        case let .year(y): reference = "the same period in \(y - 1)"
+        case let .year(date):
+            let year = calendar.dateInterval(of: .year, for: date)!
+            reference = "the same period in " + InsightPeriod.yearTitle(containing: year.start.addingTimeInterval(-1), calendar: calendar)
         default: reference = "the previous \(period == .week ? 7 : (period == .month ? 30 : 90)) days"
         }
         if abs(delta) < 60 { return "About the same as \(reference)" }
@@ -244,14 +269,15 @@ private struct InsightTimeline: View {
     let report: FocusInsights
     let calendar: Calendar
     let showDates: (InsightDateDestination) -> Void
-    @State private var selection: String?
+    @State private var selectedDate: Date?
     private var selectedIndex: Int? {
-        guard let selection, let index = Int(selection) else { return nil }
-        return report.buckets.indices.contains(index) ? index : nil
+        guard let selectedDate else { return nil }
+        return report.buckets.firstIndex { $0.date == selectedDate }
     }
 
     var body: some View {
         let buckets = report.buckets
+        let highlighted = selectedIndex
         let last = max(0, buckets.count - 1)
         let ticks = Array(Set(typeSize.isAccessibilitySize ? [0, last] : [0, last / 3, 2 * last / 3, last])).sorted()
         let inHours = (buckets.map(\.seconds).max() ?? 0) >= 7200
@@ -262,7 +288,7 @@ private struct InsightTimeline: View {
                         y: .value(unit, Double(bucket.seconds) / (inHours ? 3600 : 60)),
                         width: .ratio(0.68))
                     .cornerRadius(2)
-                    .foregroundStyle(index == selectedIndex ? FocusStyle.metal : FocusStyle.slate)
+                    .foregroundStyle(index == highlighted ? FocusStyle.metal : FocusStyle.slate)
                     .accessibilityLabel(label(bucket.date, compact: false))
                     .accessibilityValue(durationLabel(bucket.seconds))
             }
@@ -278,25 +304,33 @@ private struct InsightTimeline: View {
                 }
             }
             .chartYAxis { AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) }
-            .chartXSelection(value: $selection)
-            .chartGesture { proxy in
-                SpatialTapGesture().onEnded { proxy.selectXValue(at: $0.location.x) }
-                    .simultaneously(with: DragGesture(minimumDistance: 12).onChanged { drag in
-                        if abs(drag.translation.width) > abs(drag.translation.height) {
-                            proxy.selectXValue(at: drag.location.x)
+            .chartOverlay { proxy in
+                GeometryReader { geometry in
+                    if let frame = proxy.plotFrame {
+                        let plot = geometry[frame]
+                        ChartSelectionSurface { x in
+                            let point = min(max(x, 0), max(0, plot.width - 0.5))
+                            if let category = proxy.value(atX: point, as: String.self),
+                               let index = Int(category), buckets.indices.contains(index) {
+                                selectedDate = buckets[index].date
+                            }
                         }
-                    })
+                        .frame(width: plot.width, height: plot.height)
+                        .position(x: plot.midX, y: plot.midY)
+                        .accessibilityHidden(true)
+                    }
+                }
             }
             .frame(height: typeSize.isAccessibilitySize ? 156 : 126)
             .accessibilityLabel("Focused time by \(unitName)")
             .accessibilityIdentifier("insights.timeline")
-            let selected = selectedIndex.map { buckets[$0] }
+            let selected = highlighted.map { buckets[$0] }
             let layout = typeSize.isAccessibilitySize
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 6))
             layout {
                 if let selected {
                     let value = label(selected.date, compact: false) + " · " + durationLabel(selected.seconds)
-                    Button { selection = nil } label: {
+                    Button { selectedDate = nil } label: {
                         HStack(spacing: 4) {
                             Text(value).fixedSize(horizontal: false, vertical: true)
                             Image(systemName: "xmark.circle.fill").accessibilityHidden(true)
@@ -336,6 +370,52 @@ private struct InsightTimeline: View {
         report.dateLabel(date, compact: compact, calendar: calendar)
     }
 
+}
+
+private struct ChartSelectionSurface: UIViewRepresentable {
+    let select: (CGFloat) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(select: select) }
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        let coordinator = context.coordinator
+        let tap = UITapGestureRecognizer(target: coordinator, action: #selector(Coordinator.pick(_:)))
+        let pan = UIPanGestureRecognizer(target: coordinator, action: #selector(Coordinator.pick(_:)))
+        pan.maximumNumberOfTouches = 1
+        pan.delegate = coordinator
+        view.addGestureRecognizer(tap)
+        view.addGestureRecognizer(pan)
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {
+        context.coordinator.select = select
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var select: (CGFloat) -> Void
+        init(select: @escaping (CGFloat) -> Void) { self.select = select }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return true }
+            // Let the surrounding native list own a vertical swipe from the first touch.
+            let direction = pan.velocity(in: pan.view)
+            return abs(direction.x) > abs(direction.y)
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+            otherGestureRecognizer is UIPanGestureRecognizer
+        }
+
+        @objc func pick(_ recognizer: UIGestureRecognizer) {
+            switch recognizer.state {
+            case .began, .changed, .ended: select(recognizer.location(in: recognizer.view).x)
+            default: break
+            }
+        }
+    }
 }
 
 private extension FocusInsights {
@@ -445,6 +525,7 @@ private struct InsightSessionList: View {
 private struct InsightSessionLink: View {
     let entry: FocusEntry
     var creditedSeconds: Int?
+    var showDesktopDetails = false
     let openFocus: () -> Void
 
     var body: some View {
@@ -457,6 +538,12 @@ private struct InsightSessionLink: View {
                     .font(.subheadline).foregroundStyle(FocusStyle.supportingText)
                 if let creditedSeconds, creditedSeconds < entry.seconds {
                     Text(entry.verifiedRuns == nil ? "About \(durationLabel(creditedSeconds)) in this hour" : "\(durationLabel(creditedSeconds)) in this hour")
+                        .font(.footnote).foregroundStyle(FocusStyle.supportingText)
+                }
+                if showDesktopDetails, let context = entry.desktopContext {
+                    let mood = context.mood.map { "Mood \($0)/10" }
+                    let interruptions = context.interruptions.map { $0 == 1 ? "1 interruption" : "\($0.formatted()) interruptions" }
+                    Text([mood, interruptions].compactMap { $0 }.joined(separator: " · "))
                         .font(.footnote).foregroundStyle(FocusStyle.supportingText)
                 }
             }
@@ -557,6 +644,16 @@ private struct InsightPatterns: View {
                     Text("Start and finish are the median of your active days in this period.")
                 }
             }
+            if let desktop = report.desktopPatterns {
+                Section {
+                    NavigationLink {
+                        DesktopSessionPatterns(patterns: desktop, openFocus: openFocus)
+                    } label: {
+                        InsightActionLabel(desktop.title, symbol: "desktopcomputer")
+                    }
+                    .accessibilityIdentifier("insights.desktop")
+                }
+            }
         }
         .navigationTitle("Focus patterns")
     }
@@ -573,5 +670,47 @@ private struct InsightPatterns: View {
         format.timeZone = calendar.timeZone
         let text = date.formatted(format)
         return minutes >= 1440 ? "\(text) (+\(minutes / 1440)d)" : text
+    }
+}
+
+private extension FocusInsights.DesktopPatterns {
+    var title: LocalizedStringKey {
+        if meanMood == nil { return "Interruptions" }
+        return interruptionsPerHour == nil ? "Recorded mood" : "Mood and interruptions"
+    }
+}
+
+private struct DesktopSessionPatterns: View {
+    let patterns: FocusInsights.DesktopPatterns
+    let openFocus: () -> Void
+
+    var body: some View {
+        List {
+            if let mood = patterns.meanMood {
+                Section {
+                    LabeledContent("Average mood", value: "\(mood.formatted(.number.precision(.fractionLength(0...1)))) of 10")
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("insights.desktop.mood")
+                } footer: {
+                    Text("Based on \(patterns.ratedSessions) mood ratings you saved on desktop.")
+                }
+            }
+            if let rate = patterns.interruptionsPerHour {
+                Section {
+                    let value = rate > 0 && rate < 0.05 ? "Under 0.1" : rate.formatted(.number.precision(.fractionLength(0...1)))
+                    LabeledContent("Interruptions per focus hour", value: value)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("insights.desktop.interruptions")
+                } footer: {
+                    Text("Uses \(patterns.countedSessions) desktop sessions of at least five minutes with a recorded count.")
+                }
+            }
+            Section("Recorded sessions") {
+                ForEach(patterns.entries) { entry in
+                    InsightSessionLink(entry: entry, showDesktopDetails: true, openFocus: openFocus)
+                }
+            }
+        }
+        .navigationTitle(patterns.title)
     }
 }

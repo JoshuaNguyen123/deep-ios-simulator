@@ -1,7 +1,7 @@
 import Foundation
 
 enum InsightPeriod: Hashable {
-    case week, month, quarter, year(Int), all
+    case week, month, quarter, year(Date), all
 
     func bounds(ending now: Date, first: Date?, calendar: Calendar) -> (start: Date, end: Date, previous: DateInterval?) {
         let today = calendar.startOfDay(for: now)
@@ -12,15 +12,34 @@ enum InsightPeriod: Hashable {
             let start = calendar.startOfDay(for: calendar.date(byAdding: .day, value: -days, to: end)!)
             let prior = calendar.startOfDay(for: calendar.date(byAdding: .day, value: -days, to: start)!)
             return (start, end, DateInterval(start: prior, end: start))
-        case let .year(year):
-            let start = calendar.date(from: DateComponents(year: year, month: 1, day: 1))!
-            let stop = min(end, calendar.date(byAdding: .year, value: 1, to: start)!)
-            let prior = calendar.date(byAdding: .year, value: -1, to: start)!
-            let priorEnd = calendar.date(byAdding: .year, value: -1, to: max(start, stop))!
-            return (start, max(start, stop), DateInterval(start: prior, end: priorEnd))
+        case let .year(date):
+            let year = calendar.dateInterval(of: .year, for: date)!
+            let start = year.start
+            let prior = calendar.dateInterval(of: .year, for: start.addingTimeInterval(-1))!.start
+            guard today >= start else { return (start, start, DateInterval(start: prior, duration: 0)) }
+            guard end < year.end else { return (start, year.end, DateInterval(start: prior, end: start)) }
+            // Map the last included date. Shifting the exclusive end loses or gains a day near leap day.
+            let priorDay = calendar.date(byAdding: .year, value: -1, to: today)!
+            return (start, end, DateInterval(start: prior, end: calendar.dateInterval(of: .day, for: priorDay)!.end))
         case .all:
             return (calendar.startOfDay(for: min(first ?? today, today)), end, nil)
         }
+    }
+
+    static func yearTitle(containing date: Date, calendar: Calendar) -> String {
+        let year = calendar.dateInterval(of: .year, for: date)!
+        let formatter = DateFormatter()
+        formatter.locale = calendar.locale ?? .current
+        formatter.calendar = calendar
+        formatter.timeZone = calendar.timeZone
+        switch calendar.identifier {
+        case .japanese: formatter.setLocalizedDateFormatFromTemplate("Gy")
+        case .chinese: formatter.setLocalizedDateFormatFromTemplate("rU")
+        default: formatter.setLocalizedDateFormatFromTemplate("y")
+        }
+        let first = formatter.string(from: year.start)
+        let last = formatter.string(from: year.end.addingTimeInterval(-1))
+        return first == last ? first : "\(first) – \(last)"
     }
 }
 
@@ -43,6 +62,49 @@ struct FocusInsights {
         let entry: FocusEntry
         let seconds: Int
         var id: String { entry.id }
+    }
+
+    struct StretchSummary {
+        var sessions = 0
+        var singleStretch = 0
+        var longestSeconds = 0
+        var longestSessionID: String?
+
+        mutating func include(_ stretches: [FocusStretch], entry: FocusEntry) {
+            guard entry.seconds >= 300, let longest = stretches.lazy.map(\.seconds).max() else { return }
+            sessions += 1
+            if stretches.count == 1 { singleStretch += 1 }
+            if longest > longestSeconds {
+                longestSeconds = longest
+                longestSessionID = entry.id
+            }
+        }
+    }
+
+    struct DesktopPatterns {
+        let entries: [FocusEntry]
+        let ratedSessions: Int
+        let meanMood: Double?
+        let countedSessions: Int
+        let interruptionsPerHour: Double?
+
+        init?(_ selected: [FocusEntry]) {
+            let recorded = selected.filter { $0.desktopContext != nil }
+            let moods = recorded.compactMap { $0.desktopContext?.mood }
+            let counted = recorded.filter { $0.seconds >= 300 && $0.desktopContext?.interruptions != nil }
+            guard moods.count >= 5 || counted.count >= 5 else { return nil }
+            entries = recorded
+            ratedSessions = moods.count
+            meanMood = moods.count >= 5 ? Double(moods.reduce(0, +)) / Double(moods.count) : nil
+            countedSessions = counted.count
+            if counted.count >= 5 {
+                let interruptions = counted.reduce(0.0) { $0 + Double($1.desktopContext?.interruptions ?? 0) }
+                let seconds = counted.reduce(0.0) { $0 + Double($1.seconds) }
+                interruptionsPerHour = interruptions * 3600 / seconds
+            } else {
+                interruptionsPerHour = nil
+            }
+        }
     }
 
     private struct IntervalCredit {
@@ -89,6 +151,7 @@ struct FocusInsights {
     }
 
     let yearCalendar: YearCalendar?
+    let availableYears: [Date]
     let firstDay: Date
     let lastDay: Date
     let entries: [FocusEntry]
@@ -101,6 +164,8 @@ struct FocusInsights {
     let bucketUnit: Calendar.Component
     let buckets: [Bucket]
     let estimatedSessions: Int
+    let timerStretches: StretchSummary?
+    let desktopPatterns: DesktopPatterns?
     let hourly: [Int]
     let hoursByWeekday: [[Int]]
     let typicalStart: Int?
@@ -122,12 +187,21 @@ struct FocusInsights {
     init(entries source: [FocusEntry], period: InsightPeriod, now: Date, calendar: Calendar) {
         // The desktop dashboard and History assign a saved block to its local start day.
         let valid = source.filter { $0.seconds > 0 && $0.startedAt <= now }
+        var year = calendar.dateInterval(of: .year, for: now)!
+        var years = Set([year.start])
+        for entry in valid where entry.startedAt < year.start || entry.startedAt >= year.end {
+            guard let interval = calendar.dateInterval(of: .year, for: entry.startedAt) else { continue }
+            year = interval
+            years.insert(year.start)
+        }
+        availableYears = years.sorted(by: >)
         let bounds = period.bounds(ending: now, first: valid.map(\.startedAt).min(), calendar: calendar)
         firstDay = bounds.start
-        lastDay = calendar.date(byAdding: .day, value: -1, to: bounds.end) ?? bounds.start
+        lastDay = max(bounds.start, calendar.startOfDay(for: bounds.end.addingTimeInterval(-1)))
         let selected = valid.filter { $0.startedAt >= bounds.start && $0.startedAt < bounds.end }
             .sorted { $0.startedAt > $1.startedAt }
         entries = selected
+        desktopPatterns = DesktopPatterns(selected)
         seconds = selected.reduce(0) { $0 + $1.seconds }
         previousSeconds = bounds.previous.map { prior in
             valid.reduce(0) { $0 + ($1.startedAt >= prior.start && $1.startedAt < prior.end ? $1.seconds : 0) }
@@ -184,13 +258,15 @@ struct FocusInsights {
         var hours = Array(repeating: 0, count: 24)
         var weekdays = Array(repeating: 0, count: 7)
         var estimated = 0
+        var stretches = StretchSummary()
         var dayBounds: [Date: (first: Date, last: Date)] = [:]
         let measureDays = selected.count >= 5 && byDay.count >= 3
         var credits = Array(repeating: [IntervalCredit](), count: 7 * 24)
         for (entryIndex, entry) in selected.enumerated() {
             let runs: [FocusRun]
-            if let recorded = entry.verifiedRuns {
-                runs = recorded
+            if let recorded = entry.recordedStretches {
+                runs = recorded.map(\.interval)
+                stretches.include(recorded, entry: entry)
             } else {
                 estimated += 1
                 runs = [FocusRun(start: entry.startedAt, end: entry.startedAt.addingTimeInterval(Self.wallTime(entry)))]
@@ -235,6 +311,7 @@ struct FocusInsights {
         }
         creditsByWeekdayHour = credits
         estimatedSessions = estimated
+        timerStretches = stretches.sessions >= 5 ? stretches : nil
         func minute(_ date: Date) -> Int {
             calendar.component(.hour, from: date) * 60 + calendar.component(.minute, from: date)
         }
@@ -359,16 +436,19 @@ struct FocusShareReport: Identifiable {
         activeDays = report.activeDays
         dayCount = report.dayCount
         longest = report.longest
+        let countStyle = IntegerFormatStyle<Int>(locale: dates.locale)
         var lines = [
             "Deep · \(dateRange)",
             "Focus time · \(formatDuration(seconds))",
-            "Sessions · \(sessions)",
-            "Active days · \(activeDays) of \(dayCount)",
+            "Sessions · \(sessions.formatted(countStyle))",
+            "Active days · \(activeDays.formatted(countStyle)) of \(dayCount.formatted(countStyle))",
             "Average session · \(formatDuration(report.averageBlock))",
             "Longest session · \(formatDuration(longest))",
             "Per active day · \(formatDuration(report.perActiveDay))"
         ]
-        if report.knownTargets > 0 { lines.append("Ran to target · \(report.reachedTarget) of \(report.knownTargets)") }
+        if report.knownTargets > 0 {
+            lines.append("Ran to target · \(report.reachedTarget.formatted(countStyle)) of \(report.knownTargets.formatted(countStyle))")
+        }
         if let peak = report.yearCalendar?.secondsByDay.max() {
             lines.append("Most in a day · \(formatDuration(peak))")
         }

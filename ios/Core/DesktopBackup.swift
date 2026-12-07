@@ -31,6 +31,29 @@ private struct DesktopBackup: Decodable {
         let subject: String?
         let sessionType: String?
         let completed: Bool?
+        let mood: OptionalInteger?
+        let interruptions: OptionalInteger?
+    }
+
+    struct OptionalInteger: Decodable {
+        let value: Int?
+        init(from decoder: Decoder) throws {
+            // Earlier imports ignored these optional fields, including malformed values.
+            value = try? decoder.singleValueContainer().decode(Int.self)
+        }
+    }
+}
+
+private extension FocusEntry {
+    mutating func fillMetadata(from source: DesktopBackup.Session) {
+        if targetSeconds == nil, let target = source.targetSeconds, target > 0 { targetSeconds = target }
+        if subject == nil, let name = source.subject?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
+            subject = name
+        }
+        var context = desktopContext ?? DesktopSessionContext()
+        if context.mood == nil, let value = source.mood?.value, (1...10).contains(value) { context.mood = value }
+        if context.interruptions == nil, let value = source.interruptions?.value, value >= 0 { context.interruptions = value }
+        if context.mood != nil || context.interruptions != nil { desktopContext = context }
     }
 }
 
@@ -46,18 +69,45 @@ enum BackupError: LocalizedError {
     }
 }
 
+struct DesktopImportResult {
+    var tasks = 0
+    var sessions = 0
+    var updatedSessions = 0
+    var hasChanges: Bool { tasks > 0 || sessions > 0 || updatedSessions > 0 }
+
+    var message: String {
+        var added: [String] = []
+        if tasks > 0 { added.append(tasks == 1 ? "1 task" : "\(tasks.formatted()) tasks") }
+        if sessions > 0 { added.append(sessions == 1 ? "1 focus session" : "\(sessions.formatted()) focus sessions") }
+        var changes: [String] = []
+        if !added.isEmpty { changes.append("Added " + added.joined(separator: " and ") + ".") }
+        if updatedSessions > 0 {
+            let count = updatedSessions == 1 ? "1 saved session" : "\(updatedSessions.formatted()) saved sessions"
+            changes.append("Updated desktop details for \(count).")
+        }
+        return changes.isEmpty ? "Your journal is up to date with this backup." : changes.joined(separator: " ")
+    }
+}
+
 extension Journal {
+    func preparingDesktopImport(_ data: Data) throws -> (journal: Journal, result: DesktopImportResult, encoded: Data?) {
+        var next = self
+        let result = try next.importDesktop(data)
+        let encoded = result.hasChanges ? try JSONEncoder().encode(next) : nil
+        return (next, result, encoded)
+    }
+
     // Merge the two collections used by the iPhone app. Preserve local edits and
     // the running timer on a repeat import. Nothing is applied until decoding
     // and validating the entire import succeeds.
-    mutating func importDesktop(_ data: Data) throws -> (tasks: Int, sessions: Int) {
+    mutating func importDesktop(_ data: Data) throws -> DesktopImportResult {
         guard data.count <= 32 * 1024 * 1024 else { throw BackupError.tooLarge }
         let backup = try JSONDecoder().decode(DesktopBackup.self, from: data)
         guard (1...3).contains(backup.version) else { throw BackupError.unsupported }
         var taskIDs = Set(tasks.map(\.id))
         let existing = Dictionary(sessions.indices.map { (sessions[$0].id, $0) }, uniquingKeysWith: { first, _ in first })
         var sessionIDs = Set(existing.keys)
-        var metadata: [(Int, Int?, String?)] = []
+        var metadata: [(Int, DesktopBackup.Session)] = []
         if let active { sessionIDs.insert(active.id) }
         var incomingTasks: [FocusTask] = []
         var incomingSessions: [FocusEntry] = []
@@ -84,11 +134,8 @@ extension Journal {
             guard !session.id.isEmpty, session.durationSeconds >= 0, session.durationSeconds <= 86_400 * 366 else {
                 throw BackupError.invalidRecord
             }
-            let target = session.targetSeconds.flatMap { $0 > 0 ? $0 : nil }
-            let trimmed = session.subject?.trimmingCharacters(in: .whitespacesAndNewlines)
-            let subject = trimmed?.isEmpty == false ? trimmed : nil
             if let index = existing[session.id] {
-                if target != nil || subject != nil { metadata.append((index, target, subject)) }
+                metadata.append((index, session))
                 continue
             }
             guard sessionIDs.insert(session.id).inserted else { continue }
@@ -96,17 +143,20 @@ extension Journal {
             let end = session.endedAt.map { Date(timeIntervalSince1970: $0 / 1000) }
                 ?? start.addingTimeInterval(Double(session.durationSeconds))
             let note = session.notes?.trimmingCharacters(in: .whitespacesAndNewlines)
-            incomingSessions.append(FocusEntry(id: session.id, taskID: session.itemId, title: session.task,
-                                               startedAt: start, endedAt: end, seconds: session.durationSeconds,
-                                               note: note?.isEmpty == false ? note : nil,
-                                               targetSeconds: target, subject: subject))
+            var entry = FocusEntry(id: session.id, taskID: session.itemId, title: session.task,
+                                   startedAt: start, endedAt: end, seconds: session.durationSeconds,
+                                   note: note?.isEmpty == false ? note : nil)
+            entry.fillMetadata(from: session)
+            incomingSessions.append(entry)
         }
-        for (index, target, subject) in metadata {
-            if sessions[index].targetSeconds == nil { sessions[index].targetSeconds = target }
-            if sessions[index].subject == nil { sessions[index].subject = subject }
+        var updated = Set<Int>()
+        for (index, source) in metadata {
+            let before = sessions[index]
+            sessions[index].fillMetadata(from: source)
+            if before != sessions[index] { updated.insert(index) }
         }
         tasks.append(contentsOf: incomingTasks)
         sessions.append(contentsOf: incomingSessions)
-        return (incomingTasks.count, incomingSessions.count)
+        return DesktopImportResult(tasks: incomingTasks.count, sessions: incomingSessions.count, updatedSessions: updated.count)
     }
 }

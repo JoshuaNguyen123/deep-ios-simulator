@@ -83,7 +83,7 @@ final class FocusInsightsTests: XCTestCase {
         for bucket in week.buckets {
             XCTAssertEqual(week.sessions(in: bucket, calendar: local).count, bucket.sessionCount)
         }
-        let year = FocusInsights(entries: sessions, period: .year(2026), now: now, calendar: local)
+        let year = FocusInsights(entries: sessions, period: .year(now), now: now, calendar: local)
         XCTAssertEqual(year.yearCalendar?.secondsByDay.reduce(0, +), year.seconds)
     }
 
@@ -106,7 +106,7 @@ final class FocusInsightsTests: XCTestCase {
                        entry("b", "2025-04-01T14:00:00Z", 1200),
                        entry("c", "2026-03-10T14:00:00Z", 900)]
         let now = at("2026-03-12T21:00:00Z")
-        let report = FocusInsights(entries: entries, period: .year(2026), now: now, calendar: calendar)
+        let report = FocusInsights(entries: entries, period: .year(now), now: now, calendar: calendar)
         XCTAssertEqual(report.previousSeconds, 600)
         XCTAssertEqual(report.seconds, 900)
         XCTAssertEqual(report.buckets.count, 3)
@@ -129,10 +129,42 @@ final class FocusInsightsTests: XCTestCase {
         XCTAssertEqual(day.sessionCount, 2)
         XCTAssertEqual(report.sessions(in: day, calendar: calendar).map(\.id), ["later", "first"])
         XCTAssertEqual(report.sessions(in: day, calendar: calendar).reduce(0) { $0 + $1.seconds }, day.seconds)
-        let month = FocusInsights(entries: [old, next, first, later], period: .year(2026), now: now, calendar: calendar)
+        let month = FocusInsights(entries: [old, next, first, later], period: .year(now), now: now, calendar: calendar)
         let march = try XCTUnwrap(month.buckets.last)
         XCTAssertEqual(month.sessions(in: march, calendar: calendar).count, march.sessionCount)
         XCTAssertEqual(march.sessionCount, 4)
+    }
+
+    func testYearToDateComparesThroughTheSameLocalDateAcrossLeapYears() throws {
+        for (now, year, expectedEnd) in [
+            ("2024-02-28T23:30:00Z", 2024, "2023-03-01T05:00:00Z"),
+            ("2024-02-29T23:30:00Z", 2024, "2023-03-01T05:00:00Z"),
+            ("2025-02-28T23:30:00Z", 2025, "2024-02-29T05:00:00Z"),
+            ("2025-03-01T23:30:00Z", 2025, "2024-03-02T05:00:00Z"),
+            ("2025-03-01T23:30:00Z", 2024, "2024-01-01T05:00:00Z"),
+            ("2025-03-01T23:30:00Z", 2026, "2025-01-01T05:00:00Z")
+        ] {
+            let bounds = InsightPeriod.year(at("\(year)-07-01T12:00:00Z")).bounds(ending: at(now), first: nil, calendar: calendar)
+            XCTAssertEqual(try XCTUnwrap(bounds.previous).end, at(expectedEnd), "\(year) viewed on \(now)")
+        }
+    }
+
+    func testJapaneseCalendarKeepsYearsFromDifferentErasDistinct() throws {
+        var local = Calendar(identifier: .japanese)
+        local.timeZone = try XCTUnwrap(TimeZone(identifier: "Asia/Tokyo"))
+        local.locale = Locale(identifier: "ja_JP")
+        let old = entry("heisei", "1994-07-01T12:00:00Z", 600)
+        let new = entry("reiwa", "2024-07-01T12:00:00Z", 1200)
+        let now = at("2025-07-01T12:00:00Z")
+        XCTAssertEqual(local.component(.year, from: old.startedAt), local.component(.year, from: new.startedAt))
+        for saved in [old, new] {
+            let report = FocusInsights(entries: [old, new], period: .year(saved.startedAt), now: now, calendar: local)
+            XCTAssertEqual(report.entries.map(\.id), [saved.id])
+            XCTAssertEqual(report.seconds, saved.seconds)
+            XCTAssertEqual(report.availableYears, [now, new.startedAt, old.startedAt].map { local.dateInterval(of: .year, for: $0)!.start })
+        }
+        XCTAssertNotEqual(InsightPeriod.yearTitle(containing: old.startedAt, calendar: local),
+                          InsightPeriod.yearTitle(containing: new.startedAt, calendar: local))
     }
 
     func testPausedHourStaysEmptyAfterRelaunchAndSavingLater() throws {
@@ -223,6 +255,44 @@ final class FocusInsightsTests: XCTestCase {
         XCTAssertEqual(older.seconds, saved.seconds)
     }
 
+    func testContinuousTimerMeasuresUseOnlyKnownIntervalsAndEligibleSessions() throws {
+        let start = at("2026-03-10T13:00:00Z")
+        func saved(_ id: String, index: Int, seconds: Int, split: Bool = false) -> FocusEntry {
+            let date = start.addingTimeInterval(Double(index * 3600))
+            let end = date.addingTimeInterval(Double(seconds + (split ? 600 : 0)))
+            let runs = split
+                ? [FocusRun(start: date, end: date.addingTimeInterval(300)), FocusRun(start: date.addingTimeInterval(900), end: end)]
+                : [FocusRun(start: date, end: end)]
+            return FocusEntry(id: id, taskID: nil, title: id, startedAt: date, endedAt: end, seconds: seconds, runs: runs)
+        }
+        let entries = [saved("first", index: 0, seconds: 300), saved("second", index: 1, seconds: 300),
+                       saved("third", index: 2, seconds: 600), saved("fourth", index: 3, seconds: 900, split: true),
+                       saved("fifth", index: 4, seconds: 1800, split: true), saved("short", index: 5, seconds: 299),
+                       entry("legacy", "2026-03-10T19:00:00Z", 3600)]
+        let now = at("2026-03-10T22:00:00Z")
+        let report = FocusInsights(entries: entries, period: .week, now: now, calendar: calendar)
+        let summary = try XCTUnwrap(report.timerStretches)
+        XCTAssertEqual(summary.sessions, 5)
+        XCTAssertEqual(summary.singleStretch, 3)
+        XCTAssertEqual(summary.longestSeconds, 1500)
+        XCTAssertEqual(summary.longestSessionID, "fifth")
+        let fewer = FocusInsights(entries: Array(entries.dropFirst()), period: .week, now: now, calendar: calendar)
+        XCTAssertNil(fewer.timerStretches)
+    }
+
+    func testDisplayedTimerStretchesTotalExactlyAndJoinAdjacentRuns() throws {
+        let start = at("2026-03-10T13:00:00Z")
+        func run(_ from: Double, _ to: Double) -> FocusRun {
+            FocusRun(start: start.addingTimeInterval(from), end: start.addingTimeInterval(to))
+        }
+        let entry = FocusEntry(id: "a", taskID: nil, title: "Write", startedAt: start, endedAt: start.addingTimeInterval(90),
+                               seconds: 61, runs: [run(0, 10), run(10, 30.6), run(50, 80.6)])
+        let stretches = try XCTUnwrap(entry.recordedStretches)
+        XCTAssertEqual(stretches.map(\.seconds), [31, 30])
+        XCTAssertEqual(stretches.map(\.interval), [run(0, 30.6), run(50, 80.6)])
+        XCTAssertEqual(stretches.map(\.seconds).reduce(0, +), entry.seconds)
+    }
+
     func testNativeAndOlderSessionsUseDesktopSubjectsAndKeepRecordedLabels() throws {
         let now = at("2026-03-12T21:00:00Z")
         let task = FocusTask(id: "a", title: "Writing — First chapter", minutes: 25, steps: [], done: false)
@@ -272,7 +342,7 @@ final class FocusInsightsTests: XCTestCase {
                      "2024-02-28T16:00:00Z", "2024-03-01T04:30:00Z"]
         let entries = dates.enumerated().map { index, date in entry("s\(index)", date, 600 * (index + 1)) }
         let now = at("2024-03-01T16:00:00Z")
-        let insights = FocusInsights(entries: entries, period: .year(2024), now: now, calendar: local)
+        let insights = FocusInsights(entries: entries, period: .year(now), now: now, calendar: local)
         let year = try XCTUnwrap(insights.yearCalendar)
         XCTAssertEqual(year.firstRow, 0)
         XCTAssertEqual(year.columns, 53)
@@ -285,8 +355,8 @@ final class FocusInsightsTests: XCTestCase {
         XCTAssertEqual(card.monthLabels.count, 12)
         XCTAssertTrue(card.summary.contains("Most in a day · 3000"))
         XCTAssertNil(FocusInsights(entries: entries, period: .all, now: now, calendar: local).yearCalendar)
-        XCTAssertNil(FocusInsights(entries: Array(entries.prefix(4)), period: .year(2024), now: now, calendar: local).yearCalendar)
-        let finished = FocusInsights(entries: entries, period: .year(2024), now: at("2025-01-03T12:00:00Z"), calendar: local)
+        XCTAssertNil(FocusInsights(entries: Array(entries.prefix(4)), period: .year(now), now: now, calendar: local).yearCalendar)
+        let finished = FocusInsights(entries: entries, period: .year(now), now: at("2025-01-03T12:00:00Z"), calendar: local)
         XCTAssertEqual(finished.yearCalendar?.secondsByDay.count, 366)
     }
 
@@ -301,5 +371,61 @@ final class FocusInsightsTests: XCTestCase {
         XCTAssertEqual(journal.sessions[0].targetSeconds, 900)
         XCTAssertEqual(journal.sessions[0].subject, "History")
         XCTAssertEqual(journal.sessions[0].note, "My edit")
+    }
+
+    func testDesktopContextSurvivesReimportAndMissingOrMalformedOptionalFields() throws {
+        func backup(_ details: String) -> Data {
+            Data("""
+            {"version":3,"dailyItems":[],"sessions":[{"id":"a","task":"Research","startedAt":1741615200000,"durationSeconds":600,\(details)}]}
+            """.utf8)
+        }
+        var journal = Journal()
+        XCTAssertEqual(try journal.importDesktop(backup(#""mood":11,"interruptions":"unknown""#)).message, "Added 1 focus session.")
+        XCTAssertNil(journal.sessions[0].desktopContext)
+        _ = try journal.importDesktop(backup(#""mood":7,"interruptions":-1"#))
+        journal.updateSessionNote(id: "a", note: "My revised pickup")
+        XCTAssertEqual(journal.sessions[0].desktopContext, DesktopSessionContext(mood: 7, interruptions: nil))
+        let enriched = try journal.importDesktop(backup(#""mood":4,"interruptions":0"#))
+        XCTAssertEqual(enriched.sessions, 0)
+        XCTAssertEqual(enriched.updatedSessions, 1)
+        XCTAssertEqual(enriched.message, "Updated desktop details for 1 saved session.")
+        XCTAssertEqual(try journal.importDesktop(backup(#""mood":4,"interruptions":0"#)).message, "Your journal is up to date with this backup.")
+        let restored = try JSONDecoder().decode(Journal.self, from: JSONEncoder().encode(journal))
+        XCTAssertEqual(restored.sessions[0].desktopContext, DesktopSessionContext(mood: 7, interruptions: 0))
+        XCTAssertEqual(restored.sessions[0].note, "My revised pickup")
+    }
+
+    func testDesktopPatternsUseOnlyRecordedRatingsAndEligibleInterruptionCounts() throws {
+        let now = at("2026-03-12T21:00:00Z")
+        var entries = (1...5).map { i in
+            var saved = entry("desk-\(i)", "2026-03-11T12:00:00Z", 600)
+            saved.desktopContext = DesktopSessionContext(mood: i + 2, interruptions: i - 1)
+            return saved
+        }
+        var short = entry("short", "2026-03-11T13:00:00Z", 60)
+        short.desktopContext = DesktopSessionContext(mood: 8, interruptions: 10)
+        entries += [short, entry("legacy", "2026-03-11T15:00:00Z", 1800)]
+        let report = FocusInsights(entries: entries, period: .week, now: now, calendar: calendar)
+        let patterns = try XCTUnwrap(report.desktopPatterns)
+        XCTAssertEqual(patterns.ratedSessions, 6)
+        XCTAssertEqual(patterns.meanMood, 5.5)
+        XCTAssertEqual(patterns.countedSessions, 5)
+        XCTAssertEqual(patterns.interruptionsPerHour, 12)
+        XCTAssertEqual(patterns.entries.count, 6)
+        XCTAssertNil(FocusInsights(entries: Array(entries.prefix(4)), period: .week, now: now, calendar: calendar).desktopPatterns)
+        let share = FocusShareReport(report, calendar: calendar, formatDuration: String.init)
+        XCTAssertFalse(share.summary.localizedCaseInsensitiveContains("mood"))
+        XCTAssertFalse(share.summary.localizedCaseInsensitiveContains("interruption"))
+    }
+
+    func testPreparingAnImportKeepsTheSourceAndEncodesOnlyAnActualChange() throws {
+        let data = Data(#"{"version":3,"dailyItems":[],"sessions":[{"id":"desktop","task":"Research","startedAt":1741615200000,"durationSeconds":600,"mood":7}]}"#.utf8)
+        let original = Journal()
+        let prepared = try original.preparingDesktopImport(data)
+        XCTAssertTrue(original.sessions.isEmpty)
+        XCTAssertEqual(prepared.result.sessions, 1)
+        let encoded = try XCTUnwrap(prepared.encoded)
+        XCTAssertEqual(try JSONDecoder().decode(Journal.self, from: encoded), prepared.journal)
+        XCTAssertNil(try prepared.journal.preparingDesktopImport(data).encoded)
     }
 }
