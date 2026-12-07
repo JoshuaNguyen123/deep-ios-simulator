@@ -200,6 +200,7 @@ struct RootView: View {
                 }
             }
         }
+        .tint(FocusStyle.slate)
         .environmentObject(planning)
         .environmentObject(blocking)
         .onChange(of: notifications.openedSessionID) { _, _ in openPendingSession() }
