@@ -44,6 +44,8 @@ struct FocusEntry: Codable, Identifiable, Equatable {
     var seconds: Int
     var note: String?
     var pickupAt: Date? = nil
+    var targetSeconds: Int? = nil
+    var subject: String? = nil
 }
 
 struct DailyFocusTotal: Identifiable {
@@ -128,7 +130,7 @@ struct ActiveFocus: Codable, Equatable, Identifiable {
         return FocusEntry(id: id, taskID: taskID, title: title, startedAt: startedAt,
                           endedAt: endDate(at: now) ?? now,
                           seconds: Int(Double(targetSeconds) - remaining(at: now)),
-                          note: text.isEmpty ? nil : text)
+                          note: text.isEmpty ? nil : text, targetSeconds: targetSeconds)
     }
 }
 
