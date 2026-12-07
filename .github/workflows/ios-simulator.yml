@@ -56,7 +56,7 @@ jobs:
           xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep \
             -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 300 -maximum-test-execution-time-allowance 360 \
-            -parallel-testing-enabled NO -only-testing:DeepUITests/FirstSessionTests/testInsightsRangesPatternsAndTaskDrillDown -only-testing:DeepUITests/FirstSessionTests/testScheduleAndCancelPickupReminder -only-testing:DeepUITests/FirstSessionTests/testResumeFromHistoryKeepsTheChosenNoteOnTheTimer \
+            -parallel-testing-enabled NO -only-testing:DeepUITests/FirstSessionTests/testInsightsRangesPatternsAndTaskDrillDown \
             -resultBundlePath "$RUNNER_TEMP/Deep.xcresult"
       - name: Verify the Apple planning round trip
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}

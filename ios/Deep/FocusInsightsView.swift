@@ -20,6 +20,7 @@ struct FocusInsightsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var period: InsightPeriod = .week
+    @State private var choosingPeriod = false
     @State private var showingMeasures = false
     @State private var report: FocusInsights?
     @State private var loadedPeriod: InsightPeriod?
@@ -38,7 +39,7 @@ struct FocusInsightsView: View {
                                     day: calendar.startOfDay(for: timeline.date), calendar: calendar)
                 Group {
                     if let report, loadedPeriod == period {
-                        dashboard(report, at: timeline.date)
+                        dashboard(report)
                     } else {
                         ProgressView("Loading insights")
                     }
@@ -67,9 +68,10 @@ struct FocusInsightsView: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
         }
+        .sheet(isPresented: $choosingPeriod) { periodPicker }
     }
 
-    private func dashboard(_ report: FocusInsights, at now: Date) -> some View {
+    private func dashboard(_ report: FocusInsights) -> some View {
         let heading = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
             : AnyLayout(HStackLayout())
@@ -79,7 +81,18 @@ struct FocusInsightsView: View {
                     heading {
                         Text("Focus time").font(.subheadline).foregroundStyle(.secondary)
                         if !typeSize.isAccessibilitySize { Spacer() }
-                        rangeMenu(at: now)
+                        Button { choosingPeriod = true } label: {
+                            HStack(spacing: 5) {
+                                Text(period.title)
+                                Image(systemName: "chevron.up.chevron.down").imageScale(.small)
+                            }
+                            .font(.subheadline.weight(.medium))
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("Period, \(period.title)")
+                        .accessibilityIdentifier("insights.period")
                     }
                     Text(durationLabel(report.seconds))
                         .font(.system(.largeTitle, design: .serif, weight: .medium))
@@ -156,24 +169,42 @@ struct FocusInsightsView: View {
         .listStyle(.insetGrouped)
     }
 
-    private func rangeMenu(at now: Date) -> some View {
+    private var periodPicker: some View {
+        let now = Date.now
         let years = Set(entries.lazy.filter { $0.seconds > 0 && $0.startedAt <= now }
             .map { calendar.component(.year, from: $0.startedAt) }).union([calendar.component(.year, from: now)])
-        return Menu {
-            Picker("Period", selection: $period) {
-                ForEach([InsightPeriod.week, .month, .quarter, .all], id: \.self) { item in
-                    Text(item.title).tag(item)
+        return NavigationStack {
+            List {
+                Section {
+                    ForEach([InsightPeriod.week, .month, .quarter, .all], id: \.self) { periodOption($0) }
                 }
                 Section("Year") {
-                    ForEach(years.sorted(by: >), id: \.self) { year in Text(String(year)).tag(InsightPeriod.year(year)) }
+                    ForEach(years.sorted(by: >), id: \.self) { periodOption(.year($0)) }
                 }
             }
-        } label: {
-            HStack(spacing: 5) { Text(period.title); Image(systemName: "chevron.up.chevron.down").imageScale(.small) }
-                .font(.subheadline.weight(.medium)).frame(minHeight: 44)
+            .navigationTitle("Period")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { choosingPeriod = false } }
+            }
         }
-        .accessibilityLabel("Period, \(period.title)")
-        .accessibilityIdentifier("insights.period")
+        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
+        .presentationDragIndicator(.visible)
+    }
+
+    private func periodOption(_ item: InsightPeriod) -> some View {
+        Button {
+            period = item
+            choosingPeriod = false
+        } label: {
+            HStack {
+                Text(item.title).foregroundStyle(.primary)
+                Spacer()
+                if item == period { Image(systemName: "checkmark").accessibilityHidden(true) }
+            }
+            .contentShape(Rectangle())
+        }
+        .accessibilityAddTraits(item == period ? .isSelected : [])
     }
 
     private func summary(_ report: FocusInsights) -> String {
