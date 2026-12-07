@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        surface: [notification, widget]
+        surface: [notification, widget, insights]
     runs-on: macos-15
     timeout-minutes: 45
     steps:
@@ -29,7 +29,12 @@ jobs:
         if: matrix.surface == 'notification'
         run: |
           xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/Pickup" -parallel-testing-enabled NO -only-testing:DeepUITests/FirstSessionTests/testScheduleAndCancelPickupReminder -resultBundlePath "$RUNNER_TEMP/Permission.xcresult"
+      - name: Exercise desktop analytics through native navigation
+        if: matrix.surface == 'insights'
+        run: |
+          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/Pickup" -parallel-testing-enabled NO -only-testing:DeepUITests/FirstSessionTests/testInsightsRangesPatternsAndTaskDrillDown -resultBundlePath "$RUNNER_TEMP/Insights.xcresult"
       - name: Prepare two saved entries for the same task on this disposable iPhone
+        if: matrix.surface != 'insights'
         env:
           SURFACE: ${{ matrix.surface }}
         run: |
@@ -51,6 +56,7 @@ jobs:
           path.write_text(json.dumps(book))
           PY
       - name: Use Apple's system surface to return to the saved session
+        if: matrix.surface != 'insights'
         env:
           SURFACE: ${{ matrix.surface }}
         run: |
@@ -58,18 +64,18 @@ jobs:
           xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/Pickup" -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 300 -only-testing:"DeepUITests/FirstSessionTests/$test_case" -resultBundlePath "$RUNNER_TEMP/Pickup.xcresult"
           xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Pickup.xcresult" | jq -e '.passedTests == 1 and .skippedTests == 0'
       - name: Package the tested simulator app
-        if: success() && matrix.surface == 'notification'
+        if: success() && matrix.surface == 'insights'
         run: |
           ditto -c -k --keepParent "$RUNNER_TEMP/Pickup/Build/Products/Debug-iphonesimulator/Deep.app" "$RUNNER_TEMP/Deep-Simulator.zip"
       - uses: actions/upload-artifact@v4
-        if: success() && matrix.surface == 'notification'
+        if: success() && matrix.surface == 'insights'
         with:
           name: Deep-Pickup-Simulator
           path: ${{ runner.temp }}/Deep-Simulator.zip
       - name: Export the native screenshots
         if: always()
         run: |
-          for name in Permission Pickup; do
+          for name in Permission Pickup Insights; do
             if [[ -d "$RUNNER_TEMP/$name.xcresult" ]]; then
               xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$name.xcresult" --output-path "$RUNNER_TEMP/$name-screenshots"
             fi
@@ -82,5 +88,7 @@ jobs:
             ${{ runner.temp }}/Pickup-screenshots
             ${{ runner.temp }}/Permission-screenshots
             ${{ runner.temp }}/Pickup.xcresult
+            ${{ runner.temp }}/Insights.xcresult
+            ${{ runner.temp }}/Insights-screenshots
             ${{ runner.temp }}/Permission.xcresult
           if-no-files-found: ignore

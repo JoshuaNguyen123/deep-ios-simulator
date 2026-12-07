@@ -105,6 +105,62 @@ final class FirstSessionTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["In focus"].exists)
     }
 
+    func testInsightsRangesPatternsAndTaskDrillDown() throws {
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: Date())
+        func stamp(_ daysAgo: Int, _ hour: Int) throws -> Int {
+            let day = try XCTUnwrap(calendar.date(byAdding: .day, value: -daysAgo, to: today))
+            let date = try XCTUnwrap(calendar.date(bySettingHour: hour, minute: 0, second: 0, of: day))
+            return Int(date.timeIntervalSince1970 * 1000)
+        }
+        let backup = """
+        {"version":3,"dailyItems":[],"sessions":[
+        {"id":"a","itemId":"chapter","task":"Draft the first chapter","subject":"Writing","startedAt":\(try stamp(1, 9)),"durationSeconds":2700,"targetSeconds":2700,"notes":"Return to the opening paragraph."},
+        {"id":"b","itemId":"chapter","task":"Draft the first chapter","subject":"Writing","startedAt":\(try stamp(3, 10)),"durationSeconds":1800,"targetSeconds":1800},
+        {"id":"c","itemId":"sources","task":"Review field notes","subject":"Research","startedAt":\(try stamp(2, 15)),"durationSeconds":1200},
+        {"id":"d","itemId":"sources","task":"Review field notes","subject":"Research","startedAt":\(try stamp(4, 9)),"durationSeconds":2100,"targetSeconds":2700},
+        {"id":"e","itemId":"outline","task":"Outline the argument","subject":"Writing","startedAt":\(try stamp(5, 13)),"durationSeconds":900},
+        {"id":"f","itemId":"outline","task":"Outline the argument","subject":"Writing","startedAt":\(try stamp(10, 15)),"durationSeconds":1800}]}
+        """
+        let app = launch(backup: backup)
+        app.tabBars.buttons["History"].tap()
+        app.buttons["history.insights"].tap()
+        let total = app.descendants(matching: .any).matching(identifier: "insights.total").firstMatch
+        XCTAssertTrue(total.waitForExistence(timeout: 8))
+        func duration(_ value: Int) -> String {
+            Duration.seconds(value).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 2))
+        }
+        XCTAssertTrue(total.label.contains(duration(8700)))
+        photograph(app, "Focus insights overview")
+        app.buttons["insights.period"].tap()
+        app.buttons["Last 30 days"].tap()
+        let updated = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", duration(10500)), object: total)
+        XCTAssertEqual(XCTWaiter.wait(for: [updated], timeout: 5), .completed)
+        app.buttons["Session details"].tap()
+        XCTAssertTrue(app.staticTexts["Ran to target"].exists)
+        photograph(app, "Session measures and targets")
+        app.buttons["Session details"].tap()
+        let patterns = app.buttons["Focus patterns"]
+        if !patterns.isHittable { app.swipeUp() }
+        patterns.tap()
+        XCTAssertTrue(app.segmentedControls.buttons["Weekday"].waitForExistence(timeout: 5))
+        app.segmentedControls.buttons["Weekday"].tap()
+        XCTAssertTrue(app.staticTexts["Average by weekday"].firstMatch.exists || app.staticTexts["AVERAGE BY WEEKDAY"].firstMatch.exists)
+        photograph(app, "Weekday focus patterns")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        let tasks = app.buttons["Time by task"]
+        if !tasks.isHittable { app.swipeUp() }
+        tasks.tap()
+        let chapter = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Draft the first chapter")).firstMatch
+        XCTAssertTrue(chapter.waitForExistence(timeout: 5))
+        photograph(app, "Time by task")
+        chapter.tap()
+        app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Draft the first chapter")).firstMatch.tap()
+        let note = app.descendants(matching: .any).matching(identifier: "history.note").firstMatch
+        XCTAssertTrue(note.waitForExistence(timeout: 8))
+        XCTAssertEqual(note.value as? String, "Return to the opening paragraph.")
+    }
+
     func testHistoryFindsPickupNotesAndFiltersTheTotal() {
         let backup = """
         {"version":3,"dailyItems":[],"sessions":[
@@ -605,9 +661,9 @@ final class FirstSessionTests: XCTestCase {
         XCTAssertTrue(reminder.waitForExistence(timeout: 8))
         XCTAssertEqual(reminder.value as? String, "0")
         if !reminder.isHittable { app.swipeUp() }
-        reminder.tap()
+        reminder.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
         let date = app.descendants(matching: .any).matching(identifier: "review.pickupDate").firstMatch
-        XCTAssertTrue(date.exists)
+        XCTAssertTrue(date.waitForExistence(timeout: 5))
         let save = app.buttons["Save for next time"]
         if !save.isHittable { app.swipeUp() }
         save.tap()
@@ -695,16 +751,20 @@ final class FirstSessionTests: XCTestCase {
         func matching(_ label: String) -> XCUIElement {
             system.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
         }
-        let icon = system.icons["Deep"].firstMatch
-        for _ in 0..<4 {
-            if icon.exists && icon.isHittable { break }
-            system.swipeLeft()
-        }
+        // SpringBoard can put a freshly installed app only in App Library.
+        // The gallery is reached by editing any regular Home Screen page.
+        XCUIDevice.shared.press(.home)
+        let page = system.otherElements["Home screen icons"].firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 10))
         recordSystem(system, "Home Screen before adding Deep")
-        XCTAssertTrue(icon.exists && icon.isHittable)
-        icon.press(forDuration: 1.2)
-        recordSystem(system, "Deep Home Screen context actions")
-        matching("Edit Home Screen").tap()
+        let icon = system.icons.allElementsBoundByIndex.first { $0.isHittable && $0.frame.width > 35 && $0.frame.width < 90 }
+        if let icon {
+            icon.press(forDuration: 1.2)
+            recordSystem(system, "Home Screen context actions")
+            matching("Edit Home Screen").tap()
+        } else {
+            page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.78)).press(forDuration: 1.6)
+        }
         let edit = system.buttons["Edit"].firstMatch
         if edit.waitForExistence(timeout: 5) { edit.tap() }
         recordSystem(system, "Home Screen edit controls")
@@ -737,6 +797,7 @@ final class FirstSessionTests: XCTestCase {
         XCTAssertEqual(app.buttons["session.pickup"].value as? String, "Trace the first citation.")
         photograph(app, "Running from the Home Screen widget")
     }
+
     func testCompletionNotificationOpensReviewFromHistory() throws {
         #if !targetEnvironment(simulator)
         throw XCTSkip("This test changes notification access on a disposable simulator.")
