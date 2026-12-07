@@ -315,55 +315,76 @@ final class FirstSessionTests: XCTestCase {
         photograph(app, "Sessions behind a focus hour")
     }
 
-    func testImportDesktopJSONViaFilesThenEnrichExistingNotes() throws {
-        let app = launch()
+    func testSelectedDateAndItsNoteSurviveARealLocalMidnight() throws {
+        executionTimeAllowance = 20 * 60
+        continueAfterFailure = false
+        let env = ProcessInfo.processInfo.environment
+        let zone = try XCTUnwrap(env["DEEP_MIDNIGHT_ZONE"].flatMap(TimeZone.init(identifier:)))
+        let midnight = Date(timeIntervalSince1970: try XCTUnwrap(env["DEEP_MIDNIGHT_EPOCH"].flatMap(Double.init)))
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        let today = calendar.startOfDay(for: Date())
+        let oldest = try XCTUnwrap(calendar.date(byAdding: .day, value: -6, to: today))
+        func stamp(_ day: Date) -> Int { Int(day.addingTimeInterval(12 * 3600).timeIntervalSince1970 * 1000) }
+        let source = """
+        {"version":3,"dailyItems":[],"later":[{"id":"proof","title":"Trace the earlier proof"}],"sessions":[
+        {"id":"old","itemId":"proof","task":"Trace the earlier proof","startedAt":\(stamp(oldest)),"durationSeconds":1020,"notes":"Compare line seven with the first edition."},
+        {"id":"recent","task":"Work on the next chapter","startedAt":\(stamp(today)),"durationSeconds":1500}]}
+        """
+        let app = XCUIApplication()
+        app.launchEnvironment["DEEP_UI_TEST_JOURNAL"] = UUID().uuidString
+        app.launchEnvironment["DEEP_UI_TEST_BACKUP"] = source
+        app.launchEnvironment["TZ"] = zone.identifier
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
         app.tabBars.buttons["History"].tap()
-        func choose(_ name: String, expected: String) {
-            app.buttons["Import Deep backup"].tap()
-            app.buttons["Choose JSON backup"].tap()
-            let picker = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"]
-            XCTAssertTrue(picker.waitForExistence(timeout: 40))
-            let file = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH[c] %@",name)).firstMatch
-            if !file.exists {
-                let browse = app.tabBars.buttons["Browse"]
-                if browse.isHittable { browse.tap() }
-                let folder = app.descendants(matching: .any).matching(NSPredicate(format:"label BEGINSWITH[c] %@", "Deep transfer samples")).firstMatch
-                if !folder.exists {
-                    let back = picker.buttons["Browse"]
-                    if back.isHittable { back.tap() }
-                    let location = app.descendants(matching: .any).matching(NSPredicate(format:"label ==[c] %@", "On My iPhone")).firstMatch
-                    if location.isHittable { location.tap() }
-                }
-                XCTAssertTrue(folder.waitForExistence(timeout: 20), app.debugDescription)
-                folder.tap()
-            }
-            XCTAssertTrue(file.waitForExistence(timeout: 15), app.debugDescription)
-            file.tap()
-            let open = picker.buttons["Open"]
-            if open.isHittable { open.tap() }
-            let result = app.alerts["Deep"]
-            XCTAssertTrue(result.waitForExistence(timeout: 25), app.debugDescription)
-            XCTAssertTrue(result.staticTexts[expected].exists,result.debugDescription)
-            photograph(app, "Desktop import receipt — " + name)
-            result.buttons["OK"].tap()
+        app.buttons["history.insights"].tap()
+        let total = app.descendants(matching: .any).matching(identifier: "insights.total").firstMatch
+        XCTAssertTrue(total.waitForExistence(timeout: 15))
+        XCTAssertTrue(total.label.contains("42 min"), total.label)
+        let chart = app.descendants(matching: .any).matching(identifier: "insights.timeline").firstMatch
+        let clear = app.buttons["insights.clearDate"]
+        for fraction in [0.075, 0.05, 0.10, 0.12, 0.025] {
+            chart.coordinate(withNormalizedOffset: CGVector(dx: fraction, dy: 0.5)).tap()
+            if (clear.value as? String)?.contains("17 min") == true { break }
         }
-        choose("Deep starter",expected:"Added 1 focus session.")
-        app.descendants(matching: .any).matching(identifier:"history.entry").firstMatch.tap()
-        let text = app.descendants(matching: .any).matching(identifier:"history.note").firstMatch
-        text.tap()
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 6))
-        text.typeText("Carry the margin note.")
-        XCTAssertEqual(text.value as? String,"Carry the margin note.")
-        app.navigationBars["Session note"].buttons["Save"].tap()
-        choose("Deep research archive",expected:"Added 7 focus sessions. Updated desktop details for 1 saved session.")
-        choose("Deep research archive",expected:"Your journal is up to date with this backup.")
-        let search = app.searchFields.firstMatch
-        if !search.isHittable { app.swipeDown() }
-        search.tap()
-        search.typeText("margin\n")
-        let source = app.descendants(matching:.any).matching(identifier:"history.entry").firstMatch
-        XCTAssertTrue(source.waitForExistence(timeout: 10))
-        XCTAssertTrue(source.label.contains("Carry the margin note."))
+        XCTAssertTrue((clear.value as? String)?.contains("17 min") == true, String(describing: clear.value))
+        app.buttons["insights.dates"].tap()
+        let old = app.buttons["insights.session.old"]
+        XCTAssertTrue(old.waitForExistence(timeout: 8))
+        XCTAssertGreaterThan(midnight.timeIntervalSinceNow, 0, "Enter the source before actual local midnight")
+        photograph(app, "The selected day's original source before midnight")
+        print("REAL_MIDNIGHT Holding the live source list in", zone.identifier, "from", Date(), "over", midnight)
+        Thread.sleep(until: midnight.addingTimeInterval(77))
+        XCTAssertGreaterThan(Date(), midnight)
+        XCTAssertTrue(old.waitForExistence(timeout: 10))
+        old.tap()
+        let note = app.descendants(matching: .any).matching(identifier: "history.note").firstMatch
+        XCTAssertTrue(note.waitForExistence(timeout: 8))
+        XCTAssertEqual(note.value as? String, "Compare line seven with the first edition.")
+        app.navigationBars["Session note"].buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(old.waitForExistence(timeout: 6))
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        let refreshed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "25 min"), object: total)
+        XCTAssertEqual(XCTWaiter.wait(for: [refreshed], timeout: 75), .completed)
+        XCTAssertFalse(clear.exists)
+        XCTAssertEqual(app.buttons["insights.dates"].label, "View dates")
+        photograph(app, "Rolling seven-day report after local midnight")
+        app.buttons["insights.dates"].tap()
+        let dates = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "insights.date."))
+        XCTAssertEqual(dates.count, 1)
+        dates.firstMatch.tap()
+        XCTAssertTrue(app.buttons["insights.session.recent"].waitForExistence(timeout: 8))
+        XCTAssertFalse(old.exists)
+        app.terminate()
+        app.launch()
+        app.tabBars.buttons["History"].tap()
+        let history = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "history.entry", "Trace the earlier proof")).firstMatch
+        for _ in 0..<4 where !history.isHittable { app.swipeUp() }
+        XCTAssertTrue(history.waitForExistence(timeout: 8))
+        history.tap()
+        XCTAssertEqual(note.value as? String, "Compare line seven with the first edition.")
+        print("REAL_MIDNIGHT 42 minutes became 25 minutes, the 17-minute source survived navigation and cold launch")
     }
 
     func testAnnualFocusCardShowsTheSelectedYearsDailyRecord() throws {

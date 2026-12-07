@@ -30,6 +30,7 @@ struct FocusInsightsView: View {
     @State private var report: FocusInsights?
     @State private var loadedPeriod: InsightPeriod?
     @State private var dateDestination: InsightDateDestination?
+    @State private var dateReport: (report: FocusInsights, calendar: Calendar)?
 
     private struct ReportKey: Equatable {
         let entries: [FocusEntry]
@@ -62,9 +63,13 @@ struct FocusInsightsView: View {
                 }
             }
             .navigationDestination(item: $dateDestination) { destination in
-                if let report {
-                    InsightDateList(report: report, calendar: calendar, destination: destination, openFocus: openFocus)
+                if let dateReport {
+                    InsightDateList(report: dateReport.report, calendar: dateReport.calendar,
+                                    destination: destination, openFocus: openFocus)
                 }
+            }
+            .onChange(of: dateDestination) { _, destination in
+                if destination == nil { dateReport = nil }
             }
             .navigationTitle("Insights")
             .navigationBarTitleDisplayMode(.inline)
@@ -120,7 +125,11 @@ struct FocusInsightsView: View {
                             .accessibilityIdentifier("insights.comparison")
                     }
                     if !report.entries.isEmpty {
-                        InsightTimeline(report: report, calendar: calendar) { dateDestination = $0 }.id(period)
+                        InsightTimeline(report: report, calendar: calendar) { destination in
+                            // Keep the source rows the reader opened while the rolling report advances at midnight.
+                            dateReport = (report, calendar)
+                            dateDestination = destination
+                        }.id(period)
                             .padding(.top, 5)
                     }
                 }
@@ -259,14 +268,27 @@ private struct InsightTimeline: View {
     let report: FocusInsights
     let calendar: Calendar
     let showDates: (InsightDateDestination) -> Void
-    @State private var selection: String?
+    @State private var selectedDate: Date?
     private var selectedIndex: Int? {
-        guard let selection, let index = Int(selection) else { return nil }
-        return report.buckets.indices.contains(index) ? index : nil
+        guard let selectedDate else { return nil }
+        return report.buckets.firstIndex { $0.date == selectedDate }
+    }
+
+    private var chartSelection: Binding<String?> {
+        Binding {
+            selectedIndex.map { String($0) }
+        } set: { category in
+            guard let category, let index = Int(category), report.buckets.indices.contains(index) else {
+                selectedDate = nil
+                return
+            }
+            selectedDate = report.buckets[index].date
+        }
     }
 
     var body: some View {
         let buckets = report.buckets
+        let highlighted = selectedIndex
         let last = max(0, buckets.count - 1)
         let ticks = Array(Set(typeSize.isAccessibilitySize ? [0, last] : [0, last / 3, 2 * last / 3, last])).sorted()
         let inHours = (buckets.map(\.seconds).max() ?? 0) >= 7200
@@ -277,7 +299,7 @@ private struct InsightTimeline: View {
                         y: .value(unit, Double(bucket.seconds) / (inHours ? 3600 : 60)),
                         width: .ratio(0.68))
                     .cornerRadius(2)
-                    .foregroundStyle(index == selectedIndex ? FocusStyle.metal : FocusStyle.slate)
+                    .foregroundStyle(index == highlighted ? FocusStyle.metal : FocusStyle.slate)
                     .accessibilityLabel(label(bucket.date, compact: false))
                     .accessibilityValue(durationLabel(bucket.seconds))
             }
@@ -293,7 +315,7 @@ private struct InsightTimeline: View {
                 }
             }
             .chartYAxis { AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) }
-            .chartXSelection(value: $selection)
+            .chartXSelection(value: chartSelection)
             .chartGesture { proxy in
                 SpatialTapGesture().onEnded { proxy.selectXValue(at: $0.location.x) }
                     .simultaneously(with: DragGesture(minimumDistance: 12).onChanged { drag in
@@ -305,13 +327,13 @@ private struct InsightTimeline: View {
             .frame(height: typeSize.isAccessibilitySize ? 156 : 126)
             .accessibilityLabel("Focused time by \(unitName)")
             .accessibilityIdentifier("insights.timeline")
-            let selected = selectedIndex.map { buckets[$0] }
+            let selected = highlighted.map { buckets[$0] }
             let layout = typeSize.isAccessibilitySize
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 6))
             layout {
                 if let selected {
                     let value = label(selected.date, compact: false) + " · " + durationLabel(selected.seconds)
-                    Button { selection = nil } label: {
+                    Button { selectedDate = nil } label: {
                         HStack(spacing: 4) {
                             Text(value).fixedSize(horizontal: false, vertical: true)
                             Image(systemName: "xmark.circle.fill").accessibilityHidden(true)
