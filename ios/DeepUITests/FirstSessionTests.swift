@@ -593,6 +593,56 @@ final class FirstSessionTests: XCTestCase {
         XCTAssertEqual(rows.count, 1)
     }
 
+    func testScheduleAndCancelPickupReminder() {
+        let app = launch()
+        let title = app.textFields["today.quickTitle"]
+        title.tap()
+        title.typeText("Write the introduction")
+        app.buttons["Start focus, 25 minutes"].tap()
+        app.buttons["Session options"].tap()
+        app.buttons["Finish session"].tap()
+        let reminder = app.switches["review.pickupReminder"]
+        XCTAssertTrue(reminder.waitForExistence(timeout: 8))
+        XCTAssertEqual(reminder.value as? String, "0")
+        if !reminder.isHittable { app.swipeUp() }
+        reminder.tap()
+        let date = app.descendants(matching: .any).matching(identifier: "review.pickupDate").firstMatch
+        XCTAssertTrue(date.exists)
+        let save = app.buttons["Save for next time"]
+        if !save.isHittable { app.swipeUp() }
+        save.tap()
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let allow = system.alerts.buttons["Allow"]
+        if allow.waitForExistence(timeout: 5) { allow.tap() }
+        XCTAssertTrue(app.tabBars.buttons["History"].waitForExistence(timeout: 8))
+        app.tabBars.buttons["History"].tap()
+        let entry = app.buttons["history.entry"].firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 8))
+        entry.tap()
+        let cancel = app.buttons["Cancel pickup reminder"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 8))
+        if !cancel.isHittable { app.swipeUp() }
+        photograph(app, "Scheduled pickup in History")
+        cancel.tap()
+        XCTAssertFalse(cancel.exists)
+    }
+
+    func testWidgetLinkContinuesExactSavedEntryAndProtectsRunningSession() {
+        let backup = """
+        {"version":3,"dailyItems":[],"later":[{"id":"paper","title":"Draft the paper"},{"id":"plan","title":"Plan the sources"}],"sessions":[
+        {"id":"older","itemId":"plan","task":"Plan the sources","startedAt":1765011600000,"durationSeconds":600,"notes":"Wrong session."},
+        {"id":"chosen","itemId":"paper","task":"Draft the paper","startedAt":1765015200000,"durationSeconds":900,"notes":"Check the first citation."}]}
+        """
+        let app = launch(backup: backup)
+        app.open(URL(string: "deepfocus://continue?entry=chosen")!)
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 8))
+        XCTAssertEqual(app.buttons["session.pickup"].value as? String, "Check the first citation.")
+        app.buttons["Pause"].tap()
+        app.open(URL(string: "deepfocus://continue?entry=older")!)
+        XCTAssertTrue(app.buttons["Resume"].waitForExistence(timeout: 8))
+        XCTAssertEqual(app.buttons["session.pickup"].value as? String, "Check the first citation.")
+    }
+
     func testCompletionNotificationOpensReviewFromHistory() throws {
         #if !targetEnvironment(simulator)
         throw XCTSkip("This test changes notification access on a disposable simulator.")

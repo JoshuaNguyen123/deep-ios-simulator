@@ -1,4 +1,4 @@
-name: Install the delivered simulator app on iOS 17.5
+name: Build and exercise pickups on the minimum iOS runtime
 on:
   push:
     branches: [deep/qa-ios17]
@@ -41,71 +41,33 @@ jobs:
         run: |
           xcodebuild build-for-testing -quiet ONLY_ACTIVE_ARCH=NO -project ios/Deep.xcodeproj -scheme Deep \
             -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Test-build"
-      - name: Verify editing on the minimum runtime
+      - name: Verify reminders, the widget link, and accessible saving on iOS 17.5
         run: |
           xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep \
             -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Test-build" \
             -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 300 \
+            -only-testing:DeepUITests/FirstSessionTests/testScheduleAndCancelPickupReminder \
+            -only-testing:DeepUITests/FirstSessionTests/testWidgetLinkContinuesExactSavedEntryAndProtectsRunningSession \
             -only-testing:DeepUITests/FirstSessionTests/testSavedPickupNoteCanBeAddedFromHistoryAndReopened \
             -only-testing:DeepUITests/FirstSessionTests/testAccessibilitySizeKeepsTimerAndPauseReachable \
             -only-testing:DeepUITests/FirstSessionTests/testContinueFromYesterdayShowsNoteAndStartsOriginalTask \
             -resultBundlePath "$RUNNER_TEMP/Minimum.xcresult"
-          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Minimum.xcresult" | jq -e '.passedTests == 3 and .skippedTests == 0'
+          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Minimum.xcresult" | jq -e '.passedTests == 5 and .skippedTests == 0'
+          bash .github/scripts/check-focus-bundle.sh "$RUNNER_TEMP/Test-build" Debug
           ditto -c -k --keepParent "$RUNNER_TEMP/Test-build/Build/Products/Debug-iphonesimulator/Deep.app" "$RUNNER_TEMP/Deep-Simulator.zip"
       - uses: actions/upload-artifact@v4
         with:
-          name: Deep-iOS17-Simulator
+          name: Deep-Pickup-iOS17-Simulator
           path: ${{ runner.temp }}/Deep-Simulator.zip
-      - name: Wait for the reviewed build to upload its simulator bundle
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SOURCE_RUN: '47668732164'
+      - name: Export the observed screens
+        if: always()
         run: |
-          for attempt in {1..56}; do
-            items=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN/artifacts")
-            if jq -e '.artifacts | any(.name == "Deep-iPhone-Simulator" and (.expired | not))' <<<"$items" >/dev/null; then exit 0; fi
-            status=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" --jq .status)
-            if [[ "$status" == completed ]]; then echo "The source run completed without the app archive."; exit 1; fi
-            sleep 30
-          done
-          exit 1
-      - uses: actions/download-artifact@v4
-        with:
-          name: Deep-iPhone-Simulator
-          run-id: 47668732164
-          github-token: ${{ github.token }}
-          path: ${{ runner.temp }}/release-download
-      - name: Install and fingerprint the downloaded app
-        run: |
-          products="$RUNNER_TEMP/Test-build/Build/Products/Debug-iphonesimulator"
-          mv "$products/Deep.app" "$RUNNER_TEMP/locally-compiled.app"
-          ditto -x -k "$RUNNER_TEMP/release-download/Deep-Simulator.zip" "$products"
-          test -x "$products/Deep.app/Deep"
-          xcrun simctl install "$DEEP_TEST_DEVICE" "$products/Deep.app"
-          dir=$(xcrun simctl get_app_container "$DEEP_TEST_DEVICE" com.example.DeepFocus app)
-          (cd "$products/Deep.app" && find . -type f \( -perm -100 -o -name '*.dylib' \) ! -path '*/_CodeSignature/*' -exec shasum -a 256 {} \; | LC_ALL=C sort) > "$RUNNER_TEMP/Deep-binaries.sha256"
-          test "$(wc -l < "$RUNNER_TEMP/Deep-binaries.sha256")" -ge 3
-          (cd "$dir" && shasum -a 256 -c "$RUNNER_TEMP/Deep-binaries.sha256")
-      - name: Start, resume and review with the delivered app
-        run: |
-          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep \
-            -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Test-build" \
-            -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 300 \
-            -only-testing:DeepUITests/FirstSessionTests/testFirstLaunchStartsDirectlyFromToday \
-            -only-testing:DeepUITests/FirstSessionTests/testSavedPickupNoteCanBeAddedFromHistoryAndReopened \
-            -only-testing:DeepUITests/FirstSessionTests/testAppBlockingIsOptionalBeforeAndDuringFocus \
-            -only-testing:DeepUITests/FirstSessionTests/testResumeFromHistoryKeepsTheChosenNoteOnTheTimer \
-            -only-testing:DeepUITests/FirstSessionTests/testContinueFromYesterdayShowsNoteAndStartsOriginalTask \
-            -resultBundlePath "$RUNNER_TEMP/Demo.xcresult"
-          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Demo.xcresult" | jq -e '.passedTests == 5 and .skippedTests == 0'
-          dir=$(xcrun simctl get_app_container "$DEEP_TEST_DEVICE" com.example.DeepFocus app)
-          (cd "$dir" && shasum -a 256 -c "$RUNNER_TEMP/Deep-binaries.sha256")
+          if [[ -d "$RUNNER_TEMP/Minimum.xcresult" ]]; then xcrun xcresulttool export attachments --path "$RUNNER_TEMP/Minimum.xcresult" --output-path "$RUNNER_TEMP/Minimum-screenshots"; fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Delivered-package-on-iOS-17
+          name: Pickup-verification-iOS17
           path: |
             ${{ runner.temp }}/Minimum.xcresult
-            ${{ runner.temp }}/Demo.xcresult
-            ${{ runner.temp }}/Deep-binaries.sha256
+            ${{ runner.temp }}/Minimum-screenshots
           if-no-files-found: ignore

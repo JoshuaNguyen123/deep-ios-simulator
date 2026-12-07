@@ -6,6 +6,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		15EB620F6ADC46C7BA25FAC8 /* PickupWidgetState.swift in Deep */ = { isa = PBXBuildFile; fileRef = A78481B1F53D4C79AC9985F1; };
+		2E4BD2F1A09D45C4853FBAFA /* PickupWidgetState.swift in widget */ = { isa = PBXBuildFile; fileRef = A78481B1F53D4C79AC9985F1; };
 		07F99B9C2A7A92E4CAC14B85 /* appDeep/DeepApp.swift */ = {
 			isa = PBXBuildFile;
 			fileRef = 97213161EED9BE8DF3897D8F;
@@ -203,6 +205,8 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		A78481B1F53D4C79AC9985F1 /* PickupWidgetState.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PickupWidgetState.swift; sourceTree = "<group>"; };
+		9079919D3338480B9BB5EE89 /* PickupWidget.entitlements */ = { isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = PickupWidget.entitlements; sourceTree = "<group>"; };
 		7D9AC54C02EDA6954CA2325E /* Deep/Assets.xcassets */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = folder.assetcatalog;
@@ -458,6 +462,7 @@
 				8F4C2DE87CC6C844FB86E554,
 				816A9FB1F105749EB2294F78,
 				8A341B798D7D591B01B42805,
+				A78481B1F53D4C79AC9985F1,
 				2B70ECAD85EFC90123781234,
 				E760D98BD54601D1A3775500,
 				89ADE438C5BC9C90129AE555,
@@ -486,6 +491,7 @@
 			isa = PBXGroup;
 			children = (
 				3EEFAFD0C061C4A5C4DDF4DA,
+				9079919D3338480B9BB5EE89,
 				0200D2EE1D9E39E5E4FB440D,
 				9F1C542B10A779EB6C6C5E71,
 				4FF2CAEF0F8B6A1E7F3AB7E3,
@@ -712,6 +718,7 @@
 				8537F4FCAFD8944F8BF3178B,
 				3C3A16F0B8830329C6315FAA,
 				F93E0285052F463DC1C9B503,
+				15EB620F6ADC46C7BA25FAC8,
 				7834CBEF2390ACC12278E336,
 				622E51ACC05077AAB519824A,
 				4529E2C978154C085764E8DA,
@@ -724,6 +731,7 @@
 			files = (
 				F436CB024E8B1E229B0B8746,
 				9FC38E24E30485969EED5524,
+				2E4BD2F1A09D45C4853FBAFA,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -864,6 +872,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "Config/LockScreen-Info.plist";
+				CODE_SIGN_ENTITLEMENTS = Config/PickupWidget.entitlements;
 				MARKETING_VERSION = 0.1.0;
 				CURRENT_PROJECT_VERSION = 1;
 				PRODUCT_NAME = DeepLockScreen;
@@ -903,6 +912,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "Config/LockScreen-Info.plist";
+				CODE_SIGN_ENTITLEMENTS = Config/PickupWidget.entitlements;
 				MARKETING_VERSION = 0.1.0;
 				CURRENT_PROJECT_VERSION = 1;
 				PRODUCT_NAME = DeepLockScreen;

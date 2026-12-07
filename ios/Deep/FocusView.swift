@@ -374,6 +374,13 @@ private struct ReviewSession: View {
     @Binding var tab: AppTab
     @SessionNoteDraft private var note: String
     @FocusState private var writingNote: Bool
+    @State private var wantsPickupReminder = false
+    @State private var pickupDate: Date = {
+        let calendar = Calendar.current
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: .now)) ?? .now
+        return calendar.date(bySettingHour: 9, minute: 0, second: 0, of: tomorrow) ?? tomorrow
+    }()
+    @State private var requestingReminder = false
 
     init(focus: ActiveFocus, tab: Binding<AppTab>) {
         self.focus = focus
@@ -413,6 +420,13 @@ private struct ReviewSession: View {
                     .contentShape(Rectangle())
                     .simultaneousGesture(TapGesture().onEnded { writingNote = true })
                     .accessibilityIdentifier("review.nextStep")
+                Toggle("Remind me to continue", isOn: $wantsPickupReminder)
+                    .accessibilityIdentifier("review.pickupReminder")
+                if wantsPickupReminder {
+                    DatePicker("When", selection: $pickupDate, in: Date.now...,
+                               displayedComponents: [.date, .hourAndMinute])
+                        .accessibilityIdentifier("review.pickupDate")
+                }
             }
             Section {
                 Button { save(markDone: false) } label: {
@@ -426,6 +440,7 @@ private struct ReviewSession: View {
                     .accessibilityHint("Saves this session and marks the task complete")
             }
         }
+        .disabled(requestingReminder)
         .scrollDismissesKeyboard(.interactively)
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
@@ -438,8 +453,33 @@ private struct ReviewSession: View {
     }
 
     private func save(markDone: Bool) {
-        if store.change({ $0.save(sessionID: focus.id, note: note, markDone: markDone, at: .now) }) {
+        guard !requestingReminder else { return }
+        func commit(pickupAt: Date? = nil) -> Bool {
+            guard store.journal.active?.id == focus.id,
+                  store.change({ $0.save(sessionID: focus.id, note: note, markDone: markDone, pickupAt: pickupAt, at: .now) }),
+                  store.journal.active == nil else { return false }
             tab = .today
+            return true
+        }
+        guard wantsPickupReminder && !markDone else { _ = commit(); return }
+        guard pickupDate > Date() else {
+            store.message = "Choose a future time, or turn off the pickup reminder to save without one."
+            return
+        }
+        writingNote = false
+        requestingReminder = true
+        Task { @MainActor in
+            defer { requestingReminder = false }
+            do {
+                let allowed = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
+                let future = pickupDate > Date()
+                if commit(pickupAt: allowed && future ? pickupDate : nil) {
+                    if !allowed { store.message = "Your session is saved. To receive pickup reminders, allow notifications for Deep in Settings." }
+                    else if !future { store.message = "Your session is saved. The time you chose for its reminder has passed." }
+                }
+            } catch {
+                if commit() { store.message = "Your session is saved. iOS couldn’t enable its pickup reminder." }
+            }
         }
     }
 }
