@@ -56,7 +56,7 @@ struct HistoryView: View {
                 if !visible { showingInsights = false }
             }
             .sheet(isPresented: $showingInsights) {
-                FocusInsightsView(entries: store.journal.sessions, calendar: localCalendar) {
+                FocusInsightsView(entries: store.journal.sessions, tasks: store.journal.tasks, calendar: localCalendar) {
                     showingInsights = false
                     openFocus()
                 }
@@ -218,10 +218,27 @@ struct SessionNoteDestination: View {
     }
 }
 
+enum InterruptedHistoryEdit {
+    static let entryKey = "deep.historyNoteDraft.entry"
+
+    static func textKey(_ id: String) -> String { "deep.historyNoteDraft.text." + id }
+
+    static func entry(in journal: Journal) -> String? {
+        let defaults = UserDefaults.standard
+        guard let id = defaults.string(forKey: entryKey),
+              let draft = defaults.string(forKey: textKey(id)),
+              let entry = journal.sessions.first(where: { $0.id == id }),
+              draft != (entry.note ?? "") else { return nil }
+        return id
+    }
+}
+
 private struct SessionNoteEditor: View {
     @EnvironmentObject private var store: JournalStore
     @Environment(\.dismiss) private var dismiss
-    @State private var note: String
+    @Environment(\.scenePhase) private var scenePhase
+    @AppStorage(InterruptedHistoryEdit.entryKey) private var editingID: String?
+    @AppStorage private var draft: String?
     let entry: FocusEntry
 
     let openFocus: () -> Void
@@ -229,7 +246,25 @@ private struct SessionNoteEditor: View {
     init(entry: FocusEntry, openFocus: @escaping () -> Void) {
         self.entry = entry
         self.openFocus = openFocus
-        _note = State(initialValue: entry.note ?? "")
+        _draft = AppStorage(InterruptedHistoryEdit.textKey(entry.id))
+    }
+
+    private var note: String { draft ?? entry.note ?? "" }
+
+    private var editingNote: Binding<String> {
+        Binding(get: { note }, set: { text in
+            if text == (entry.note ?? "") {
+                clearDraft()
+            } else {
+                draft = text
+                if editingID != entry.id { editingID = entry.id }
+            }
+        })
+    }
+
+    private func clearDraft() {
+        draft = nil
+        if editingID == entry.id { editingID = nil }
     }
 
     var body: some View {
@@ -250,7 +285,7 @@ private struct SessionNoteEditor: View {
                         .foregroundStyle(note.isEmpty ? Color(uiColor: .placeholderText) : .clear)
                         .accessibilityHidden(true)
                         .overlay {
-                            TextEditor(text: $note)
+                            TextEditor(text: editingNote)
                                 .font(.body).lineSpacing(3)
                                 .scrollContentBackground(.hidden)
                                 .tint(FocusStyle.metal)
@@ -268,6 +303,7 @@ private struct SessionNoteEditor: View {
                             journal.startPlannedTask(id, from: entry.id, at: .now)
                         }
                         if saved, store.journal.active?.taskID == id {
+                            clearDraft()
                             dismiss()
                             openFocus()
                         }
@@ -305,11 +341,18 @@ private struct SessionNoteEditor: View {
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle("Session note")
         .navigationBarTitleDisplayMode(.inline)
+        .onDisappear {
+            // Back discards an edit. Leaving the app keeps the draft for a cold return.
+            if scenePhase == .active { clearDraft() }
+        }
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 if note.trimmingCharacters(in: .whitespacesAndNewlines) != (entry.note ?? "") {
                     Button("Save") {
-                        if store.change({ $0.updateSessionNote(id: entry.id, note: note) }) { dismiss() }
+                        if store.change({ $0.updateSessionNote(id: entry.id, note: note) }) {
+                            clearDraft()
+                            dismiss()
+                        }
                     }
                 }
             }

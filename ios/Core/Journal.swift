@@ -64,6 +64,7 @@ struct FocusTask: Codable, Identifiable, Equatable {
     var note: String? = nil
     var link: String? = nil
     var dueDay: String? = nil
+    var routineID: String? = nil
 
     func isEarlier(than today: String) -> Bool {
         day.map { $0 < today } ?? false

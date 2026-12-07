@@ -173,6 +173,7 @@ struct FocusInsights {
     let estimatedSessions: Int
     let timerStretches: StretchSummary?
     let desktopPatterns: DesktopPatterns?
+    let taskPace: TaskPace?
     let hourly: [Int]
     let hoursByWeekday: [[Int]]
     let typicalStart: Int?
@@ -191,7 +192,7 @@ struct FocusInsights {
     var perActiveDay: Int { activeDays == 0 ? 0 : Int((Double(seconds) / Double(activeDays)).rounded()) }
     var longest: Int { entries.map(\.seconds).max() ?? 0 }
 
-    init(entries source: [FocusEntry], period: InsightPeriod, now: Date, calendar: Calendar) {
+    init(entries source: [FocusEntry], tasks plannedTasks: [FocusTask] = [], period: InsightPeriod, now: Date, calendar: Calendar) {
         // The desktop dashboard and History assign a saved block to its local start day.
         let valid = source.filter { $0.seconds > 0 && $0.startedAt <= now }
         let recordedDates = valid.map(\.startedAt)
@@ -207,6 +208,7 @@ struct FocusInsights {
         let bounds = period.bounds(ending: now, first: recordedDates.min(), calendar: calendar)
         firstDay = bounds.start
         lastDay = max(bounds.start, calendar.startOfDay(for: bounds.end.addingTimeInterval(-1)))
+        taskPace = TaskPace(tasks: plannedTasks, recorded: valid, firstDay: firstDay, lastDay: lastDay, zone: calendar.timeZone)
         let selected = valid.filter { $0.startedAt >= bounds.start && $0.startedAt < bounds.end }
             .sorted { $0.startedAt > $1.startedAt }
         entries = selected
@@ -374,8 +376,13 @@ struct FocusInsights {
     }
 
     private static func taskGroups(_ entries: [FocusEntry]) -> [Group] {
-        var result = groups(entries, key: { $0.taskID.map { "id:" + $0 } ?? "name:" + $0.title.lowercased() },
+        let result = groups(entries, key: { $0.taskID.map { "id:" + $0 } ?? "name:" + $0.title.lowercased() },
                             name: { $0.title })
+        return distinguishingSameNamedTasks(result)
+    }
+
+    static func distinguishingSameNamedTasks(_ groups: [Group]) -> [Group] {
+        var result = groups
         let byTitle = Dictionary(grouping: result.indices, by: { result[$0].name.lowercased() })
         for indices in byTitle.values where indices.count > 1 {
             var subjects: [Int: String] = [:]

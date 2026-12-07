@@ -1,4 +1,4 @@
-name: Validate real private year-card exports and same-name task notes in iOS 18
+name: Trace task pace to genuine source sessions and restore interrupted typing on the compact iPhone
 on:
   push:
     branches: [deep/qa-interrupted-session]
@@ -13,7 +13,7 @@ jobs:
       - name: Build the iPhone app and its WidgetKit extension
         id: build
         run: |
-          device=$(xcrun simctl list devices available -j | jq -er '[.devices | to_entries[] | select(.key | contains("iOS-18-")) | .value[] | select(.name == "iPhone 16")][0].udid')
+          device=$(xcrun simctl list devices available -j | jq -er '[.devices | to_entries[] | select(.key | contains("iOS-18-")) | .value[] | select(.name == "iPhone SE (3rd generation)")][0].udid')
           xcrun simctl bootstatus "$device" -b > "$RUNNER_TEMP/boot.log" 2>&1 &
           boot_pid=$!
           xcodebuild -quiet build-for-testing -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$device" -derivedDataPath "$RUNNER_TEMP/Pickup" ONLY_ACTIVE_ARCH=NO
@@ -36,90 +36,29 @@ jobs:
           name: Deep-universal-iOS-simulator
           path: ${{ runner.temp }}/Deep-Simulator.zip
           if-no-files-found: error
-      - name: Read the two same-named task rows and the original project note
+      - name: Check real task estimates and return directly to an interrupted private note
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
-          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/Pickup" -parallel-testing-enabled NO -only-testing:DeepUITests/FirstSessionTests/testSameNamedTasksShowTheirSubjectsAndOpenTheirOwnNotes -resultBundlePath "$RUNNER_TEMP/Names.xcresult"
-          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Names.xcresult" | jq -e '.passedTests==1 and .skippedTests==0'
-      - name: Open the system Files location on this fresh simulator
+          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/Pickup" -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 360 -only-testing:DeepUITests/FirstSessionTests/testFinishedTaskPaceOpensFocusLoggedBeforeTheSelectedWeek -only-testing:DeepUITests/FirstSessionTests/testSameNamedTasksShowTheirSubjectsAndOpenTheirOwnNotes -only-testing:DeepUITests/FirstSessionTests/testInterruptedHistoryEditRestoresItsDraftAndBackKeepsTheSavedNote -only-testing:DeepUITests/FirstSessionTests/testInsightsRangesPatternsAndTaskDrillDown -resultBundlePath "$RUNNER_TEMP/Pace.xcresult"
+          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Pace.xcresult" | jq -e '.passedTests==4 and .skippedTests==0'
+      - name: Audit the complete subject breakdown at the largest system type size
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
-          xcrun simctl launch "$DEVICE" com.apple.DocumentsApp
-          sleep 4
-          xcrun simctl terminate "$DEVICE" com.apple.DocumentsApp
-      - name: Compare two real year cards saved to Files with different private journals
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+          xcrun simctl ui "$DEVICE" appearance dark
+          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/Pickup" -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 360 -only-testing:DeepUITests/FirstSessionTests/testCompactTaskPaceSupportsLargerTextAndItsSourceNotes -resultBundlePath "$RUNNER_TEMP/Compact.xcresult"
+      - name: Export native screens and test results
+        if: always()
         run: |
-          set -o pipefail
-          for variant in A B; do
-            TEST_RUNNER_DEEP_CARD_VARIANT="$variant" xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/Pickup" -parallel-testing-enabled NO -only-testing:DeepUITests/FirstSessionTests/testSavePrivateDesktopYearThroughFiles -resultBundlePath "$RUNNER_TEMP/Private-$variant.xcresult" | tee "$RUNNER_TEMP/private-$variant.log"
-            python3 - "$HOME/Library/Developer/CoreSimulator/Devices/$DEVICE/data" "$RUNNER_TEMP/Year-$variant.png" <<'PYFILE'
-          from pathlib import Path
-          import shutil,sys,struct,time
-          destination=Path(sys.argv[2])
-          baseline=destination.parent/"first-save-receipt"
-          for attempt in range(15):
-              choices=[p for p in Path(sys.argv[1]).rglob("Deep-2024-01-01-2024-12-31*.png") if "File Provider Storage" in p.parts or "Mobile Documents" in p.parts]
-              if choices:
-                  path=max(choices,key=lambda p:p.stat().st_mtime_ns)
-                  stamp=f"{path}:{path.stat().st_ino}:{path.stat().st_mtime_ns}"
-                  if destination.name=="Year-A.png":
-                      baseline.write_text(stamp)
-                      break
-                  if stamp != baseline.read_text(): break
-              time.sleep(1)
-          else: raise AssertionError("Files did not record a fresh save")
-          width,height=struct.unpack(">II",path.read_bytes()[16:24])
-          assert width==1200 and height>900
-          shutil.copyfile(path,sys.argv[2])
-          print("Year card from Files",path,width,height)
-          PYFILE
+          for suite in Pace Compact; do
+            if [[ -d "$RUNNER_TEMP/$suite.xcresult" ]]; then xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$suite.xcresult" --output-path "$RUNNER_TEMP/$suite-screenshots"; fi
           done
-          python3 - "$RUNNER_TEMP" <<'PYCMP'
-          from pathlib import Path
-          import base64,sys,re
-          root=Path(sys.argv[1])
-          text=[base64.b64decode(re.search(r"DEEP_PRIVATE_TEXT ([A-Za-z0-9+/=]+)",(root/f"private-{v}.log").read_text()).group(1)) for v in "AB"]
-          assert text[0]==text[1] and b"Most in a day" in text[0]
-          print("Identical aggregate text for both private journals")
-          PYCMP
-          swift - "$RUNNER_TEMP/Year-A.png" "$RUNNER_TEMP/Year-B.png" <<'SWIFTCMP'
-          import Foundation
-          import CoreGraphics
-          import ImageIO
-          func pixels(_ path: String) -> [UInt8] {
-              let url = URL(fileURLWithPath: path) as CFURL
-              let image = CGImageSourceCreateImageAtIndex(CGImageSourceCreateWithURL(url,nil)!,0,nil)!
-              let row = image.width * 4
-              var bytes = [UInt8](repeating:0,count:row * image.height)
-              bytes.withUnsafeMutableBytes { buffer in
-                  let context = CGContext(data:buffer.baseAddress,width:image.width,height:image.height,bitsPerComponent:8,bytesPerRow:row,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue)!
-                  context.draw(image,in:CGRect(x:0,y:0,width:CGFloat(image.width),height:CGFloat(image.height)))
-              }
-              return bytes
-          }
-          precondition(pixels(CommandLine.arguments[1]) == pixels(CommandLine.arguments[2]))
-          print("All rendered pixels of both real exported cards match")
-          SWIFTCMP
-      - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
-        with:
-          name: Deep-private-year-card
-          path: |
-            ${{ runner.temp }}/Year-A.png
-            ${{ runner.temp }}/Year-B.png
-          if-no-files-found: ignore
-      - name: Export the observed screens
-        if: always()
-        run: |
-          for suite in Names Private-A Private-B; do if [[ -d "$RUNNER_TEMP/$suite.xcresult" ]]; then xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$suite.xcresult" --output-path "$RUNNER_TEMP/$suite-screenshots"; fi; done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Pickup-verification-iOS17
+          name: Deep-task-pace-and-interrupted-drafts
           path: |
-            ${{ runner.temp }}/Names.xcresult
-            ${{ runner.temp }}/Names-screenshots
-            ${{ runner.temp }}/Private-A-screenshots
-            ${{ runner.temp }}/Private-B-screenshots
+            ${{ runner.temp }}/Pace.xcresult
+            ${{ runner.temp }}/Pace-screenshots
+            ${{ runner.temp }}/Compact.xcresult
+            ${{ runner.temp }}/Compact-screenshots
           if-no-files-found: ignore

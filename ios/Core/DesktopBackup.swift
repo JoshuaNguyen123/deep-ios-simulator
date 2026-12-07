@@ -17,6 +17,7 @@ private struct DesktopBackup: Decodable {
         let note: String?
         let link: String?
         let dueDay: String?
+        let routineId: OptionalString?
     }
 
     struct Session: Decodable {
@@ -33,6 +34,11 @@ private struct DesktopBackup: Decodable {
         let completed: Bool?
         let mood: OptionalInteger?
         let interruptions: OptionalInteger?
+    }
+
+    struct OptionalString: Decodable {
+        let value: String?
+        init(from decoder: Decoder) throws { value = try? decoder.singleValueContainer().decode(String.self) }
     }
 
     struct OptionalInteger: Decodable {
@@ -73,7 +79,8 @@ struct DesktopImportResult {
     var tasks = 0
     var sessions = 0
     var updatedSessions = 0
-    var hasChanges: Bool { tasks > 0 || sessions > 0 || updatedSessions > 0 }
+    var updatedTasks = 0
+    var hasChanges: Bool { tasks > 0 || sessions > 0 || updatedSessions > 0 || updatedTasks > 0 }
 
     var message: String {
         var added: [String] = []
@@ -82,6 +89,10 @@ struct DesktopImportResult {
         if sessions > 0 { added.append(sessions == 1 ? "1 focus session" : "\(count(sessions)) focus sessions") }
         var changes: [String] = []
         if !added.isEmpty { changes.append("Added " + added.joined(separator: " and ") + ".") }
+        if updatedTasks > 0 {
+            let saved = updatedTasks == 1 ? "1 saved task" : "\(count(updatedTasks)) saved tasks"
+            changes.append("Updated desktop details for \(saved).")
+        }
         if updatedSessions > 0 {
             let saved = updatedSessions == 1 ? "1 saved session" : "\(count(updatedSessions)) saved sessions"
             changes.append("Updated desktop details for \(saved).")
@@ -105,7 +116,9 @@ extension Journal {
         guard data.count <= 32 * 1024 * 1024 else { throw BackupError.tooLarge }
         let backup = try JSONDecoder().decode(DesktopBackup.self, from: data)
         guard (1...3).contains(backup.version) else { throw BackupError.unsupported }
-        var taskIDs = Set(tasks.map(\.id))
+        let existingTasks = Dictionary(tasks.indices.map { (tasks[$0].id, $0) }, uniquingKeysWith: { first, _ in first })
+        var taskIDs = Set(existingTasks.keys)
+        var routineIDs: [Int: String] = [:]
         let existing = Dictionary(sessions.indices.map { (sessions[$0].id, $0) }, uniquingKeysWith: { first, _ in first })
         var sessionIDs = Set(existing.keys)
         var metadata: [(Int, DesktopBackup.Session)] = []
@@ -116,11 +129,17 @@ extension Journal {
             guard !item.id.isEmpty, !item.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 throw BackupError.invalidRecord
             }
-            guard taskIDs.insert(item.id).inserted else { return }
+            let routineID = item.routineId?.value.flatMap { $0.isEmpty ? nil : $0 }
+            guard taskIDs.insert(item.id).inserted else {
+                if let index = existingTasks[item.id], tasks[index].routineID == nil, let routineID {
+                    routineIDs[index] = routineID
+                }
+                return
+            }
             incomingTasks.append(FocusTask(id: item.id, title: item.title, day: day,
                                            minutes: min(720, max(1, item.targetMinutes ?? 45)),
                                            steps: item.steps ?? [], done: day == nil ? false : (item.done ?? false),
-                                           note: item.note, link: item.link, dueDay: item.dueDay))
+                                           note: item.note, link: item.link, dueDay: item.dueDay, routineID: routineID))
         }
         for item in backup.dailyItems.sorted(by: { ($0.day ?? "", $0.sortOrder ?? 0) < ($1.day ?? "", $1.sortOrder ?? 0) }) {
             guard let day = item.day, day.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil else {
@@ -156,8 +175,10 @@ extension Journal {
             sessions[index].fillMetadata(from: source)
             if before != sessions[index] { updated.insert(index) }
         }
+        for (index, id) in routineIDs { tasks[index].routineID = id }
         tasks.append(contentsOf: incomingTasks)
         sessions.append(contentsOf: incomingSessions)
-        return DesktopImportResult(tasks: incomingTasks.count, sessions: incomingSessions.count, updatedSessions: updated.count)
+        return DesktopImportResult(tasks: incomingTasks.count, sessions: incomingSessions.count,
+                                   updatedSessions: updated.count, updatedTasks: routineIDs.count)
     }
 }
