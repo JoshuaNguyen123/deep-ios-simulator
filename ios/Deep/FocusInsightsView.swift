@@ -56,6 +56,13 @@ struct FocusInsightsView: View {
             .navigationTitle("Insights")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                if let report, loadedPeriod == period, !report.entries.isEmpty {
+                    ToolbarItem(placement: .topBarLeading) {
+                        ShareLink(item: summary(report)) {
+                            Label("Share focus summary", systemImage: "square.and.arrow.up")
+                        }.accessibilityIdentifier("insights.share")
+                    }
+                }
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
         }
@@ -145,6 +152,24 @@ struct FocusInsightsView: View {
         .accessibilityIdentifier("insights.period")
     }
 
+    private func summary(_ report: FocusInsights) -> String {
+        var format = Date.FormatStyle.dateTime.month(.abbreviated).day().year()
+        format.timeZone = calendar.timeZone
+        let start = report.firstDay.formatted(format)
+        let end = report.lastDay.formatted(format)
+        var lines = [
+            "Deep · \(start == end ? start : "\(start) – \(end)")",
+            "Focus time · \(durationLabel(report.seconds))",
+            "Sessions · \(report.entries.count)",
+            "Active days · \(report.activeDays) of \(report.dayCount)",
+            "Average session · \(durationLabel(report.averageBlock))",
+            "Longest session · \(durationLabel(report.longest))",
+            "Per active day · \(durationLabel(report.perActiveDay))"
+        ]
+        if report.knownTargets > 0 { lines.append("Ran to target · \(report.reachedTarget) of \(report.knownTargets)") }
+        return lines.joined(separator: "\n")
+    }
+
     private func comparison(_ delta: Int) -> String {
         let reference: String
         switch period {
@@ -167,10 +192,9 @@ struct FocusInsightsView: View {
 
 private struct InsightTimeline: View {
     let report: FocusInsights
-    @State private var selection: Double?
+    @State private var selection: String?
     private var selectedIndex: Int? {
-        guard let selection else { return nil }
-        let index = Int(selection.rounded())
+        guard let selection, let index = Int(selection) else { return nil }
         return report.buckets.indices.contains(index) ? index : nil
     }
 
@@ -182,7 +206,7 @@ private struct InsightTimeline: View {
         let unit = inHours ? "Hours" : "Minutes"
         VStack(alignment: .leading, spacing: 6) {
             Chart(Array(buckets.enumerated()), id: \.element.id) { index, bucket in
-                BarMark(x: .value("Period", Double(index)),
+                BarMark(x: .value("Period", String(index)),
                         y: .value(unit, Double(bucket.seconds) / (inHours ? 3600 : 60)),
                         width: .ratio(0.68))
                     .cornerRadius(2)
@@ -190,11 +214,14 @@ private struct InsightTimeline: View {
                     .accessibilityLabel(label(bucket.date, compact: false))
                     .accessibilityValue(durationLabel(bucket.seconds))
             }
-            .chartXScale(domain: -0.5...(Double(last) + 0.5))
+            .chartXScale(domain: buckets.indices.map { String($0) })
             .chartXAxis {
-                AxisMarks(values: ticks.map(Double.init)) { value in
-                    if let raw = value.as(Double.self), buckets.indices.contains(Int(raw)) {
-                        AxisValueLabel { Text(label(buckets[Int(raw)].date, compact: true)) }
+                AxisMarks(values: ticks.map { String($0) }) { value in
+                    if let category = value.as(String.self), let index = Int(category), buckets.indices.contains(index) {
+                        let anchor: UnitPoint = index == 0 ? .topLeading : (index == last ? .topTrailing : .top)
+                        AxisValueLabel(centered: true, anchor: anchor) {
+                            Text(label(buckets[index].date, compact: true))
+                        }
                     }
                 }
             }
@@ -221,7 +248,9 @@ private struct InsightTimeline: View {
         case .year: return date.formatted(.dateTime.year())
         case .month: return date.formatted(compact ? .dateTime.month(.abbreviated) : .dateTime.month(.wide).year())
         case .weekOfYear: return compact ? date.formatted(.dateTime.month().day()) : "Week of \(date.formatted(.dateTime.month().day()))"
-        default: return date.formatted(compact ? .dateTime.month().day() : .dateTime.weekday(.abbreviated).month().day())
+        default:
+            if compact, report.buckets.count == 7 { return date.formatted(.dateTime.weekday(.abbreviated)) }
+            return date.formatted(compact ? .dateTime.month().day() : .dateTime.weekday(.abbreviated).month().day())
         }
     }
 }
@@ -261,10 +290,13 @@ private struct InsightPatterns: View {
     let report: FocusInsights
     let calendar: Calendar
     @State private var byHour = true
+    @State private var selectedWeekday: Int?
 
     var body: some View {
-        let values = byHour ? report.hourly : report.weekdayAverages
-        let order = byHour ? Array(0..<24) : (0..<7).map { (calendar.firstWeekday - 1 + $0) % 7 }
+        let weekdayOrder = (0..<7).map { (calendar.firstWeekday - 1 + $0) % 7 }
+        let hours = selectedWeekday.map { report.hoursByWeekday[$0] } ?? report.hourly
+        let values = byHour ? hours : report.weekdayAverages
+        let order = byHour ? Array(0..<24) : weekdayOrder
         let ranked = order.filter { values[$0] > 0 }.sorted { values[$0] > values[$1] }
         List {
             Section {
@@ -272,6 +304,14 @@ private struct InsightPatterns: View {
                     Text("Time of day").tag(true)
                     Text("Weekday").tag(false)
                 }.pickerStyle(.segmented)
+                if byHour {
+                    Picker("Day", selection: $selectedWeekday) {
+                        Text("All weekdays").tag(nil as Int?)
+                        ForEach(weekdayOrder, id: \.self) { day in
+                            Text(calendar.weekdaySymbols[day]).tag(Optional(day))
+                        }
+                    }.pickerStyle(.menu)
+                }
                 Chart(order, id: \.self) { index in
                     BarMark(x: .value("Time", label(index, short: true)),
                             y: .value("Minutes", Double(values[index]) / 60))
@@ -290,7 +330,33 @@ private struct InsightPatterns: View {
                         "Average focused minutes per weekday. Days without focus count toward the average.")
             }
             Section(byHour ? "Focus by hour" : "Average by weekday") {
-                ForEach(ranked, id: \.self) { index in LabeledContent(label(index), value: durationLabel(values[index])) }
+                if ranked.isEmpty { Text("No focus time").foregroundStyle(.secondary) }
+                ForEach(ranked, id: \.self) { index in
+                    if byHour {
+                        LabeledContent(label(index), value: durationLabel(values[index]))
+                    } else {
+                        Button {
+                            selectedWeekday = index
+                            byHour = true
+                        } label: {
+                            LabeledContent(label(index)) {
+                                HStack(spacing: 6) {
+                                    Text(durationLabel(values[index]))
+                                    Image(systemName: "chevron.right").font(.caption.weight(.semibold))
+                                }
+                            }
+                        }.buttonStyle(.plain).accessibilityHint("Shows focus by hour for this weekday")
+                    }
+                }
+            }
+            if let start = report.typicalStart, let end = report.typicalEnd {
+                Section {
+                    LabeledContent("First session", value: clockTime(start))
+                    LabeledContent("Last finish", value: clockTime(end))
+                    if let peak = report.peakHour { LabeledContent("Busiest hour", value: clockTime(peak * 60)) }
+                } header: { Text("Typical focus day") } footer: {
+                    Text("Start and finish are the median of your active days in this period.")
+                }
             }
         }
         .navigationTitle("Focus patterns")
@@ -298,9 +364,15 @@ private struct InsightPatterns: View {
 
     private func label(_ index: Int, short: Bool = false) -> String {
         if !byHour { return short ? calendar.shortWeekdaySymbols[index] : calendar.weekdaySymbols[index] }
-        let date = calendar.date(from: DateComponents(year: 2001, month: 1, day: 15, hour: index))!
-        var format = Date.FormatStyle.dateTime.hour()
+        return clockTime(index * 60, hourOnly: true)
+    }
+
+    private func clockTime(_ minutes: Int, hourOnly: Bool = false) -> String {
+        let date = calendar.date(from: DateComponents(year: 2001, month: 1, day: 15,
+                                                      hour: minutes % 1440 / 60, minute: minutes % 60))!
+        var format = hourOnly ? Date.FormatStyle.dateTime.hour() : Date.FormatStyle.dateTime.hour().minute()
         format.timeZone = calendar.timeZone
-        return date.formatted(format)
+        let text = date.formatted(format)
+        return minutes >= 1440 ? "\(text) (+\(minutes / 1440)d)" : text
     }
 }

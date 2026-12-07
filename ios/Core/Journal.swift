@@ -59,7 +59,9 @@ struct DailyFocusTotal: Identifiable {
         return (-6...0).compactMap { offset in
             guard let day = calendar.date(byAdding: .day, value: offset, to: today) else { return nil }
             let start = calendar.startOfDay(for: day)
-            let seconds = (entriesByDay[start] ?? []).reduce(0) { $0 + $1.seconds }
+            let seconds = (entriesByDay[start] ?? []).reduce(0) { total, entry in
+                total + (entry.startedAt <= date ? max(0, entry.seconds) : 0)
+            }
             return Self(day: start, seconds: seconds)
         }
     }

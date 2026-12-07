@@ -31,6 +31,9 @@ final class FocusInsightsTests: XCTestCase {
         XCTAssertEqual(report.previousSeconds, 300)
         XCTAssertEqual(report.buckets.count, 7)
         XCTAssertEqual(report.buckets.map(\.seconds).reduce(0, +), report.seconds)
+        let grouped = Dictionary(grouping: [b, prior, later, a, zero]) { calendar.startOfDay(for: $0.startedAt) }
+        XCTAssertEqual(DailyFocusTotal.lastSevenDays(ending: now, calendar: calendar, entriesByDay: grouped)
+            .map(\.seconds).reduce(0, +), report.seconds)
         XCTAssertEqual(report.activeDays, 2)
         XCTAssertEqual(report.dayCount, 7)
         XCTAssertEqual(report.tasks.map(\.seconds), [1200, 600])
@@ -48,8 +51,23 @@ final class FocusInsightsTests: XCTestCase {
             let report = FocusInsights(entries: [block], period: .week, now: block.endedAt, calendar: calendar)
             XCTAssertEqual(report.hourly.reduce(0, +), 3600)
             for (hour, seconds) in expected { XCTAssertEqual(report.hourly[hour], seconds) }
+            XCTAssertEqual(report.hoursByWeekday[0], report.hourly)
             XCTAssertEqual(report.weekdayAverages[0], 3600)
         }
+    }
+
+    func testTypicalDayUsesDailyMediansAndWaitsForEnoughHistory() {
+        let entries = [entry("a", "2026-03-09T13:00:00Z", 3600), entry("b", "2026-03-09T18:00:00Z", 1800),
+                       entry("c", "2026-03-10T13:00:00Z", 3600), entry("d", "2026-03-10T19:00:00Z", 1800),
+                       entry("e", "2026-03-11T16:00:00Z", 600)]
+        let now = at("2026-03-12T21:00:00Z")
+        let report = FocusInsights(entries: entries, period: .week, now: now, calendar: calendar)
+        XCTAssertEqual(report.peakHour, 9)
+        XCTAssertEqual(report.typicalStart, 9 * 60)
+        XCTAssertEqual(report.typicalEnd, 14 * 60 + 30)
+        let small = FocusInsights(entries: Array(entries.prefix(4)), period: .week, now: now, calendar: calendar)
+        XCTAssertNil(small.typicalStart)
+        XCTAssertNil(small.peakHour)
     }
 
     func testYearComparisonStopsAtEquivalentDateAndAllTimeUsesAppropriateBuckets() {
