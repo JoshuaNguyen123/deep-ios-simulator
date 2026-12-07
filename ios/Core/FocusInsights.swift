@@ -436,18 +436,21 @@ struct FocusShareReport: Identifiable {
         activeDays = report.activeDays
         dayCount = report.dayCount
         longest = report.longest
-        let countStyle = IntegerFormatStyle<Int>(locale: dates.locale)
+        let numbers = NumberFormatter()
+        numbers.locale = dates.locale
+        numbers.numberStyle = .decimal
+        func count(_ value: Int) -> String { numbers.string(from: NSNumber(value: value)) ?? String(value) }
         var lines = [
             "Deep · \(dateRange)",
             "Focus time · \(formatDuration(seconds))",
-            "Sessions · \(sessions.formatted(countStyle))",
-            "Active days · \(activeDays.formatted(countStyle)) of \(dayCount.formatted(countStyle))",
+            "Sessions · \(count(sessions))",
+            "Active days · \(count(activeDays)) of \(count(dayCount))",
             "Average session · \(formatDuration(report.averageBlock))",
             "Longest session · \(formatDuration(longest))",
             "Per active day · \(formatDuration(report.perActiveDay))"
         ]
         if report.knownTargets > 0 {
-            lines.append("Ran to target · \(report.reachedTarget.formatted(countStyle)) of \(report.knownTargets.formatted(countStyle))")
+            lines.append("Ran to target · \(count(report.reachedTarget)) of \(count(report.knownTargets))")
         }
         if let peak = report.yearCalendar?.secondsByDay.max() {
             lines.append("Most in a day · \(formatDuration(peak))")

@@ -9,6 +9,7 @@ struct HistoryView: View {
     @EnvironmentObject private var store: JournalStore
     @Environment(\.calendar) private var calendar
     @Environment(\.timeZone) private var timeZone
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var choosingFile = false
     @State private var showingImport = false
     @State private var query = ""
@@ -35,7 +36,8 @@ struct HistoryView: View {
                         }
                     }
                     .listStyle(.insetGrouped)
-                    .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Tasks, subjects and notes")
+                    .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always),
+                                prompt: typeSize.isAccessibilitySize ? "Search" : "Tasks, subjects, notes")
                     .task(id: request) {
                         let work = Task.detached(priority: .userInitiated) {
                             HistoryResults(journal: journal, request: request)
@@ -134,10 +136,10 @@ struct HistoryView: View {
                                 .fixedSize(horizontal: false, vertical: true)
                             let subject = subjectMatch(for: entry, term: history.term)
                             Text("\(entry.startedAt, style: .time) · \(durationLabel(entry.seconds))\(subject.map { " · " + $0 } ?? "")")
-                                .font(.subheadline).foregroundStyle(.secondary)
+                                .font(.subheadline).foregroundStyle(FocusStyle.supportingText)
                             if let note = entry.note {
                                 Text(note)
-                                    .font(.callout).foregroundStyle(.secondary)
+                                    .font(.callout).foregroundStyle(FocusStyle.supportingText)
                                     .fixedSize(horizontal: false, vertical: true)
                                     .padding(.top, 3)
                             }
@@ -153,6 +155,7 @@ struct HistoryView: View {
                 let total = durationLabel(entries.reduce(0) { $0 + $1.seconds })
                 Text("\(day, format: .dateTime.month(.wide).day().year()) · \(total)")
                     .textCase(nil).fixedSize(horizontal: false, vertical: true)
+                    .foregroundStyle(FocusStyle.supportingText)
                     .accessibilityIdentifier("history.dayTotal")
             }
         }
@@ -237,7 +240,7 @@ private struct SessionNoteEditor: View {
                 VStack(alignment: .leading, spacing: 9) {
                     Text("Where should I pick up?")
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(FocusStyle.supportingText)
                         .accessibilityHidden(true)
                     Text(note.isEmpty ? "Optional note" : note)
                         .font(.body).lineSpacing(3)
@@ -304,10 +307,11 @@ private struct SessionNoteEditor: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button("Save") {
-                    if store.change({ $0.updateSessionNote(id: entry.id, note: note) }) { dismiss() }
+                if note.trimmingCharacters(in: .whitespacesAndNewlines) != (entry.note ?? "") {
+                    Button("Save") {
+                        if store.change({ $0.updateSessionNote(id: entry.id, note: note) }) { dismiss() }
+                    }
                 }
-                .disabled(note.trimmingCharacters(in: .whitespacesAndNewlines) == (entry.note ?? ""))
             }
         }
     }
@@ -369,7 +373,7 @@ private struct SessionNoteHeader: View {
                 .accessibilityAddTraits(.isHeader)
             Text("\(entry.startedAt.formatted(date: .abbreviated, time: .shortened)) · \(durationLabel(entry.seconds))")
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(FocusStyle.supportingText)
         }
     }
 }
@@ -441,7 +445,7 @@ private struct WeekHistorySummary: View {
         let seconds = days.reduce(0) { $0 + $1.seconds }
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text("Last 7 days").font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                Text("Last 7 days").font(.subheadline.weight(.medium)).foregroundStyle(FocusStyle.supportingText)
                 Spacer()
                 Button(action: openInsights) {
                     HStack(spacing: 4) {

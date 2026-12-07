@@ -77,13 +77,14 @@ struct DesktopImportResult {
 
     var message: String {
         var added: [String] = []
-        if tasks > 0 { added.append(tasks == 1 ? "1 task" : "\(tasks.formatted()) tasks") }
-        if sessions > 0 { added.append(sessions == 1 ? "1 focus session" : "\(sessions.formatted()) focus sessions") }
+        func count(_ value: Int) -> String { NumberFormatter.localizedString(from: NSNumber(value: value), number: .decimal) }
+        if tasks > 0 { added.append(tasks == 1 ? "1 task" : "\(count(tasks)) tasks") }
+        if sessions > 0 { added.append(sessions == 1 ? "1 focus session" : "\(count(sessions)) focus sessions") }
         var changes: [String] = []
         if !added.isEmpty { changes.append("Added " + added.joined(separator: " and ") + ".") }
         if updatedSessions > 0 {
-            let count = updatedSessions == 1 ? "1 saved session" : "\(updatedSessions.formatted()) saved sessions"
-            changes.append("Updated desktop details for \(count).")
+            let saved = updatedSessions == 1 ? "1 saved session" : "\(count(updatedSessions)) saved sessions"
+            changes.append("Updated desktop details for \(saved).")
         }
         return changes.isEmpty ? "Your journal is up to date with this backup." : changes.joined(separator: " ")
     }

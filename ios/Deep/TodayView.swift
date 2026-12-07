@@ -60,7 +60,8 @@ struct TodayView: View {
                             }
                         }
                     } header: {
-                        Text(timeline.date, format: .dateTime.weekday(.wide).month(.wide).day()).textCase(nil)
+                        Text(timeline.date, format: .dateTime.weekday(.wide).month(.wide).day())
+                            .textCase(nil).foregroundStyle(FocusStyle.supportingText)
                     }
                     .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
 
@@ -184,8 +185,10 @@ private struct TodayFeature: View {
                 .accessibilityAddTraits(.isHeader).accessibilityFocused(headingFocus)
                 .accessibilityIdentifier("today.heading")
             if let draft {
-                TextField("Task name", text: draft, prompt: Text(typeSize.isAccessibilitySize ? "Task name" : "e.g. Write outline 25m").foregroundColor(.white.opacity(0.75)))
+                TextField("Task name", text: draft, prompt: Text(typeSize.isAccessibilitySize ? "Task" : "e.g. Draft 25m").foregroundColor(.white.opacity(0.85)))
                     .font(.body).tint(.white)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, 6)
                     .padding(.horizontal, 12).frame(minHeight: 44)
                     .background(.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
                     .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(.white.opacity(0.35)).allowsHitTesting(false) }
