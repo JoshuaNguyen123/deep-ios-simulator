@@ -7,15 +7,16 @@ permissions:
   actions: read
 jobs:
   install-package:
-    runs-on: macos-15-intel
-    timeout-minutes: 60
+    runs-on: macos-15
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - name: Boot Apple's iOS 17.5 simulator
+        timeout-minutes: 32
         run: |
           runtime=com.apple.CoreSimulator.SimRuntime.iOS-17-5
           if ! xcrun simctl list runtimes -j | jq -e --arg r "$runtime" '.runtimes[] | select(.identifier == $r and .isAvailable)' >/dev/null; then
-            xcodebuild -downloadPlatform iOS -buildVersion 17.5 > "$RUNNER_TEMP/apple-download.log" 2>&1 || { tail -c 2500 "$RUNNER_TEMP/apple-download.log"; exit 1; }
+            xcodebuild -downloadPlatform iOS -buildVersion 17.5
           fi
           # Prefer an existing destination when Xcode has already registered one.
           existing=$(xcrun simctl list devices available -j | jq -r --arg r "$runtime" '(.devices[$r] // [])[] | select(.name == "iPhone 15") | .udid' | head -1)
@@ -41,6 +42,26 @@ jobs:
         run: |
           xcodebuild build-for-testing -quiet ONLY_ACTIVE_ARCH=NO -project ios/Deep.xcodeproj -scheme Deep \
             -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Test-build"
+      - name: Verify and package the exact app tested on iOS 17.5
+        run: |
+          bash .github/scripts/check-focus-bundle.sh "$RUNNER_TEMP/Test-build" Debug
+          products="$RUNNER_TEMP/Test-build/Build/Products/Debug-iphonesimulator"
+          app="$products/Deep.app"
+          for executable in "$app/Deep" "$app/PlugIns/DeepLockScreen.appex/DeepLockScreen" "$app/PlugIns/DeepFocusMonitor.appex/DeepFocusMonitor"; do
+            xcrun lipo -verify_arch arm64 x86_64 "$executable"
+          done
+          ditto -c -k --keepParent "$app" "$RUNNER_TEMP/Deep-Simulator.zip"
+          mkdir -p "$RUNNER_TEMP/package-install"
+          ditto -x -k "$RUNNER_TEMP/Deep-Simulator.zip" "$RUNNER_TEMP/package-install"
+          cmp "$app/Deep" "$RUNNER_TEMP/package-install/Deep.app/Deep"
+          xcrun simctl install "$DEEP_TEST_DEVICE" "$RUNNER_TEMP/package-install/Deep.app"
+          xcrun simctl launch "$DEEP_TEST_DEVICE" com.example.DeepFocus
+          xcrun simctl terminate "$DEEP_TEST_DEVICE" com.example.DeepFocus
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Deep-Pickup-iOS17-Simulator
+          path: ${{ runner.temp }}/Deep-Simulator.zip
+          if-no-files-found: error
       - name: Verify reminders, the widget link, and accessible saving on iOS 17.5
         run: |
           request=$(uuidgen | tr '[:lower:]' '[:upper:]')
@@ -54,6 +75,8 @@ jobs:
             testFocusCardOffersAnImageAndPrivateTextForTheDisplayedPeriod
             testAnnualFocusCardShowsTheSelectedYearsDailyRecord
             testTypedTargetStartsFromKeyboardWithTheDesktopSubject
+            testResumeFromInsightsKeepsTheOlderSelectedPickup
+            testHistoryFindsPickupNotesAndFiltersTheTotal
             testInsightsRangesPatternsAndTaskDrillDown
             testScheduleAndCancelPickupReminder
             testWidgetLinkContinuesExactSavedEntryAndProtectsRunningSession
@@ -70,12 +93,6 @@ jobs:
             -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 300 "${selected[@]}" \
             -resultBundlePath "$RUNNER_TEMP/Minimum.xcresult"
           xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Minimum.xcresult" | jq -e --argjson count "${#cases[@]}" '.passedTests == $count and .skippedTests == 0'
-          bash .github/scripts/check-focus-bundle.sh "$RUNNER_TEMP/Test-build" Debug
-          ditto -c -k --keepParent "$RUNNER_TEMP/Test-build/Build/Products/Debug-iphonesimulator/Deep.app" "$RUNNER_TEMP/Deep-Simulator.zip"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Deep-Pickup-iOS17-Simulator
-          path: ${{ runner.temp }}/Deep-Simulator.zip
       - name: Export the observed screens
         if: always()
         run: |

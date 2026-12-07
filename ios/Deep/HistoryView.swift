@@ -23,8 +23,9 @@ struct HistoryView: View {
                                            description: Text("Saved focus blocks and pickup notes appear here."))
                 } else {
                     let calendar = localCalendar
-                    let matches = store.journal.matchingSessions(query: query, notesOnly: notesOnly)
-                    let filtering = notesOnly || !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let matches = store.journal.matchingSessions(query: term, notesOnly: notesOnly)
+                    let filtering = notesOnly || !term.isEmpty
                     let byDay = Dictionary(grouping: matches) { calendar.startOfDay(for: $0.startedAt) }
                     List {
                         if filtering {
@@ -54,13 +55,15 @@ struct HistoryView: View {
                             }
                         }
                         ForEach(byDay.keys.sorted(by: >), id: \.self) { day in
+                            let entries = byDay[day] ?? []
                             Section {
-                                ForEach((byDay[day] ?? []).sorted { $0.startedAt > $1.startedAt }) { entry in
+                                ForEach(entries.sorted { $0.startedAt > $1.startedAt }) { entry in
                                     NavigationLink(value: entry.id) {
                                         VStack(alignment: .leading, spacing: 4) {
                                             Text(entry.title).font(.headline)
                                                 .fixedSize(horizontal: false, vertical: true)
-                                            Text("\(entry.startedAt, style: .time) · \(durationLabel(entry.seconds))")
+                                            let subject = subjectMatch(for: entry, term: term)
+                                            Text("\(entry.startedAt, style: .time) · \(durationLabel(entry.seconds))\(subject.map { " · " + $0 } ?? "")")
                                                 .font(.subheadline).foregroundStyle(.secondary)
                                             if let note = entry.note {
                                                 Text(note)
@@ -77,7 +80,10 @@ struct HistoryView: View {
                                     .accessibilityHint("Opens the pickup note for editing")
                                 }
                             } header: {
-                                Text(day, format: .dateTime.month(.wide).day().year()).textCase(nil)
+                                let total = durationLabel(entries.reduce(0) { $0 + $1.seconds })
+                                Text("\(day, format: .dateTime.month(.wide).day().year()) · \(total)")
+                                    .textCase(nil).fixedSize(horizontal: false, vertical: true)
+                                    .accessibilityIdentifier("history.dayTotal")
                             }
                         }
                     }.listStyle(.insetGrouped)
@@ -99,9 +105,7 @@ struct HistoryView: View {
                 }
             }
             .navigationDestination(for: String.self) { id in
-                if let entry = store.journal.sessions.first(where: { $0.id == id }) {
-                    SessionNoteEditor(entry: entry, openFocus: openFocus).id(entry.id)
-                }
+                SessionNoteDestination(entryID: id, openFocus: openFocus)
             }
             .toolbar {
                 if !store.journal.sessions.isEmpty {
@@ -134,6 +138,13 @@ struct HistoryView: View {
         }
     }
 
+    private func subjectMatch(for entry: FocusEntry, term: String) -> String? {
+        guard !term.isEmpty, let subject = entry.subject?.trimmingCharacters(in: .whitespacesAndNewlines),
+              subject.localizedCaseInsensitiveContains(term), !entry.title.localizedCaseInsensitiveContains(subject)
+        else { return nil }
+        return subject
+    }
+
     private var localCalendar: Calendar {
         var local = calendar
         local.timeZone = timeZone
@@ -141,11 +152,24 @@ struct HistoryView: View {
     }
 }
 
-struct SessionNoteEditor: View {
+struct SessionNoteDestination: View {
+    @EnvironmentObject private var store: JournalStore
+    let entryID: String
+    let openFocus: () -> Void
+
+    var body: some View {
+        if let entry = store.journal.sessions.first(where: { $0.id == entryID }) {
+            SessionNoteEditor(entry: entry, openFocus: openFocus).id(entry.id)
+        } else {
+            ContentUnavailableView("Session unavailable", systemImage: "clock")
+        }
+    }
+}
+
+private struct SessionNoteEditor: View {
     @EnvironmentObject private var store: JournalStore
     @Environment(\.dismiss) private var dismiss
     @State private var note: String
-    @FocusState private var writingNote: Bool
     let entry: FocusEntry
 
     let openFocus: () -> Void
@@ -166,16 +190,21 @@ struct SessionNoteEditor: View {
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.secondary)
                         .accessibilityHidden(true)
-                    TextField("Optional note", text: $note, axis: .vertical)
-                        .textFieldStyle(.plain)
+                    Text(note.isEmpty ? "Optional note" : note)
                         .font(.body).lineSpacing(3)
                         .lineLimit(4...12)
-                        .focused($writingNote)
-                        .contentShape(Rectangle())
-                        .simultaneousGesture(TapGesture().onEnded { writingNote = true })
-                        .tint(FocusStyle.metal)
-                        .accessibilityLabel("Where should I pick up?")
-                        .accessibilityIdentifier("history.note")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 5).padding(.vertical, 8)
+                        .foregroundStyle(note.isEmpty ? Color(uiColor: .placeholderText) : .clear)
+                        .accessibilityHidden(true)
+                        .overlay {
+                            TextEditor(text: $note)
+                                .font(.body).lineSpacing(3)
+                                .scrollContentBackground(.hidden)
+                                .tint(FocusStyle.metal)
+                                .accessibilityLabel("Where should I pick up?")
+                                .accessibilityIdentifier("history.note")
+                        }
                 }
                 if let id = entry.taskID, let task = store.journal.tasks.first(where: { $0.id == id && !$0.done }),
                    store.journal.active == nil || store.journal.active?.taskID == id {
@@ -202,8 +231,8 @@ struct SessionNoteEditor: View {
                         }
                     }
                 }
-                if let runs = entry.verifiedRuns, runs.count > 1 {
-                    RecordedIntervals(runs: runs)
+                if let stretches = entry.recordedStretches, stretches.count > 1 {
+                    RecordedIntervals(stretches: stretches)
                 }
             }
             .frame(maxWidth: 540, alignment: .leading)
@@ -229,14 +258,15 @@ private struct RecordedIntervals: View {
     @Environment(\.locale) private var locale
     @Environment(\.calendar) private var calendar
     @Environment(\.timeZone) private var timeZone
-    let runs: [FocusRun]
+    let stretches: [FocusStretch]
 
     var body: some View {
         DisclosureGroup {
             let formatter = intervalFormatter
             VStack(alignment: .leading, spacing: 12) {
-                ForEach(Array(runs.enumerated()), id: \.offset) { index, run in
-                    MetadataRow(value: run.duration < 1 ? "Under 1 sec" : durationLabel(Int(run.duration.rounded()))) {
+                ForEach(Array(stretches.enumerated()), id: \.offset) { index, stretch in
+                    let run = stretch.interval
+                    MetadataRow(value: stretch.seconds == 0 ? "Under 1 sec" : durationLabel(stretch.seconds)) {
                         Text(formatter.string(from: run.start, to: run.end))
                     }
                     .accessibilityElement(children: .combine)
@@ -257,7 +287,7 @@ private struct RecordedIntervals: View {
         formatter.locale = locale
         formatter.calendar = calendar
         formatter.timeZone = timeZone
-        formatter.dateTemplate = runs.contains(where: { $0.duration < 60 }) ? "MMMdjmmss" : "MMMdjmm"
+        formatter.dateTemplate = stretches.contains(where: { $0.seconds < 60 }) ? "MMMdjmmss" : "MMMdjmm"
         return formatter
     }
 }
