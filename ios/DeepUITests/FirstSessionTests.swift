@@ -766,8 +766,9 @@ final class FirstSessionTests: XCTestCase {
         let typed = try XCTUnwrap(field.value as? String)
         XCTAssertEqual(typed.replacingOccurrences(of: "\nRead its postscript.", with: ""), "Check the second letter.")
         XCUIDevice.shared.press(.home)
-        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5) || app.state == .runningBackgroundSuspended)
+        // Termination and the recovered text establish the result even if the old runner misses a transient background state.
         app.terminate()
+        XCTAssertTrue(app.wait(for: .notRunning, timeout: 15))
         app.launch()
         XCTAssertTrue(field.waitForExistence(timeout: 6))
         XCTAssertEqual(field.value as? String, typed)

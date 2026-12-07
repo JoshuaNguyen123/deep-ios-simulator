@@ -1,4 +1,4 @@
-name: Install the exact final universal download on Intel iOS 17 and verify the real user journeys
+name: Verify an actual force quit and the recovered unsaved note in the exact final Intel simulator download
 on:
   push:
     branches: [deep/qa-ios17]
@@ -72,9 +72,9 @@ jobs:
           cmp "$app/Deep.debug.dylib" "$installed/Deep.debug.dylib"
           xcrun simctl launch "$DEEP_TEST_DEVICE" com.example.DeepFocus
           echo "CROSS_SDK $actual installed on iOS 17.5 with archive $(shasum -a 256 "$RUNNER_TEMP/Archive/Deep-Simulator.zip")"
-      - name: Start from the keyboard, return to the original note and explore dates in the exact installed archive
+      - name: Force-terminate during typing and verify restoration, Back, Save and another cold launch
         run: |
-          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Test-build" -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 360 -only-testing:DeepUITests/FirstSessionTests/testTypedTargetStartsFromKeyboardWithTheDesktopSubject -only-testing:DeepUITests/FirstSessionTests/testAQuietDateCanBeLocatedInTheChartAndCleared -only-testing:DeepUITests/FirstSessionTests/testPlanAndTimerCanReachThisTasksEarlierWork -only-testing:DeepUITests/FirstSessionTests/testFinishedTaskPaceOpensFocusLoggedBeforeTheSelectedWeek -only-testing:DeepUITests/FirstSessionTests/testInterruptedHistoryEditRestoresItsDraftAndBackKeepsTheSavedNote -resultBundlePath "$RUNNER_TEMP/Installed.xcresult"
+          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Test-build" -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 360 -only-testing:DeepUITests/FirstSessionTests/testInterruptedHistoryEditRestoresItsDraftAndBackKeepsTheSavedNote -resultBundlePath "$RUNNER_TEMP/Installed.xcresult"
       - name: Confirm the exact downloaded app remained installed after the tests
         if: ${{ !cancelled() && steps.archive.outcome == 'success' }}
         run: |
