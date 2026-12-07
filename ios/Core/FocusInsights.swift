@@ -39,6 +39,18 @@ struct FocusInsights {
         let seconds: Int
     }
 
+    struct HourContribution: Identifiable {
+        let entry: FocusEntry
+        let seconds: Int
+        var id: String { entry.id }
+    }
+
+    private struct IntervalCredit {
+        let entryIndex: Int
+        var seconds: Int
+    }
+
+    private let creditsByWeekdayHour: [[IntervalCredit]]
     struct YearCalendar {
         struct Month {
             let column: Int
@@ -174,7 +186,8 @@ struct FocusInsights {
         var estimated = 0
         var dayBounds: [Date: (first: Date, last: Date)] = [:]
         let measureDays = selected.count >= 5 && byDay.count >= 3
-        for entry in selected {
+        var credits = Array(repeating: [IntervalCredit](), count: 7 * 24)
+        for (entryIndex, entry) in selected.enumerated() {
             let runs: [FocusRun]
             if let recorded = entry.verifiedRuns {
                 runs = recorded
@@ -205,12 +218,22 @@ struct FocusInsights {
                     hours[index] += share
                     weekdays[weekday] += share
                     grid[weekday][index] += share
+                    if share > 0 {
+                        let cell = weekday * 24 + index
+                        if credits[cell].last?.entryIndex == entryIndex {
+                            let last = credits[cell].count - 1
+                            credits[cell][last].seconds += share
+                        } else {
+                            credits[cell].append(IntervalCredit(entryIndex: entryIndex, seconds: share))
+                        }
+                    }
                     credited = through
                     at = next
                 }
                 elapsed += run.duration
             }
         }
+        creditsByWeekdayHour = credits
         estimatedSessions = estimated
         func minute(_ date: Date) -> Int {
             calendar.component(.hour, from: date) * 60 + calendar.component(.minute, from: date)
@@ -239,6 +262,19 @@ struct FocusInsights {
     func sessions(in bucket: Bucket, calendar: Calendar) -> [FocusEntry] {
         guard let end = calendar.dateInterval(of: bucketUnit, for: bucket.date)?.end else { return [] }
         return entries.filter { $0.startedAt >= bucket.date && $0.startedAt < end }
+    }
+
+    func contributions(duringHour hour: Int, weekday: Int?) -> [HourContribution] {
+        guard (0..<24).contains(hour) else { return [] }
+        let days = weekday.map { [$0] } ?? Array(0..<7)
+        var totals: [Int: Int] = [:]
+        for day in days where (0..<7).contains(day) {
+            for credit in creditsByWeekdayHour[day * 24 + hour] {
+                totals[credit.entryIndex, default: 0] += credit.seconds
+            }
+        }
+        // The report's entries already run from newest to oldest.
+        return totals.sorted { $0.key < $1.key }.map { HourContribution(entry: entries[$0.key], seconds: $0.value) }
     }
 
     private static func wallTime(_ entry: FocusEntry) -> TimeInterval {

@@ -81,7 +81,7 @@ struct HistoryView: View {
                             }
                         }
                     }.listStyle(.insetGrouped)
-                        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Tasks and notes")
+                        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Tasks, subjects and notes")
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -202,6 +202,9 @@ struct SessionNoteEditor: View {
                         }
                     }
                 }
+                if let runs = entry.verifiedRuns, runs.count > 1 {
+                    RecordedIntervals(runs: runs)
+                }
             }
             .frame(maxWidth: 540, alignment: .leading)
             .padding(.horizontal, 24).padding(.top, 12).padding(.bottom, 32)
@@ -219,6 +222,43 @@ struct SessionNoteEditor: View {
                 .disabled(note.trimmingCharacters(in: .whitespacesAndNewlines) == (entry.note ?? ""))
             }
         }
+    }
+}
+
+private struct RecordedIntervals: View {
+    @Environment(\.locale) private var locale
+    @Environment(\.calendar) private var calendar
+    @Environment(\.timeZone) private var timeZone
+    let runs: [FocusRun]
+
+    var body: some View {
+        DisclosureGroup {
+            let formatter = intervalFormatter
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(Array(runs.enumerated()), id: \.offset) { index, run in
+                    MetadataRow(value: run.duration < 1 ? "Under 1 sec" : durationLabel(Int(run.duration.rounded()))) {
+                        Text(formatter.string(from: run.start, to: run.end))
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("history.interval.\(index)")
+                }
+                Text("Only time the timer ran counts toward the session total.")
+                    .font(.footnote).foregroundStyle(FocusStyle.supportingText)
+            }
+            .padding(.top, 10)
+        } label: {
+            Text("Timer intervals").frame(minHeight: 44)
+        }
+        .tint(FocusStyle.slate)
+    }
+
+    private var intervalFormatter: DateIntervalFormatter {
+        let formatter = DateIntervalFormatter()
+        formatter.locale = locale
+        formatter.calendar = calendar
+        formatter.timeZone = timeZone
+        formatter.dateTemplate = runs.contains(where: { $0.duration < 60 }) ? "MMMdjmmss" : "MMMdjmm"
+        return formatter
     }
 }
 
