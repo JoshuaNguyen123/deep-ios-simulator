@@ -197,6 +197,17 @@ final class FirstSessionTests: XCTestCase {
         let note = app.descendants(matching: .any).matching(identifier: "history.note").firstMatch
         XCTAssertTrue(note.waitForExistence(timeout: 8))
         XCTAssertEqual(note.value as? String, "Return to the opening paragraph.")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        let otherSession = app.buttons["insights.session.b"]
+        XCTAssertTrue(otherSession.waitForExistence(timeout: 5))
+        otherSession.tap()
+        XCTAssertTrue(note.waitForExistence(timeout: 5))
+        note.tap()
+        note.typeText("Check the appendix.")
+        app.navigationBars["Session note"].buttons["Save"].tap()
+        XCTAssertTrue(otherSession.waitForExistence(timeout: 5))
+        otherSession.tap()
+        XCTAssertEqual(note.value as? String, "Check the appendix.")
 
         app.terminate()
         app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXL"]
@@ -251,8 +262,10 @@ final class FirstSessionTests: XCTestCase {
             for _ in 0..<3 where !files.exists || !files.isHittable { app.swipeUp() }
             XCTAssertTrue(files.waitForExistence(timeout: 8))
             files.tap()
-            let save = app.buttons["Save"].firstMatch
-            XCTAssertTrue(save.waitForExistence(timeout: 10))
+            // Files starts its own document-picker service on first use.
+            let picker = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"]
+            let save = picker.buttons["Save"]
+            XCTAssertTrue(save.waitForExistence(timeout: 45))
             photograph(app, "Save the dated focus card in Files")
             save.tap()
             let replace = app.alerts.buttons["Replace"]
@@ -262,6 +275,33 @@ final class FirstSessionTests: XCTestCase {
         #endif
         app.navigationBars["Share focus"].buttons["Done"].tap()
         XCTAssertTrue(app.navigationBars["Insights"].waitForExistence(timeout: 5))
+    }
+
+    func testAnnualFocusCardShowsTheSelectedYearsDailyRecord() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        let start = try XCTUnwrap(calendar.date(from: DateComponents(year: 2024, month: 1, day: 1, hour: 9)))
+        var sessions: [[String: Any]] = []
+        for day in stride(from: 0, through: 360, by: 3) {
+            let date = try XCTUnwrap(calendar.date(byAdding: .day, value: day, to: start))
+            sessions.append(["id": "s\(day)", "task": "Personal draft",
+                             "startedAt": Int(date.timeIntervalSince1970 * 1000), "durationSeconds": (day % 8 + 1) * 600])
+        }
+        let data = try JSONSerialization.data(withJSONObject: ["version": 3, "dailyItems": [], "sessions": sessions] as [String: Any])
+        let app = launch(backup: try XCTUnwrap(String(data: data, encoding: .utf8)))
+        app.tabBars.buttons["History"].tap()
+        app.buttons["history.insights"].tap()
+        app.buttons["insights.period"].tap()
+        app.buttons["2024"].tap()
+        let share = app.buttons["insights.share"]
+        XCTAssertTrue(share.waitForExistence(timeout: 10))
+        share.tap()
+        let preview = app.descendants(matching: .any).matching(identifier: "insights.card.preview").firstMatch
+        XCTAssertTrue(preview.waitForExistence(timeout: 8))
+        XCTAssertTrue(preview.label.contains("Most in a day"))
+        XCTAssertTrue(preview.label.contains("121 of 366"))
+        XCTAssertFalse(preview.label.contains("Personal draft"))
+        photograph(app, "Year in focus calendar")
     }
 
     func testHistoryFindsPickupNotesAndFiltersTheTotal() {
@@ -493,7 +533,8 @@ final class FirstSessionTests: XCTestCase {
         XCTAssertFalse(start.isEnabled)
         photograph(app, "First session setup")
         title.tap()
-        title.typeText("Revise the introduction")
+        title.typeText("Revise the introduction 45m")
+        XCTAssertTrue(app.buttons["Start focus, 45 minutes"].waitForExistence(timeout: 5))
         app.buttons["session.duration"].tap()
         app.buttons["10 min"].tap()
         let shorter = app.buttons["Start focus, 10 minutes"]
@@ -504,6 +545,17 @@ final class FirstSessionTests: XCTestCase {
         app.terminate()
         app.launch()
         XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
+    }
+
+    func testTypedTargetStartsFromKeyboardWithTheDesktopSubject() {
+        let app = launch()
+        let title = app.textFields["today.quickTitle"]
+        title.tap()
+        title.typeText("Writing — First chapter 45m")
+        XCTAssertTrue(app.buttons["Start focus, 45 minutes"].waitForExistence(timeout: 5))
+        title.typeText("\n")
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Writing — First chapter"].exists)
     }
 
     func testContinueFromYesterdayShowsNoteAndStartsOriginalTask() throws {
@@ -659,7 +711,8 @@ final class FirstSessionTests: XCTestCase {
 
     func testCustomDurationAndChecklistDuringFocus() {
         let app = launch()
-        addTask("Revise the draft", in: app, step: "Check the opening quote")
+        addTask("Revise the draft 1h15", in: app, step: "Check the opening quote")
+        XCTAssertTrue(beginButton(in: app).label.contains("75 minutes"))
         app.buttons["session.duration"].tap()
         app.buttons["Custom duration…"].tap()
         let minutes = app.textFields["custom.minutes"]

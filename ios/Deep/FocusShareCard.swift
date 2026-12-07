@@ -41,14 +41,17 @@ struct FocusShareView: View {
                 Section {
                     if let file, let artwork {
                         ShareLink(item: file, preview: SharePreview("Deep · \(report.dateRange)", image: Image(uiImage: artwork))) {
-                            Label("Share focus card", systemImage: "photo")
+                            Label { Text("Share focus card").fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "photo") }
                         }
                         .accessibilityIdentifier("insights.card.share")
                     }
-                    ShareLink(item: report.summary) { Label("Share as text", systemImage: "text.alignleft") }
+                    ShareLink(item: report.summary) {
+                        Label { Text("Share as text").fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "text.alignleft") }
+                    }
                         .accessibilityIdentifier("insights.text.share")
                 } footer: {
                     Text("Shares totals for this period. Your task names, subjects and notes stay private.")
+                        .foregroundStyle(FocusStyle.supportingText)
                 }
             }
             .navigationTitle("Share focus")
@@ -57,6 +60,7 @@ struct FocusShareView: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
         }
+        .tint(FocusStyle.slate)
         .task(id: scheme) {
             let renderer = ImageRenderer(content: FocusCardArtwork(report: report)
                 .environment(\.colorScheme, scheme).environment(\.locale, locale)
@@ -93,15 +97,23 @@ private struct FocusCardArtwork: View {
             Text("Focused time").font(.system(size: 16)).foregroundStyle(ink.opacity(0.76))
 
             VStack(alignment: .leading, spacing: 9) {
-                Text(report.chartTitle).font(.system(size: 15, weight: .medium))
-                chart
-                HStack {
-                    Text(report.firstLabel)
-                    Spacer()
-                    if report.firstLabel != report.lastLabel { Text(report.lastLabel) }
+                if let year = report.yearCalendar {
+                    Text("Focus by day").font(.system(size: 15, weight: .medium))
+                    yearCalendar(year)
+                    Text("Most in a day · \(durationLabel(year.secondsByDay.max() ?? 0))")
+                        .font(.system(size: 12, design: .monospaced))
+                        .foregroundStyle(ink.opacity(0.72))
+                } else {
+                    Text(report.chartTitle).font(.system(size: 15, weight: .medium))
+                    chart
+                    HStack {
+                        Text(report.firstLabel)
+                        Spacer()
+                        if report.firstLabel != report.lastLabel { Text(report.lastLabel) }
+                    }
+                    .font(.system(size: 12, design: .monospaced))
+                    .foregroundStyle(ink.opacity(0.72))
                 }
-                .font(.system(size: 12, design: .monospaced))
-                .foregroundStyle(ink.opacity(0.72))
             }
             .padding(.vertical, 28)
 
@@ -120,6 +132,34 @@ private struct FocusCardArtwork: View {
         .frame(width: 400, alignment: .leading)
         .foregroundStyle(ink)
         .background(paper)
+    }
+
+    private func yearCalendar(_ year: FocusInsights.YearCalendar) -> some View {
+        Canvas { context, size in
+            let pitch = size.width / CGFloat(year.columns)
+            let side = pitch - 1
+            for monthIndex in stride(from: 0, to: year.months.count, by: 3) {
+                let month = year.months[monthIndex]
+                let caption = Text(report.monthLabels[monthIndex]).font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(ink.opacity(0.8))
+                context.draw(caption, at: CGPoint(x: CGFloat(month.column) * pitch, y: 0), anchor: .topLeading)
+            }
+            for (day, seconds) in year.secondsByDay.enumerated() {
+                let slot = year.firstRow + day
+                let rect = CGRect(x: CGFloat(slot / 7) * pitch, y: 19 + CGFloat(slot % 7) * pitch,
+                                  width: side, height: side)
+                let color: Color
+                switch seconds {
+                case 0: color = ink.opacity(0.13)
+                case ..<1800: color = accent.opacity(0.43)
+                case ..<3600: color = accent.opacity(0.62)
+                case ..<7200: color = accent.opacity(0.82)
+                default: color = accent
+                }
+                context.fill(Path(roundedRect: rect, cornerRadius: 0.8), with: .color(color))
+            }
+        }
+        .frame(height: 66)
     }
 
     private var chart: some View {

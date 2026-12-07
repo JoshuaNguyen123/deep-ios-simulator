@@ -54,7 +54,7 @@ jobs:
             -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Test-build" \
             -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 300 \
             -only-testing:DeepUITests/FirstSessionTests/testFocusCardOffersAnImageAndPrivateTextForTheDisplayedPeriod \
-            -only-testing:DeepUITests/FirstSessionTests/testInsightsRangesPatternsAndTaskDrillDown \
+            -only-testing:DeepUITests/FirstSessionTests/testAnnualFocusCardShowsTheSelectedYearsDailyRecord -only-testing:DeepUITests/FirstSessionTests/testTypedTargetStartsFromKeyboardWithTheDesktopSubject -only-testing:DeepUITests/FirstSessionTests/testInsightsRangesPatternsAndTaskDrillDown \
             -only-testing:DeepUITests/FirstSessionTests/testScheduleAndCancelPickupReminder \
             -only-testing:DeepUITests/FirstSessionTests/testWidgetLinkContinuesExactSavedEntryAndProtectsRunningSession \
             -only-testing:DeepUITests/FirstSessionTests/testSavedPickupNoteCanBeAddedFromHistoryAndReopened \

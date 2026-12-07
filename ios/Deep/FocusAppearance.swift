@@ -4,6 +4,7 @@ import UIKit
 enum FocusStyle {
     static let metal = adaptive(light: 0x925334, dark: 0xEDAC83,
                                 highLight: 0x723A22, highDark: 0xFFCEAD)
+    static let supportingText = Color.primary.opacity(0.72)
     static let slate = adaptive(light: 0x526E82, dark: 0x96ACBD)
     static let night = Color(red: 0.045, green: 0.095, blue: 0.148)
 

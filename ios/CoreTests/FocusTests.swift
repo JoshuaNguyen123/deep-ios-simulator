@@ -223,6 +223,32 @@ final class FocusTests: XCTestCase {
         XCTAssertEqual(book.tasks.map(\.id), [original.id])
     }
 
+    func testTypedTargetsMatchDesktopAndKeepLiteralTaskNames() throws {
+        for (typed, expected) in [("20m", 20), ("45 min", 45), ("2 hours", 120), ("1h 30m", 90),
+                                  ("1h15", 75), ("90 MINUTES", 90), ("25 hours", 720)] {
+            let draft = TaskDraft("  Writing — First chapter " + typed + "  ")
+            XCTAssertEqual(draft.title, "Writing — First chapter")
+            XCTAssertEqual(draft.minutes, expected)
+        }
+        for title in ["Room 101", "30m", "Read 0m", "Read 3 chapters", "Museum", "250m swim", "1800m"] {
+            let draft = TaskDraft(title)
+            XCTAssertEqual(draft.title, title)
+            XCTAssertNil(draft.minutes)
+        }
+        XCTAssertEqual(TaskDraft("“Run 10m”").title, "Run 10m")
+        XCTAssertNil(TaskDraft("“Run 10m”").minutes)
+        XCTAssertEqual(TaskDraft("\"Run 10m\" 25m").title, "Run 10m")
+        XCTAssertEqual(TaskDraft("\"Run 10m\" 25m").minutes, 25)
+
+        var journal = Journal()
+        let typed = TaskDraft("History — Read field notes 1h15")
+        journal.addTask(title: typed.title, minutes: try XCTUnwrap(typed.minutes), steps: [],
+                        startImmediately: true, initialBlockMinutes: 10, now: Date())
+        XCTAssertEqual(journal.tasks.first?.minutes, 75)
+        XCTAssertEqual(journal.active?.title, "History — Read field notes")
+        XCTAssertEqual(journal.active?.targetSeconds, 600)
+    }
+
     func testQuickStartCreatesOneTaskAndOneRestorableSession() throws {
         var book = Journal()
         book.addTask(title: "   ", minutes: 25, steps: [], startImmediately: true, now: start)

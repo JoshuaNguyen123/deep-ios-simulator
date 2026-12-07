@@ -14,7 +14,6 @@ struct HistoryView: View {
     @State private var query = ""
     @State private var notesOnly = false
     @State private var showingInsights = false
-    @State private var insightEntryID: String?
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -93,12 +92,10 @@ struct HistoryView: View {
             .onChange(of: isVisible) { _, visible in
                 if !visible { showingInsights = false }
             }
-            .sheet(isPresented: $showingInsights, onDismiss: {
-                if let id = insightEntryID { path = [id]; insightEntryID = nil }
-            }) {
-                FocusInsightsView(entries: store.journal.sessions, calendar: localCalendar) { id in
-                    insightEntryID = id
+            .sheet(isPresented: $showingInsights) {
+                FocusInsightsView(entries: store.journal.sessions, calendar: localCalendar) {
                     showingInsights = false
+                    openFocus()
                 }
             }
             .navigationDestination(for: String.self) { id in
@@ -144,7 +141,7 @@ struct HistoryView: View {
     }
 }
 
-private struct SessionNoteEditor: View {
+struct SessionNoteEditor: View {
     @EnvironmentObject private var store: JournalStore
     @Environment(\.dismiss) private var dismiss
     @State private var note: String
