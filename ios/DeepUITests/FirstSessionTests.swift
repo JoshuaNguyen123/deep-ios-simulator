@@ -153,14 +153,27 @@ final class FirstSessionTests: XCTestCase {
         let tasks = app.buttons["Time by task"]
         if !tasks.isHittable { app.swipeUp() }
         tasks.tap()
-        let chapter = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Draft the first chapter")).firstMatch
+        let chapter = app.buttons["insights.group.id:chapter"]
         XCTAssertTrue(chapter.waitForExistence(timeout: 5))
         photograph(app, "Time by task")
         chapter.tap()
-        app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Draft the first chapter")).firstMatch.tap()
+        app.buttons["insights.session.a"].tap()
         let note = app.descendants(matching: .any).matching(identifier: "history.note").firstMatch
         XCTAssertTrue(note.waitForExistence(timeout: 8))
         XCTAssertEqual(note.value as? String, "Return to the opening paragraph.")
+
+        app.terminate()
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXL"]
+        app.launch()
+        app.tabBars.buttons["History"].tap()
+        app.buttons["history.insights"].tap()
+        XCTAssertTrue(total.waitForExistence(timeout: 6))
+        photograph(app, "Focus insights at accessibility text size")
+        let details = app.buttons["Session details"]
+        for _ in 0..<3 where !details.isHittable { app.swipeUp() }
+        XCTAssertTrue(details.isHittable)
+        details.tap()
+        XCTAssertEqual(details.value as? String, "Expanded")
     }
 
     func testHistoryFindsPickupNotesAndFiltersTheTotal() {
@@ -798,13 +811,15 @@ final class FirstSessionTests: XCTestCase {
         guard let deep = visible(results) else { XCTFail("The widget library has no visible Deep result"); return }
         deep.tap()
         recordSystem(system, "Deep widget configuration")
-        let addButtons = system.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] %@", "Add Widget"))
+        let addButtons = system.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "Add Widget"))
         guard let add = visible(addButtons) else { XCTFail("No visible Add Widget action"); return }
         add.tap()
+        recordSystem(system, "Widget added in edit mode")
         let done = system.buttons["Done"].firstMatch
         if done.waitForExistence(timeout: 5) && done.isHittable { done.tap() }
         let cards = system.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", "Trace the first citation."))
-        let widgetIcons = system.icons.matching(NSPredicate(format: "label CONTAINS[c] %@ AND value CONTAINS[c] %@", "Deep", "Widget"))
+        let widgetIcons = system.descendants(matching: .any).matching(NSPredicate(
+            format: "label CONTAINS[c] %@ AND value CONTAINS[c] %@", "Deep", "Widget"))
         let installed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             visible(cards) != nil || visible(widgetIcons) != nil
         }, object: nil)

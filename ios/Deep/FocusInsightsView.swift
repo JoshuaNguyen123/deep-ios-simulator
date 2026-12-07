@@ -104,7 +104,22 @@ struct FocusInsightsView: View {
                         Divider().padding(.vertical, 2)
                         measure("Active days", value: "\(report.activeDays) of \(report.dayCount)")
                     }.padding(.vertical, 3)
-                    DisclosureGroup("Session details", isExpanded: $showingMeasures) {
+                    Button {
+                        showingMeasures.toggle()
+                    } label: {
+                        HStack {
+                            Text("Session details")
+                            Spacer()
+                            Image(systemName: showingMeasures ? "chevron.down" : "chevron.forward")
+                                .font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                                .accessibilityHidden(true)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .foregroundStyle(.primary)
+                    .accessibilityLabel("Session details")
+                    .accessibilityValue(showingMeasures ? "Expanded" : "Collapsed")
+                    if showingMeasures {
                         LabeledContent("Average session", value: durationLabel(report.averageBlock))
                         LabeledContent("Longest session", value: durationLabel(report.longest))
                         LabeledContent("Per active day", value: durationLabel(report.perActiveDay))
@@ -271,7 +286,9 @@ private struct InsightGroups: View {
                             Text("\(entry.startedAt.formatted(date: .abbreviated, time: .shortened)) · \(durationLabel(entry.seconds))")
                                 .font(.subheadline).foregroundStyle(.secondary)
                         }
-                    }.foregroundStyle(.primary)
+                    }
+                    .foregroundStyle(.primary)
+                    .accessibilityIdentifier("insights.session.\(entry.id)")
                 }
                 .navigationTitle(group.name)
             } label: {
@@ -281,6 +298,7 @@ private struct InsightGroups: View {
                         .tint(FocusStyle.slate).accessibilityHidden(true)
                 }.padding(.vertical, 3)
             }
+            .accessibilityIdentifier("insights.group.\(group.id)")
         }
         .navigationTitle(title)
     }
