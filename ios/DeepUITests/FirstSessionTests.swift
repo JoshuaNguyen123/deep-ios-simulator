@@ -205,10 +205,13 @@ final class FirstSessionTests: XCTestCase {
         otherSession.tap()
         XCTAssertTrue(note.waitForExistence(timeout: 5))
         note.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 8))
         note.typeText("Check the appendix.")
+        XCTAssertEqual(note.value as? String, "Check the appendix.", "The full note should be visible before saving.")
         app.navigationBars["Session note"].buttons["Save"].tap()
         XCTAssertTrue(otherSession.waitForExistence(timeout: 5))
         otherSession.tap()
+        XCTAssertTrue(note.waitForExistence(timeout: 5))
         XCTAssertEqual(note.value as? String, "Check the appendix.")
 
         app.terminate()
@@ -279,47 +282,6 @@ final class FirstSessionTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Insights"].waitForExistence(timeout: 5))
     }
 
-    func testAuditInsightsAndShareWithSystemAccessibilityChecks() throws {
-        let yesterday = Int(Date().addingTimeInterval(-86_400).timeIntervalSince1970 * 1000)
-        let backup = """
-        {"version":3,"dailyItems":[],"sessions":[{"id":"audit","task":"Writing — First chapter","startedAt":\(yesterday),"durationSeconds":2400}]}
-        """
-        let app = launch(backup: backup)
-        app.tabBars.buttons["History"].tap()
-        app.buttons["history.insights"].tap()
-        XCTAssertTrue(app.buttons["insights.share"].waitForExistence(timeout: 8))
-        continueAfterFailure = true
-        try app.performAccessibilityAudit(for: [.contrast, .hitRegion, .textClipped, .sufficientElementDescription])
-        app.buttons["insights.share"].tap()
-        XCTAssertTrue(app.buttons["insights.card.share"].waitForExistence(timeout: 8))
-        try app.performAccessibilityAudit(for: [.contrast, .hitRegion, .textClipped, .sufficientElementDescription])
-    }
-
-    func testReportActionsRemainReachableAtLargestTextSize() throws {
-        let yesterday = Int(Date().addingTimeInterval(-86400).timeIntervalSince1970 * 1000)
-        let backup = """
-        {"version":3,"dailyItems":[],"sessions":[{"id":"audit","task":"Writing — First chapter","startedAt":\(yesterday),"durationSeconds":2400}]}
-        """
-        let app = launch(extraArguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"], backup: backup)
-        app.tabBars.buttons["History"].tap()
-        app.buttons["history.insights"].tap()
-        let groups = app.buttons["insights.work"]
-        for _ in 0..<6 where !groups.isHittable { app.swipeUp() }
-        XCTAssertTrue(groups.isHittable)
-        photograph(app, "Task analysis at largest text size")
-        groups.tap()
-        XCTAssertTrue(app.segmentedControls.buttons["Subject"].waitForExistence(timeout: 6))
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        app.buttons["insights.share"].tap()
-        let card = app.buttons["insights.card.share"]
-        let words = app.buttons["insights.text.share"]
-        for _ in 0..<5 where !words.isHittable { app.swipeUp() }
-        XCTAssertTrue(words.isHittable)
-        photograph(app, "Sharing choices at largest text size")
-        for _ in 0..<4 where !card.isHittable { app.swipeDown() }
-        XCTAssertTrue(card.isHittable)
-    }
-
     func testHourOpensTheSessionsAndShowsOnlyThePortionInThatHour() throws {
         let calendar = Calendar.current
         let yesterday = try XCTUnwrap(calendar.date(byAdding: .day, value: -1, to: .now))
@@ -353,6 +315,78 @@ final class FirstSessionTests: XCTestCase {
         photograph(app, "Sessions behind a focus hour")
     }
 
+    func testAuditInsightsAndShareWithSystemAccessibilityChecks() throws {
+        let yesterday = Int(Date().addingTimeInterval(-86_400).timeIntervalSince1970 * 1000)
+        let backup = """
+        {"version":3,"dailyItems":[],"sessions":[{"id":"audit","task":"Writing — First chapter","startedAt":\(yesterday),"durationSeconds":2400}]}
+        """
+        let app = launch(backup: backup)
+        app.tabBars.buttons["History"].tap()
+        app.buttons["history.insights"].tap()
+        XCTAssertTrue(app.buttons["insights.share"].waitForExistence(timeout: 8))
+        continueAfterFailure = true
+        try app.performAccessibilityAudit(for: [.contrast, .hitRegion, .textClipped, .sufficientElementDescription])
+        app.buttons["insights.share"].tap()
+        XCTAssertTrue(app.buttons["insights.card.share"].waitForExistence(timeout: 8))
+        try app.performAccessibilityAudit(for: [.contrast, .hitRegion, .textClipped, .sufficientElementDescription])
+    }
+    func testReportActionsRemainReachableAtLargestTextSize() throws {
+        let yesterday = Int(Date().addingTimeInterval(-86400).timeIntervalSince1970 * 1000)
+        let backup = """
+        {"version":3,"dailyItems":[],"sessions":[{"id":"audit","task":"Writing — First chapter","startedAt":\(yesterday),"durationSeconds":2400}]}
+        """
+        let app = launch(extraArguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"], backup: backup)
+        app.tabBars.buttons["History"].tap()
+        app.buttons["history.insights"].tap()
+        let groups = app.buttons["insights.work"]
+        for _ in 0..<6 where !groups.isHittable { app.swipeUp() }
+        XCTAssertTrue(groups.isHittable)
+        photograph(app, "Task analysis at largest text size")
+        groups.tap()
+        XCTAssertTrue(app.segmentedControls.buttons["Subject"].waitForExistence(timeout: 6))
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.buttons["insights.share"].tap()
+        let card = app.buttons["insights.card.share"]
+        let words = app.buttons["insights.text.share"]
+        for _ in 0..<5 where !words.isHittable { app.swipeUp() }
+        XCTAssertTrue(words.isHittable)
+        photograph(app, "Sharing choices at largest text size")
+        for _ in 0..<4 where !card.isHittable { app.swipeDown() }
+        XCTAssertTrue(card.isHittable)
+    }
+    func testNestedSessionNoteKeepsParagraphsAcrossColdLaunch() {
+        let yesterday = Int(Date().addingTimeInterval(-86400).timeIntervalSince1970 * 1000)
+        let backup = """
+        {"version":3,"dailyItems":[],"sessions":[{"id":"multi","task":"Writing — Coast notes","startedAt":\(yesterday),"durationSeconds":1200}]}
+        """
+        let app = launch(backup: backup)
+        func openFromReport() {
+            app.tabBars.buttons["History"].tap()
+            app.buttons["history.insights"].tap()
+            let groups = app.buttons["insights.work"]
+            for _ in 0..<4 where !groups.isHittable { app.swipeUp() }
+            groups.tap()
+            let work = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "insights.group.")).firstMatch
+            work.tap()
+            app.buttons["insights.session.multi"].tap()
+        }
+        openFromReport()
+        let note = app.descendants(matching: .any).matching(identifier: "history.note").firstMatch
+        let text = "Compare the first two field sketches.\nThen reread the paragraph about the tide."
+        note.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 8))
+        note.typeText(text)
+        XCTAssertEqual(note.value as? String, text)
+        photograph(app, "Two-paragraph pickup in the native note editor")
+        app.navigationBars["Session note"].buttons["Save"].tap()
+        XCTAssertTrue(app.buttons["insights.session.multi"].waitForExistence(timeout: 8))
+        app.terminate()
+        app.launch()
+        openFromReport()
+        XCTAssertTrue(note.waitForExistence(timeout: 8))
+        XCTAssertEqual(note.value as? String, text)
+    }
+
     func testAnnualFocusCardShowsTheSelectedYearsDailyRecord() throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .current
@@ -383,14 +417,18 @@ final class FirstSessionTests: XCTestCase {
     func testHistoryFindsPickupNotesAndFiltersTheTotal() {
         let backup = """
         {"version":3,"dailyItems":[],"sessions":[
-        {"id":"a","task":"Revise the introduction","startedAt":1765011600000,"durationSeconds":1500,"notes":"Check the archive."},
+        {"id":"a","task":"Revise the introduction","subject":"Research","startedAt":1765011600000,"durationSeconds":1500,"notes":"Check the archive."},
         {"id":"b","task":"Sort archive sources","startedAt":1765015200000,"durationSeconds":600}]}
         """
         let app = launch(backup: backup)
         app.tabBars.buttons["History"].tap()
+        let day = app.descendants(matching: .any).matching(identifier: "history.dayTotal").firstMatch
+        XCTAssertTrue(day.waitForExistence(timeout: 5))
+        XCTAssertTrue(day.label.contains("35 min"))
         app.buttons["Only sessions with notes"].tap()
         let results = app.descendants(matching: .any).matching(identifier: "history.entry")
         XCTAssertEqual(results.count, 1)
+        XCTAssertTrue(day.label.contains("25 min"))
         let search = app.searchFields.firstMatch
         search.tap()
         search.typeText("archive\n")
@@ -399,6 +437,11 @@ final class FirstSessionTests: XCTestCase {
         XCTAssertEqual(results.count, 1)
         XCTAssertTrue(results.firstMatch.label.contains("Revise the introduction"))
         photograph(app, "Search pickup notes")
+        search.tap()
+        search.buttons["Clear text"].tap()
+        search.typeText("research\n")
+        XCTAssertEqual(results.count, 1)
+        XCTAssertTrue(results.firstMatch.label.contains("Research"))
     }
 
     func testSavedPickupNoteCanBeAddedFromHistoryAndReopened() throws {

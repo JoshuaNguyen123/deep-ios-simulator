@@ -2,12 +2,12 @@ import Charts
 import SwiftUI
 
 private extension InsightPeriod {
-    var title: String {
+    func title(calendar: Calendar) -> String {
         switch self {
         case .week: return "Last 7 days"
         case .month: return "Last 30 days"
         case .quarter: return "Last 90 days"
-        case let .year(year): return String(year)
+        case let .year(date): return Self.yearTitle(containing: date, calendar: calendar)
         case .all: return "All time"
         }
     }
@@ -98,7 +98,7 @@ struct FocusInsightsView: View {
                         if !typeSize.isAccessibilitySize { Spacer() }
                         Button { choosingPeriod = true } label: {
                             HStack(spacing: 5) {
-                                Text(period.title)
+                                Text(period.title(calendar: calendar))
                                 Image(systemName: "chevron.up.chevron.down").imageScale(.small)
                             }
                             .font(.subheadline.weight(.medium))
@@ -106,7 +106,7 @@ struct FocusInsightsView: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.borderless)
-                        .accessibilityLabel("Period, \(period.title)")
+                        .accessibilityLabel("Period, \(period.title(calendar: calendar))")
                         .accessibilityIdentifier("insights.period")
                     }
                     Text(durationLabel(report.seconds))
@@ -165,6 +165,22 @@ struct FocusInsightsView: View {
                             LabeledContent("Ran to target", value: "\(report.reachedTarget) of \(report.knownTargets)")
                                 .accessibilityHint("Uses sessions with a recorded target, within 30 seconds of the planned duration.")
                         }
+                        if let stretches = report.timerStretches {
+                            LabeledContent("In one stretch", value: "\(stretches.singleStretch) of \(stretches.sessions)")
+                                .accessibilityIdentifier("insights.singleStretch")
+                            if stretches.singleStretch < stretches.sessions, let id = stretches.longestSessionID {
+                                NavigationLink {
+                                    SessionNoteDestination(entryID: id, openFocus: openFocus)
+                                } label: {
+                                    MetadataRow(value: durationLabel(stretches.longestSeconds)) { Text("Longest stretch") }
+                                }
+                                .accessibilityIdentifier("insights.longestStretch")
+                            }
+                        }
+                    }
+                } footer: {
+                    if showingMeasures, report.timerStretches != nil {
+                        Text("A stretch is time the timer ran continuously. This uses sessions of at least five minutes with recorded intervals.")
                     }
                 }
                 Section {
@@ -184,7 +200,8 @@ struct FocusInsightsView: View {
     private var periodPicker: some View {
         let now = Date.now
         let years = Set(entries.lazy.filter { $0.seconds > 0 && $0.startedAt <= now }
-            .map { calendar.component(.year, from: $0.startedAt) }).union([calendar.component(.year, from: now)])
+            .compactMap { calendar.dateInterval(of: .year, for: $0.startedAt)?.start })
+            .union([calendar.dateInterval(of: .year, for: now)!.start])
         return NavigationStack {
             List {
                 Section {
@@ -210,7 +227,7 @@ struct FocusInsightsView: View {
             choosingPeriod = false
         } label: {
             HStack {
-                Text(item.title).foregroundStyle(.primary)
+                Text(item.title(calendar: calendar)).foregroundStyle(.primary)
                 Spacer()
                 if item == period { Image(systemName: "checkmark").accessibilityHidden(true) }
             }
@@ -222,7 +239,9 @@ struct FocusInsightsView: View {
     private func comparison(_ delta: Int) -> String {
         let reference: String
         switch period {
-        case let .year(y): reference = "the same period in \(y - 1)"
+        case let .year(date):
+            let year = calendar.dateInterval(of: .year, for: date)!
+            reference = "the same period in " + InsightPeriod.yearTitle(containing: year.start.addingTimeInterval(-1), calendar: calendar)
         default: reference = "the previous \(period == .week ? 7 : (period == .month ? 30 : 90)) days"
         }
         if abs(delta) < 60 { return "About the same as \(reference)" }
