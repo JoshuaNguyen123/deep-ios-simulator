@@ -44,6 +44,8 @@ struct FocusEntry: Codable, Identifiable, Equatable {
     var seconds: Int
     var note: String?
     var pickupAt: Date? = nil
+    var targetSeconds: Int? = nil
+    var subject: String? = nil
 }
 
 struct DailyFocusTotal: Identifiable {
@@ -128,7 +130,7 @@ struct ActiveFocus: Codable, Equatable, Identifiable {
         return FocusEntry(id: id, taskID: taskID, title: title, startedAt: startedAt,
                           endedAt: endDate(at: now) ?? now,
                           seconds: Int(Double(targetSeconds) - remaining(at: now)),
-                          note: text.isEmpty ? nil : text)
+                          note: text.isEmpty ? nil : text, targetSeconds: targetSeconds)
     }
 }
 
@@ -217,8 +219,8 @@ struct Journal: Codable, Equatable {
 
     func pickup(for task: FocusTask) -> String {
         if let active, active.taskID == task.id, let source = active.pickupEntryID,
-           let note = sessions.first(where: { $0.id == source && $0.taskID == task.id })?.note {
-            return note
+           let entry = sessions.first(where: { $0.id == source && $0.taskID == task.id }) {
+            return entry.note ?? task.steps.first(where: { !$0.done })?.text ?? task.title
         }
         let identified = sessions.filter { $0.taskID == task.id }
         // A title can identify old, unlinked entries only when it identifies one task.
@@ -315,7 +317,7 @@ struct Journal: Codable, Equatable {
               (1...720).contains(task.minutes) else { return }
         moveTask(id, to: .today, at: now)
         begin(taskID: id, at: now)
-        if let entryID, sessions.contains(where: { $0.id == entryID && $0.taskID == id && $0.note != nil }) {
+        if let entryID, sessions.contains(where: { $0.id == entryID && $0.taskID == id }) {
             active?.pickupEntryID = entryID
         }
     }

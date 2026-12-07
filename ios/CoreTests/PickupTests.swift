@@ -68,4 +68,17 @@ final class PickupTests: XCTestCase {
         XCTAssertNil(PickupWidgetState.entryID(in: try XCTUnwrap(URL(string: "deepfocus://continue?entry="))))
         XCTAssertNil(PickupWidgetState.entryID(in: try XCTUnwrap(URL(string: "https://continue?entry=other"))))
     }
+
+    func testWidgetWithBlankNoteDoesNotReintroduceAnOlderInstruction() throws {
+        var journal = Journal()
+        let previous = try save("Write", note: "Already fixed", in: &journal, at: now)
+        let taskID = try XCTUnwrap(previous.taskID)
+        journal.startPlannedTask(taskID, at: now)
+        journal.finish(at: now)
+        let id = try XCTUnwrap(journal.active?.id)
+        journal.save(sessionID: id, note: "", markDone: false, at: now)
+        XCTAssertEqual(journal.pickupWidgetState, .ready(entryID: id, title: "Write", note: nil))
+        journal.continueFromWidget(entryID: id, at: now)
+        XCTAssertEqual(journal.pickup(for: try XCTUnwrap(journal.tasks.first)), "Write")
+    }
 }

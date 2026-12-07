@@ -6,6 +6,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		57A81CA6CAE24C6DAB880C26 /* FocusInsightsView.swift in Deep */ = { isa = PBXBuildFile; fileRef = 30B83BFA7C3B4EABA2113263; };
+		6B82D69109D34DF1BB19FB0C /* FocusInsights.swift in Deep */ = { isa = PBXBuildFile; fileRef = 16E0964A0A52450497CA2DC7; };
 		15EB620F6ADC46C7BA25FAC8 /* PickupWidgetState.swift in Deep */ = { isa = PBXBuildFile; fileRef = A78481B1F53D4C79AC9985F1; };
 		2E4BD2F1A09D45C4853FBAFA /* PickupWidgetState.swift in widget */ = { isa = PBXBuildFile; fileRef = A78481B1F53D4C79AC9985F1; };
 		07F99B9C2A7A92E4CAC14B85 /* appDeep/DeepApp.swift */ = {
@@ -205,6 +207,8 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		30B83BFA7C3B4EABA2113263 /* FocusInsightsView.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusInsightsView.swift; sourceTree = "<group>"; };
+		16E0964A0A52450497CA2DC7 /* FocusInsights.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusInsights.swift; sourceTree = "<group>"; };
 		A78481B1F53D4C79AC9985F1 /* PickupWidgetState.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PickupWidgetState.swift; sourceTree = "<group>"; };
 		9079919D3338480B9BB5EE89 /* PickupWidget.entitlements */ = { isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = PickupWidget.entitlements; sourceTree = "<group>"; };
 		7D9AC54C02EDA6954CA2325E /* Deep/Assets.xcassets */ = {
@@ -438,6 +442,7 @@
 				60CC4688B57742E1FCC4A3C0,
 				371B27F07D685EC294FC5344,
 				55BA8072187C36DF2E7A326D,
+				30B83BFA7C3B4EABA2113263,
 				24DD046787982734A8613399,
 				AE9F89F17D000B92EBA0A3F8,
 				44AA38135F074938ACD15E6B,
@@ -462,6 +467,7 @@
 				8F4C2DE87CC6C844FB86E554,
 				816A9FB1F105749EB2294F78,
 				8A341B798D7D591B01B42805,
+				16E0964A0A52450497CA2DC7,
 				A78481B1F53D4C79AC9985F1,
 				2B70ECAD85EFC90123781234,
 				E760D98BD54601D1A3775500,
@@ -718,6 +724,8 @@
 				8537F4FCAFD8944F8BF3178B,
 				3C3A16F0B8830329C6315FAA,
 				F93E0285052F463DC1C9B503,
+				57A81CA6CAE24C6DAB880C26,
+				6B82D69109D34DF1BB19FB0C,
 				15EB620F6ADC46C7BA25FAC8,
 				7834CBEF2390ACC12278E336,
 				622E51ACC05077AAB519824A,
