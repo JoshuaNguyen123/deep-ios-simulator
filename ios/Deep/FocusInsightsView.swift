@@ -1,3 +1,4 @@
+import Accessibility
 import Charts
 import SwiftUI
 import UIKit
@@ -323,6 +324,7 @@ private struct InsightTimeline: View {
             }
             .frame(height: typeSize.isAccessibilitySize ? 156 : 126)
             .accessibilityLabel("Focused time by \(unitName)")
+            .accessibilityChartDescriptor(FocusTimeChartDescriptor(report: report, calendar: calendar))
             .accessibilityIdentifier("insights.timeline")
             let selected = highlighted.map { buckets[$0] }
             let layout = typeSize.isAccessibilitySize
@@ -433,6 +435,49 @@ private extension FocusInsights {
         format.timeZone = calendar.timeZone
         let text = date.formatted(format)
         return !compact && bucketUnit == .weekOfYear ? "Week of \(text)" : text
+    }
+}
+
+struct FocusTimeChartDescriptor: AXChartDescriptorRepresentable {
+    let report: FocusInsights
+    let calendar: Calendar
+
+    func makeChartDescriptor() -> AXChartDescriptor {
+        let categories = report.buckets.map { fullDate($0.date) }
+        let dates = AXCategoricalDataAxisDescriptor(title: "Date", categoryOrder: categories)
+        let last = max(1, report.buckets.map(\.seconds).max() ?? 0)
+        let time = AXNumericDataAxisDescriptor(title: "Focused time", range: 0...Double(last), gridlinePositions: []) {
+            Duration.seconds(Int($0.rounded())).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide, maximumUnitCount: 2))
+        }
+        let points = zip(categories, report.buckets).map { date, bucket in
+            let count = bucket.sessionCount
+            let label = count == 1 ? "1 session" : "\(count.formatted()) sessions"
+            return AXDataPoint(x: date, y: Double(bucket.seconds), label: label)
+        }
+        let series = AXDataSeriesDescriptor(name: "Focused time", isContinuous: false, dataPoints: points)
+        let days = report.activeDays == 1 ? "1 active day" : "\(report.activeDays.formatted()) active days"
+        let summary = time.valueDescriptionProvider(Double(report.seconds)) + " across " + days + "."
+        return AXChartDescriptor(title: "Focused time", summary: summary, xAxis: dates, yAxis: time, series: [series])
+    }
+
+    func updateChartDescriptor(_ descriptor: AXChartDescriptor) {
+        let next = makeChartDescriptor()
+        descriptor.summary = next.summary
+        descriptor.xAxis = next.xAxis
+        descriptor.yAxis = next.yAxis
+        descriptor.series = next.series
+    }
+
+    private func fullDate(_ date: Date) -> String {
+        if report.bucketUnit == .year { return InsightPeriod.yearTitle(containing: date, calendar: calendar) }
+        var style: Date.FormatStyle = report.bucketUnit == .month
+            ? .dateTime.month(.wide).year()
+            : .dateTime.weekday(.wide).month(.wide).day().year()
+        style.calendar = calendar
+        style.timeZone = calendar.timeZone
+        style.locale = calendar.locale ?? .current
+        let label = date.formatted(style)
+        return report.bucketUnit == .weekOfYear ? "Week of " + label : label
     }
 }
 

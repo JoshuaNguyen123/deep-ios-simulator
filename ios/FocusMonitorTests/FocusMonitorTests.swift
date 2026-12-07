@@ -154,3 +154,44 @@ final class FocusMonitorTests: XCTestCase {
         }
     }
 }
+#if DEBUG && targetEnvironment(simulator)
+import Accessibility
+
+final class FocusAudioGraphTests: XCTestCase {
+    @MainActor
+    func testAudioGraphUsesActualCalendarDatesWholeDurationsAndQuietDays() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "America/Los_Angeles"))
+        calendar.locale = Locale(identifier: "en_US")
+        let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-01-03T05:00:00Z"))
+        let earlier = now.addingTimeInterval(-6 * 86400)
+        func entry(_ id: String, _ at: Date, _ seconds: Int) -> FocusEntry {
+            FocusEntry(id: id, taskID: nil, title: "Private manuscript", startedAt: at, endedAt: at.addingTimeInterval(Double(seconds)),
+                       seconds: seconds, note: "Private editorial instructions")
+        }
+        let entries = [entry("two", now.addingTimeInterval(-3600), 900), entry("one", earlier, 600)]
+        let before = FocusInsights(entries: entries, period: .week, now: now, calendar: calendar)
+        let descriptor = FocusTimeChartDescriptor(report: before, calendar: calendar).makeChartDescriptor()
+        let axis = try XCTUnwrap(descriptor.xAxis as? AXCategoricalDataAxisDescriptor)
+        XCTAssertEqual(axis.categoryOrder.count, 7)
+        XCTAssertEqual(Set(axis.categoryOrder).count, 7)
+        XCTAssertTrue(axis.categoryOrder.first?.contains("December 27, 2025") == true, axis.categoryOrder.description)
+        XCTAssertTrue(axis.categoryOrder.last?.contains("January 2, 2026") == true)
+        let y = try XCTUnwrap(descriptor.yAxis)
+        XCTAssertEqual(y.valueDescriptionProvider(900), "15 minutes")
+        let series = try XCTUnwrap(descriptor.series.first)
+        XCTAssertEqual(series.dataPoints.compactMap(\.label), ["1 session", "0 sessions", "0 sessions", "0 sessions", "0 sessions", "0 sessions", "1 session"])
+        XCTAssertTrue(descriptor.summary?.contains("25 minutes") == true)
+        XCTAssertTrue(descriptor.summary?.contains("2 active days") == true)
+        XCTAssertFalse(descriptor.summary?.contains("Private") == true)
+        print("SYSTEM_AUDIO_GRAPH", axis.categoryOrder, series.dataPoints.compactMap(\.label), descriptor.summary ?? "")
+        let next = FocusInsights(entries: entries, period: .week, now: now.addingTimeInterval(86400), calendar: calendar)
+        FocusTimeChartDescriptor(report: next, calendar: calendar).updateChartDescriptor(descriptor)
+        let nextDates = try XCTUnwrap(descriptor.xAxis as? AXCategoricalDataAxisDescriptor)
+        XCTAssertTrue(nextDates.categoryOrder.last?.contains("January 3, 2026") == true)
+        XCTAssertTrue(descriptor.summary?.contains("15 minutes") == true)
+        XCTAssertTrue(descriptor.summary?.contains("1 active day") == true)
+        XCTAssertEqual(descriptor.series[0].dataPoints.compactMap(\.label).filter { $0 == "1 session" }.count, 1)
+    }
+}
+#endif
