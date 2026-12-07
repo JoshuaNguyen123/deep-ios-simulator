@@ -97,7 +97,8 @@ final class JournalStore: ObservableObject {
         if succeeded + failures.count == 1 {
             message = failures.first?.reason ?? merged.message
         } else {
-            var lines = succeeded == 0 ? [] : [merged.message]
+            let summary = succeeded > 1 && !merged.hasChanges ? "Your journal is up to date with these backups." : merged.message
+            var lines = succeeded == 0 ? [] : [summary]
             lines.append(contentsOf: failures.map { $0.name + " — " + $0.reason })
             message = lines.joined(separator: "\n")
         }

@@ -439,7 +439,7 @@ final class FirstSessionTests: XCTestCase {
         app.navigationBars.buttons["Save"].tap()
         try choose(["Deep starter","Deep research archive"],receipt:"Added 7 focus sessions. Updated desktop details for 1 saved session.")
         app.terminate();app.launch();history.tap()
-        try choose(["Deep research archive","Deep starter"],receipt:"Your journal is up to date with this backup.")
+        try choose(["Deep research archive","Deep starter"],receipt:"Your journal is up to date with these backups.")
     }
 
     func testChooseTheWholeDesktopExportFromAnEmptyHistory() throws {
