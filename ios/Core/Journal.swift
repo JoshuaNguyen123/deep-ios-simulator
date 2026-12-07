@@ -403,7 +403,8 @@ struct Journal: Codable, Equatable {
         return sessions.filter { entry in
             let note = (entry.note ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             return (!notesOnly || !note.isEmpty) &&
-                (text.isEmpty || entry.title.localizedCaseInsensitiveContains(text) || note.localizedCaseInsensitiveContains(text))
+                (text.isEmpty || entry.title.localizedCaseInsensitiveContains(text) || note.localizedCaseInsensitiveContains(text) ||
+                 entry.subject?.localizedCaseInsensitiveContains(text) == true)
         }
     }
 

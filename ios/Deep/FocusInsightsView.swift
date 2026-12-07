@@ -169,7 +169,7 @@ struct FocusInsightsView: View {
                 }
                 Section {
                     NavigationLink {
-                        InsightPatterns(report: report, calendar: calendar)
+                        InsightPatterns(report: report, calendar: calendar, openFocus: openFocus)
                     } label: { Label { Text("Focus patterns").fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "clock") } }
                     NavigationLink {
                         InsightGroups(report: report, openFocus: openFocus)
@@ -425,19 +425,33 @@ private struct InsightSessionList: View {
 
     var body: some View {
         List(entries) { entry in
-            NavigationLink {
-                SessionNoteEditor(entry: entry, openFocus: openFocus).id(entry.id)
-            } label: {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(entry.title).font(.headline)
-                    Text("\(entry.startedAt.formatted(date: .abbreviated, time: .shortened)) · \(durationLabel(entry.seconds))")
-                        .font(.subheadline).foregroundStyle(FocusStyle.supportingText)
-                }
-            }
-            .foregroundStyle(.primary)
-            .accessibilityIdentifier("insights.session.\(entry.id)")
+            InsightSessionLink(entry: entry, openFocus: openFocus)
         }
         .navigationTitle(title)
+    }
+}
+
+private struct InsightSessionLink: View {
+    let entry: FocusEntry
+    var creditedSeconds: Int?
+    let openFocus: () -> Void
+
+    var body: some View {
+        NavigationLink {
+            SessionNoteEditor(entry: entry, openFocus: openFocus).id(entry.id)
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(entry.title).font(.headline)
+                Text("\(entry.startedAt.formatted(date: .abbreviated, time: .shortened)) · \(durationLabel(entry.seconds))")
+                    .font(.subheadline).foregroundStyle(FocusStyle.supportingText)
+                if let creditedSeconds, creditedSeconds < entry.seconds {
+                    Text(entry.verifiedRuns == nil ? "About \(durationLabel(creditedSeconds)) in this hour" : "\(durationLabel(creditedSeconds)) in this hour")
+                        .font(.footnote).foregroundStyle(FocusStyle.supportingText)
+                }
+            }
+        }
+        .foregroundStyle(.primary)
+        .accessibilityIdentifier("insights.session.\(entry.id)")
     }
 }
 
@@ -445,6 +459,7 @@ private struct InsightPatterns: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     let report: FocusInsights
     let calendar: Calendar
+    let openFocus: () -> Void
     @State private var byHour = true
     @State private var selectedWeekday: Int?
 
@@ -498,7 +513,15 @@ private struct InsightPatterns: View {
                 if ranked.isEmpty { Text("No focus time").foregroundStyle(FocusStyle.supportingText) }
                 ForEach(ranked, id: \.self) { index in
                     if byHour {
-                        LabeledContent(label(index), value: durationLabel(values[index]))
+                        NavigationLink {
+                            List(report.contributions(duringHour: index, weekday: selectedWeekday)) { credit in
+                                InsightSessionLink(entry: credit.entry, creditedSeconds: credit.seconds, openFocus: openFocus)
+                            }
+                            .navigationTitle(selectedWeekday.map { calendar.weekdaySymbols[$0] + ", " + label(index) } ?? label(index))
+                        } label: {
+                            LabeledContent(label(index), value: durationLabel(values[index]))
+                        }
+                        .accessibilityIdentifier("insights.hour.\(index)")
                     } else {
                         Button {
                             selectedWeekday = index

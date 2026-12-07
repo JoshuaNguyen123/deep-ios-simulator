@@ -277,6 +277,39 @@ final class FirstSessionTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Insights"].waitForExistence(timeout: 5))
     }
 
+    func testHourOpensTheSessionsAndShowsOnlyThePortionInThatHour() throws {
+        let calendar = Calendar.current
+        let yesterday = try XCTUnwrap(calendar.date(byAdding: .day, value: -1, to: .now))
+        let day = calendar.startOfDay(for: yesterday)
+        func stamp(_ hour: Int, _ minute: Int) throws -> Int {
+            let value = try XCTUnwrap(calendar.date(bySettingHour: hour, minute: minute, second: 0, of: day))
+            return Int(value.timeIntervalSince1970 * 1000)
+        }
+        let backup = """
+        {"version":3,"dailyItems":[],"sessions":[
+        {"id":"across","task":"Draft a chapter","startedAt":\(try stamp(8, 30)),"durationSeconds":3600},
+        {"id":"short","task":"Read notes","startedAt":\(try stamp(9, 10)),"durationSeconds":1200},
+        {"id":"later","task":"File notes","startedAt":\(try stamp(11, 0)),"durationSeconds":1200}]}
+        """
+        let app = launch(backup: backup)
+        app.tabBars.buttons["History"].tap()
+        app.buttons["history.insights"].tap()
+        let patterns = app.buttons["Focus patterns"]
+        for _ in 0..<3 where !patterns.isHittable { app.swipeUp() }
+        patterns.tap()
+        let hour = app.buttons["insights.hour.9"]
+        for _ in 0..<3 where !hour.isHittable { app.swipeUp() }
+        XCTAssertTrue(hour.waitForExistence(timeout: 6))
+        hour.tap()
+        let across = app.buttons["insights.session.across"]
+        XCTAssertTrue(across.waitForExistence(timeout: 6))
+        XCTAssertTrue(across.label.contains("30 min"))
+        XCTAssertTrue(across.label.contains("in this hour"))
+        XCTAssertTrue(app.buttons["insights.session.short"].exists)
+        XCTAssertFalse(app.buttons["insights.session.later"].exists)
+        photograph(app, "Sessions behind a focus hour")
+    }
+
     func testAnnualFocusCardShowsTheSelectedYearsDailyRecord() throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .current
@@ -707,6 +740,15 @@ final class FirstSessionTests: XCTestCase {
         XCTAssertTrue(entries.firstMatch.label.contains("Revise the introduction"))
         XCTAssertTrue(entries.firstMatch.label.contains(note))
         photograph(app, "Saved history")
+        entries.firstMatch.tap()
+        let intervals = app.buttons["Timer intervals"]
+        for _ in 0..<3 where !intervals.isHittable { app.swipeUp() }
+        XCTAssertTrue(intervals.waitForExistence(timeout: 5))
+        intervals.tap()
+        let recorded = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "history.interval."))
+        XCTAssertEqual(recorded.count, 2)
+        photograph(app, "Recorded running intervals")
+
     }
 
     func testCustomDurationAndChecklistDuringFocus() {
