@@ -1,4 +1,4 @@
-name: Exercise the iOS 17 release with saved year cards, task pace and a visible quiet-date marker
+name: Verify the native activity sheet, private annual Files exports and project notes on iOS 17
 on:
   push:
     branches: [deep/qa-ios17]
@@ -66,10 +66,6 @@ jobs:
           name: Deep-Pickup-iOS17-Simulator
           path: ${{ runner.temp }}/Deep-Simulator.zip
           if-no-files-found: error
-      - name: Check source disclosures, quiet-week navigation and chart scrolling on the oldest iPhone runtime
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: |
-          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Test-build" -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 360 -only-testing:DeepUITests/FirstSessionTests/testAQuietDateCanBeLocatedInTheChartAndCleared -only-testing:DeepUITests/FirstSessionTests/testFinishedTaskPaceOpensFocusLoggedBeforeTheSelectedWeek -only-testing:DeepUITests/FirstSessionTests/testInterruptedHistoryEditRestoresItsDraftAndBackKeepsTheSavedNote -only-testing:DeepUITests/FirstSessionTests/testStartPauseReopenAndSave -only-testing:DeepUITests/FirstSessionTests/testDesktopSessionPatternsOpenTheSourceMoodAndInterruptionCount -only-testing:DeepUITests/FirstSessionTests/testQuietWeekOpensTheMostRecentYearAndItsOriginalNote -only-testing:DeepUITests/FirstSessionTests/testVerticalScrollOverTheChartAndHorizontalScrubbing -resultBundlePath "$RUNNER_TEMP/Minimum.xcresult"
       - name: Open the system Files location on this fresh simulator
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
@@ -138,6 +134,10 @@ jobs:
             ${{ runner.temp }}/Year-A.png
             ${{ runner.temp }}/Year-B.png
           if-no-files-found: ignore
+      - name: Check source disclosures, quiet-week navigation and chart scrolling on the oldest iPhone runtime
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Test-build" -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 360 -only-testing:DeepUITests/FirstSessionTests/testHistoryKeepsUnfinishedTypingWhileChoosingAnotherTab -only-testing:DeepUITests/FirstSessionTests/testPlanAndTimerCanReachThisTasksEarlierWork -only-testing:DeepUITests/FirstSessionTests/testAQuietDateCanBeLocatedInTheChartAndCleared -only-testing:DeepUITests/FirstSessionTests/testFinishedTaskPaceOpensFocusLoggedBeforeTheSelectedWeek -only-testing:DeepUITests/FirstSessionTests/testInterruptedHistoryEditRestoresItsDraftAndBackKeepsTheSavedNote -only-testing:DeepUITests/FirstSessionTests/testStartPauseReopenAndSave -only-testing:DeepUITests/FirstSessionTests/testDesktopSessionPatternsOpenTheSourceMoodAndInterruptionCount -only-testing:DeepUITests/FirstSessionTests/testQuietWeekOpensTheMostRecentYearAndItsOriginalNote -only-testing:DeepUITests/FirstSessionTests/testVerticalScrollOverTheChartAndHorizontalScrubbing -resultBundlePath "$RUNNER_TEMP/Minimum.xcresult"
       - name: Export the observed screens
         if: always()
         run: |
