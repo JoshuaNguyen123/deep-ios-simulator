@@ -558,6 +558,7 @@ private struct InsightTaskPace: View {
         List {
             Section {
                 MetadataRow(value: pace.medianRatio.formatted(.percent)) { Text("Median time against target") }
+                    .accessibilityElement(children: .combine)
                 LabeledContent("Under by more than 10%", value: pace.underTarget.formatted())
                 LabeledContent("Within 10% of target", value: pace.nearTarget.formatted())
                 LabeledContent("Over by more than 10%", value: pace.overTarget.formatted())
@@ -666,16 +667,17 @@ private struct InsightSessionList: View {
 
     var body: some View {
         List(entries) { entry in
-            InsightSessionLink(entry: entry, openFocus: openFocus)
+            SessionHistoryLink(entry: entry, openFocus: openFocus)
         }
         .navigationTitle(title)
     }
 }
 
-private struct InsightSessionLink: View {
+struct SessionHistoryLink: View {
     let entry: FocusEntry
     var creditedSeconds: Int?
     var showDesktopDetails = false
+    var showsNote = false
     let openFocus: () -> Void
 
     var body: some View {
@@ -683,7 +685,11 @@ private struct InsightSessionLink: View {
             SessionNoteDestination(entryID: entry.id, openFocus: openFocus)
         } label: {
             VStack(alignment: .leading, spacing: 4) {
-                Text(entry.title).font(.headline)
+                if showsNote, let note = entry.note {
+                    Text(note).font(.body).lineLimit(3)
+                } else {
+                    Text(entry.title).font(.headline)
+                }
                 Text("\(entry.startedAt.formatted(date: .abbreviated, time: .shortened)) · \(durationLabel(entry.seconds))")
                     .font(.subheadline).foregroundStyle(FocusStyle.supportingText)
                 if let creditedSeconds, creditedSeconds < entry.seconds {
@@ -763,7 +769,7 @@ private struct InsightPatterns: View {
                     if byHour {
                         NavigationLink {
                             List(report.contributions(duringHour: index, weekday: selectedWeekday)) { credit in
-                                InsightSessionLink(entry: credit.entry, creditedSeconds: credit.seconds, openFocus: openFocus)
+                                SessionHistoryLink(entry: credit.entry, creditedSeconds: credit.seconds, openFocus: openFocus)
                             }
                             .navigationTitle(selectedWeekday.map { calendar.weekdaySymbols[$0] + ", " + label(index) } ?? label(index))
                         } label: {
@@ -857,7 +863,7 @@ private struct DesktopSessionPatterns: View {
             }
             Section("Recorded sessions") {
                 ForEach(patterns.entries) { entry in
-                    InsightSessionLink(entry: entry, showDesktopDetails: true, openFocus: openFocus)
+                    SessionHistoryLink(entry: entry, showDesktopDetails: true, openFocus: openFocus)
                 }
             }
         }

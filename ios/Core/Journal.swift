@@ -372,19 +372,21 @@ struct Journal: Codable, Equatable {
         begin(taskID: taskID, minutes: minutes, at: now)
     }
 
-    func pickup(for task: FocusTask) -> String {
+    func savedSessions(for task: FocusTask) -> [FocusEntry] {
+        let identified = sessions.filter { $0.taskID == task.id }
+        // A title can identify old, unlinked entries only when it identifies one task.
+        guard identified.isEmpty, !tasks.contains(where: {
+            $0.id != task.id && $0.title.caseInsensitiveCompare(task.title) == .orderedSame
+        }) else { return identified }
+        return sessions.filter { $0.taskID == nil && $0.title.caseInsensitiveCompare(task.title) == .orderedSame }
+    }
+
+    func pickup(for task: FocusTask, from savedSessions: [FocusEntry]? = nil) -> String {
         if let active, active.taskID == task.id, let source = active.pickupEntryID,
            let entry = sessions.first(where: { $0.id == source && $0.taskID == task.id }) {
             return entry.note ?? task.steps.first(where: { !$0.done })?.text ?? task.title
         }
-        let identified = sessions.filter { $0.taskID == task.id }
-        // A title can identify old, unlinked entries only when it identifies one task.
-        let matching: [FocusEntry]
-        if identified.isEmpty && !tasks.contains(where: { $0.id != task.id && $0.title.caseInsensitiveCompare(task.title) == .orderedSame }) {
-            matching = sessions.filter { $0.taskID == nil && $0.title.caseInsensitiveCompare(task.title) == .orderedSame }
-        } else {
-            matching = identified
-        }
+        let matching = savedSessions ?? self.savedSessions(for: task)
         if let step = task.steps.first(where: { !$0.done }) {
             return matching.max { $0.startedAt < $1.startedAt }?.note ?? step.text
         }

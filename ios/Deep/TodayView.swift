@@ -131,7 +131,7 @@ struct TodayView: View {
                 .task(id: store.journal.calendarEnabled == true ? day : nil) { reloadCalendar() }
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
-                        NavigationLink { PlanView() } label: { Label("Plan", systemImage: "calendar") }
+                        NavigationLink { PlanView { tab = .focus } } label: { Label("Plan", systemImage: "calendar") }
                     }
                     ToolbarItemGroup(placement: .topBarTrailing) {
                         Button { configuringBlocking = true } label: { Label("App blocking", systemImage: "shield") }
