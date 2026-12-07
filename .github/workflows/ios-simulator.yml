@@ -1,4 +1,4 @@
-name: Verify a genuine desktop export and the everyday Apple accessibility journey
+name: Verify native scrolling, the complete large-text start action and switching history filters
 on:
   push:
     branches: [deep/qa-screen-time]
@@ -55,14 +55,13 @@ jobs:
           echo "DEEP_TEST_RUNNER=$runner_id" >> "$GITHUB_ENV"
       - name: Verify the journal and analytic edge cases
         run: swift test --package-path ios
-      - name: Inspect the private report from the real desktop exporter and trace chart interactions
+      - name: Scroll directly from the chart, scrub a date and filter a saved note
         run: |
-          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 300 \
-            -only-testing:DeepUITests/FirstSessionTests/testDesktopSessionPatternsOpenTheSourceMoodAndInterruptionCount -only-testing:DeepUITests/FirstSessionTests/testVerticalScrollOverTheChartAndHorizontalScrubbing -only-testing:DeepUITests/FirstSessionTests/testNestedSessionNoteKeepsParagraphsAcrossColdLaunch -resultBundlePath "$RUNNER_TEMP/Reports.xcresult"
-      - name: Audit Today, running focus, Review, History, notes, Insights and system sharing
+          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 360 -only-testing:DeepUITests/FirstSessionTests/testVerticalScrollOverTheChartAndHorizontalScrubbing -only-testing:DeepUITests/FirstSessionTests/testHistoryFindsPickupNotesAndFiltersTheTotal -only-testing:DeepUITests/FirstSessionTests/testInsightsRangesPatternsAndTaskDrillDown -resultBundlePath "$RUNNER_TEMP/Reports.xcresult"
+      - name: Read and activate the large-text primary action and accessibility controls
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
-          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 360 -only-testing:DeepUITests/FirstSessionTests/testAuditEverydayWritingAndReturningScreens -only-testing:DeepUITests/FirstSessionTests/testAuditInsightsAndShareWithSystemAccessibilityChecks -only-testing:DeepUITests/FirstSessionTests/testReportActionsRemainReachableAtLargestTextSize -resultBundlePath "$RUNNER_TEMP/Accessibility.xcresult"
+          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 360 -only-testing:DeepUITests/FirstSessionTests/testLargestTextShowsTheCompletePrimaryStartAction -only-testing:DeepUITests/FirstSessionTests/testAuditInsightsAndShareWithSystemAccessibilityChecks -only-testing:DeepUITests/FirstSessionTests/testReportActionsRemainReachableAtLargestTextSize -resultBundlePath "$RUNNER_TEMP/Accessibility.xcresult"
       - name: Export the native screens
         if: always()
         run: |

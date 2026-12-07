@@ -69,11 +69,38 @@ enum BackupError: LocalizedError {
     }
 }
 
+struct DesktopImportResult {
+    var tasks = 0
+    var sessions = 0
+    var updatedSessions = 0
+    var hasChanges: Bool { tasks > 0 || sessions > 0 || updatedSessions > 0 }
+
+    var message: String {
+        var added: [String] = []
+        if tasks > 0 { added.append(tasks == 1 ? "1 task" : "\(tasks.formatted()) tasks") }
+        if sessions > 0 { added.append(sessions == 1 ? "1 focus session" : "\(sessions.formatted()) focus sessions") }
+        var changes: [String] = []
+        if !added.isEmpty { changes.append("Added " + added.joined(separator: " and ") + ".") }
+        if updatedSessions > 0 {
+            let count = updatedSessions == 1 ? "1 saved session" : "\(updatedSessions.formatted()) saved sessions"
+            changes.append("Updated desktop details for \(count).")
+        }
+        return changes.isEmpty ? "Your journal is up to date with this backup." : changes.joined(separator: " ")
+    }
+}
+
 extension Journal {
+    func preparingDesktopImport(_ data: Data) throws -> (journal: Journal, result: DesktopImportResult, encoded: Data?) {
+        var next = self
+        let result = try next.importDesktop(data)
+        let encoded = result.hasChanges ? try JSONEncoder().encode(next) : nil
+        return (next, result, encoded)
+    }
+
     // Merge the two collections used by the iPhone app. Preserve local edits and
     // the running timer on a repeat import. Nothing is applied until decoding
     // and validating the entire import succeeds.
-    mutating func importDesktop(_ data: Data) throws -> (tasks: Int, sessions: Int) {
+    mutating func importDesktop(_ data: Data) throws -> DesktopImportResult {
         guard data.count <= 32 * 1024 * 1024 else { throw BackupError.tooLarge }
         let backup = try JSONDecoder().decode(DesktopBackup.self, from: data)
         guard (1...3).contains(backup.version) else { throw BackupError.unsupported }
@@ -122,9 +149,14 @@ extension Journal {
             entry.fillMetadata(from: session)
             incomingSessions.append(entry)
         }
-        for (index, source) in metadata { sessions[index].fillMetadata(from: source) }
+        var updated = Set<Int>()
+        for (index, source) in metadata {
+            let before = sessions[index]
+            sessions[index].fillMetadata(from: source)
+            if before != sessions[index] { updated.insert(index) }
+        }
         tasks.append(contentsOf: incomingTasks)
         sessions.append(contentsOf: incomingSessions)
-        return (incomingTasks.count, incomingSessions.count)
+        return DesktopImportResult(tasks: incomingTasks.count, sessions: incomingSessions.count, updatedSessions: updated.count)
     }
 }

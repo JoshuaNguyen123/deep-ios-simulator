@@ -510,7 +510,11 @@ struct JournalFile {
     }
 
     func store(_ journal: Journal) throws {
+        try store(encoded: JSONEncoder().encode(journal))
+    }
+
+    func store(encoded: Data) throws {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try JSONEncoder().encode(journal).write(to: url, options: .atomic)
+        try encoded.write(to: url, options: .atomic)
     }
 }

@@ -8,6 +8,7 @@ import WidgetKit
 final class JournalStore: ObservableObject {
     @Published private(set) var journal = Journal()
     @Published private(set) var loadFailed = false
+    @Published private(set) var importing = false
     @Published var message: String?
     private let file: JournalFile
 
@@ -48,17 +49,21 @@ final class JournalStore: ObservableObject {
         do {
             try edit(&next)
             guard next != journal else { return true }
-            try file.store(next)
-            if let previous = journal.active?.id, previous != next.active?.id {
-                SessionNoteDraft.discard(sessionID: previous)
-            }
-            journal = next
-            publishWidget()
+            try commit(next)
             return true
         } catch {
             message = error.localizedDescription
             return false
         }
+    }
+
+    private func commit(_ next: Journal, encoded: Data? = nil) throws {
+        if let encoded { try file.store(encoded: encoded) } else { try file.store(next) }
+        if let previous = journal.active?.id, previous != next.active?.id {
+            SessionNoteDraft.discard(sessionID: previous)
+        }
+        journal = next
+        publishWidget()
     }
 
     private func publishWidget() {
@@ -67,20 +72,42 @@ final class JournalStore: ObservableObject {
         }
     }
 
-    func importBackup(_ url: URL) {
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+    func importBackup(_ url: URL) async {
+        guard !importing, !loadFailed else { return }
+        importing = true
+        defer { importing = false }
         do {
-            let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-            guard size <= 32 * 1024 * 1024 else { throw BackupError.tooLarge }
-            let bytes = try Data(contentsOf: url, options: .mappedIfSafe)
-            var counts = (tasks: 0, sessions: 0)
-            if change({ counts = try $0.importDesktop(bytes) }) {
-                message = "Added \(counts.tasks) tasks and \(counts.sessions) focus sessions."
+            let data = try await Task.detached(priority: .userInitiated) { try Self.readBackup(url) }.value
+            while !loadFailed && !Task.isCancelled {
+                let original = journal
+                let prepared = try await Task.detached(priority: .userInitiated) { try original.preparingDesktopImport(data) }.value
+                guard !loadFailed, !Task.isCancelled else { return }
+                // A note, timer or plan can change while a large desktop journal is being prepared.
+                guard journal == original else { continue }
+                if let encoded = prepared.encoded { try commit(prepared.journal, encoded: encoded) }
+                message = prepared.result.message
+                return
             }
         } catch {
             message = error.localizedDescription
         }
+    }
+
+    private nonisolated static func readBackup(_ url: URL) throws -> Data {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        var error: NSError?
+        var result: Result<Data, Error>?
+        NSFileCoordinator(filePresenter: nil).coordinate(readingItemAt: url, options: [], error: &error) { file in
+            result = Result {
+                let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+                guard size <= 32 * 1024 * 1024 else { throw BackupError.tooLarge }
+                return try Data(contentsOf: file)
+            }
+        }
+        if let error { throw error }
+        guard let result else { throw CocoaError(.fileReadUnknown) }
+        return try result.get()
     }
 }
 

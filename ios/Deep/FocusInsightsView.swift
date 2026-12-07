@@ -1,5 +1,6 @@
 import Charts
 import SwiftUI
+import UIKit
 
 private extension InsightPeriod {
     func title(calendar: Calendar) -> String {
@@ -30,6 +31,7 @@ struct FocusInsightsView: View {
     @State private var report: FocusInsights?
     @State private var loadedPeriod: InsightPeriod?
     @State private var dateDestination: InsightDateDestination?
+    @State private var dateReport: (report: FocusInsights, calendar: Calendar)?
 
     private struct ReportKey: Equatable {
         let entries: [FocusEntry]
@@ -62,9 +64,13 @@ struct FocusInsightsView: View {
                 }
             }
             .navigationDestination(item: $dateDestination) { destination in
-                if let report {
-                    InsightDateList(report: report, calendar: calendar, destination: destination, openFocus: openFocus)
+                if let dateReport {
+                    InsightDateList(report: dateReport.report, calendar: dateReport.calendar,
+                                    destination: destination, openFocus: openFocus)
                 }
+            }
+            .onChange(of: dateDestination) { _, destination in
+                if destination == nil { dateReport = nil }
             }
             .navigationTitle("Insights")
             .navigationBarTitleDisplayMode(.inline)
@@ -120,7 +126,11 @@ struct FocusInsightsView: View {
                             .accessibilityIdentifier("insights.comparison")
                     }
                     if !report.entries.isEmpty {
-                        InsightTimeline(report: report, calendar: calendar) { dateDestination = $0 }.id(period)
+                        InsightTimeline(report: report, calendar: calendar) { destination in
+                            // Keep the source rows the reader opened while the rolling report advances at midnight.
+                            dateReport = (report, calendar)
+                            dateDestination = destination
+                        }.id(period)
                             .padding(.top, 5)
                     }
                 }
@@ -259,14 +269,15 @@ private struct InsightTimeline: View {
     let report: FocusInsights
     let calendar: Calendar
     let showDates: (InsightDateDestination) -> Void
-    @State private var selection: String?
+    @State private var selectedDate: Date?
     private var selectedIndex: Int? {
-        guard let selection, let index = Int(selection) else { return nil }
-        return report.buckets.indices.contains(index) ? index : nil
+        guard let selectedDate else { return nil }
+        return report.buckets.firstIndex { $0.date == selectedDate }
     }
 
     var body: some View {
         let buckets = report.buckets
+        let highlighted = selectedIndex
         let last = max(0, buckets.count - 1)
         let ticks = Array(Set(typeSize.isAccessibilitySize ? [0, last] : [0, last / 3, 2 * last / 3, last])).sorted()
         let inHours = (buckets.map(\.seconds).max() ?? 0) >= 7200
@@ -277,7 +288,7 @@ private struct InsightTimeline: View {
                         y: .value(unit, Double(bucket.seconds) / (inHours ? 3600 : 60)),
                         width: .ratio(0.68))
                     .cornerRadius(2)
-                    .foregroundStyle(index == selectedIndex ? FocusStyle.metal : FocusStyle.slate)
+                    .foregroundStyle(index == highlighted ? FocusStyle.metal : FocusStyle.slate)
                     .accessibilityLabel(label(bucket.date, compact: false))
                     .accessibilityValue(durationLabel(bucket.seconds))
             }
@@ -293,25 +304,33 @@ private struct InsightTimeline: View {
                 }
             }
             .chartYAxis { AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) }
-            .chartXSelection(value: $selection)
-            .chartGesture { proxy in
-                SpatialTapGesture().onEnded { proxy.selectXValue(at: $0.location.x) }
-                    .simultaneously(with: DragGesture(minimumDistance: 12).onChanged { drag in
-                        if abs(drag.translation.width) > abs(drag.translation.height) {
-                            proxy.selectXValue(at: drag.location.x)
+            .chartOverlay { proxy in
+                GeometryReader { geometry in
+                    if let frame = proxy.plotFrame {
+                        let plot = geometry[frame]
+                        ChartSelectionSurface { x in
+                            let point = min(max(x, 0), max(0, plot.width - 0.5))
+                            if let category = proxy.value(atX: point, as: String.self),
+                               let index = Int(category), buckets.indices.contains(index) {
+                                selectedDate = buckets[index].date
+                            }
                         }
-                    })
+                        .frame(width: plot.width, height: plot.height)
+                        .position(x: plot.midX, y: plot.midY)
+                        .accessibilityHidden(true)
+                    }
+                }
             }
             .frame(height: typeSize.isAccessibilitySize ? 156 : 126)
             .accessibilityLabel("Focused time by \(unitName)")
             .accessibilityIdentifier("insights.timeline")
-            let selected = selectedIndex.map { buckets[$0] }
+            let selected = highlighted.map { buckets[$0] }
             let layout = typeSize.isAccessibilitySize
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 6))
             layout {
                 if let selected {
                     let value = label(selected.date, compact: false) + " · " + durationLabel(selected.seconds)
-                    Button { selection = nil } label: {
+                    Button { selectedDate = nil } label: {
                         HStack(spacing: 4) {
                             Text(value).fixedSize(horizontal: false, vertical: true)
                             Image(systemName: "xmark.circle.fill").accessibilityHidden(true)
@@ -351,6 +370,52 @@ private struct InsightTimeline: View {
         report.dateLabel(date, compact: compact, calendar: calendar)
     }
 
+}
+
+private struct ChartSelectionSurface: UIViewRepresentable {
+    let select: (CGFloat) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(select: select) }
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        let coordinator = context.coordinator
+        let tap = UITapGestureRecognizer(target: coordinator, action: #selector(Coordinator.pick(_:)))
+        let pan = UIPanGestureRecognizer(target: coordinator, action: #selector(Coordinator.pick(_:)))
+        pan.maximumNumberOfTouches = 1
+        pan.delegate = coordinator
+        view.addGestureRecognizer(tap)
+        view.addGestureRecognizer(pan)
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {
+        context.coordinator.select = select
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var select: (CGFloat) -> Void
+        init(select: @escaping (CGFloat) -> Void) { self.select = select }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return true }
+            // Let the surrounding native list own a vertical swipe from the first touch.
+            let direction = pan.velocity(in: pan.view)
+            return abs(direction.x) > abs(direction.y)
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+            otherGestureRecognizer is UIPanGestureRecognizer
+        }
+
+        @objc func pick(_ recognizer: UIGestureRecognizer) {
+            switch recognizer.state {
+            case .began, .changed, .ended: select(recognizer.location(in: recognizer.view).x)
+            default: break
+            }
+        }
+    }
 }
 
 private extension FocusInsights {
@@ -584,7 +649,7 @@ private struct InsightPatterns: View {
                     NavigationLink {
                         DesktopSessionPatterns(patterns: desktop, openFocus: openFocus)
                     } label: {
-                        InsightActionLabel("Desktop sessions", symbol: "desktopcomputer")
+                        InsightActionLabel(desktop.title, symbol: "desktopcomputer")
                     }
                     .accessibilityIdentifier("insights.desktop")
                 }
@@ -605,6 +670,13 @@ private struct InsightPatterns: View {
         format.timeZone = calendar.timeZone
         let text = date.formatted(format)
         return minutes >= 1440 ? "\(text) (+\(minutes / 1440)d)" : text
+    }
+}
+
+private extension FocusInsights.DesktopPatterns {
+    var title: LocalizedStringKey {
+        if meanMood == nil { return "Interruptions" }
+        return interruptionsPerHour == nil ? "Recorded mood" : "Mood and interruptions"
     }
 }
 
@@ -639,6 +711,6 @@ private struct DesktopSessionPatterns: View {
                 }
             }
         }
-        .navigationTitle("Desktop sessions")
+        .navigationTitle(patterns.title)
     }
 }
