@@ -17,7 +17,7 @@ The manual workflow also offers a compact iOS 18 configuration. Simulator tests 
 
 ## Signing on an iPhone
 
-Set the project build setting `DEEP_BUNDLE_IDENTIFIER` to your registered app identifier. The monitor uses the suffix `.FocusMonitor`. Set the development team for the app and extensions. Register the App Group from `DEEP_APP_GROUP` and enable that group and Family Controls for both Deep and DeepFocusMonitor. Both targets already point to the shared entitlements file. The Lock Screen widget uses its existing capabilities. TestFlight and App Store distribution require Apple’s Family Controls distribution approval for the app and its Screen Time extension. [Apple’s distribution instructions](https://developer.apple.com/documentation/familycontrols/requesting-the-family-controls-entitlement)
+Set the project build setting `DEEP_BUNDLE_IDENTIFIER` to your registered app identifier. The monitor uses the suffix `.FocusMonitor`. Set the development team for the app and extensions. Register the App Group from `DEEP_APP_GROUP` and enable that group and Family Controls for both Deep and DeepFocusMonitor. Both targets already point to the shared entitlements file. Enable the same App Group for the widget extension (the identifier ending in `.LockScreen`) so its Home Screen widget can read the current pickup. The widget has a separate App Group entitlement. TestFlight and App Store distribution require Apple’s Family Controls distribution approval for the app and its Screen Time extension. [Apple’s distribution instructions](https://developer.apple.com/documentation/familycontrols/requesting-the-family-controls-entitlement)
 
 ## Device acceptance
 

@@ -43,6 +43,7 @@ struct FocusEntry: Codable, Identifiable, Equatable {
     var endedAt: Date
     var seconds: Int
     var note: String?
+    var pickupAt: Date? = nil
 }
 
 struct DailyFocusTotal: Identifiable {
@@ -143,6 +144,7 @@ struct Journal: Codable, Equatable {
     var tasks: [FocusTask] = []
     var sessions: [FocusEntry] = []
     var selectedID: String?
+    var lastUnfinishedEntryID: String?
     var reminders: ReminderSettings?
     var calendarEnabled: Bool?
     var active: ActiveFocus?
@@ -156,6 +158,28 @@ struct Journal: Codable, Equatable {
 
     func openTasks(on day: String?) -> [FocusTask] {
         tasks.filter { !$0.done && $0.day == day }
+    }
+
+    var pickupWidgetState: PickupWidgetState {
+        if let active {
+            switch active.clock {
+            case let .running(until): return .running(title: active.title, until: until)
+            case .paused: return .paused(title: active.title)
+            case .finished: return .review(title: active.title)
+            }
+        }
+        let openIDs = Set(tasks.lazy.filter { !$0.done }.map(\.id))
+        let openEntries = sessions.lazy.filter { $0.taskID.map(openIDs.contains) == true }
+        guard let entry = openEntries.first(where: { $0.id == lastUnfinishedEntryID }) ?? openEntries.max(by: { $0.endedAt < $1.endedAt }),
+              let task = tasks.first(where: { $0.id == entry.taskID }) else { return .empty }
+        return .ready(entryID: entry.id, title: task.title, note: entry.note ?? task.steps.first(where: { !$0.done })?.text)
+    }
+
+    mutating func continueFromWidget(entryID: String, at now: Date) {
+        // A delayed widget refresh must never start a different task or replace a running timer.
+        guard case let .ready(current, _, _) = pickupWidgetState, current == entryID,
+              let taskID = sessions.first(where: { $0.id == current })?.taskID else { return }
+        startPlannedTask(taskID, from: current, at: now)
     }
 
     mutating func bringForward(taskID: String, to day: String) {
@@ -243,6 +267,18 @@ struct Journal: Codable, Equatable {
     mutating func completePlannedTask(_ id: String) {
         guard active?.taskID != id, let row = tasks.firstIndex(where: { $0.id == id && !$0.done }) else { return }
         tasks[row].done = true
+        clearPickupReminders(for: id)
+    }
+
+    mutating func clearPickupReminders(for taskID: String) {
+        for index in sessions.indices where sessions[index].taskID == taskID && sessions[index].pickupAt != nil {
+            sessions[index].pickupAt = nil
+        }
+    }
+
+    mutating func cancelPickupReminder(entryID: String) {
+        guard let index = sessions.firstIndex(where: { $0.id == entryID }) else { return }
+        sessions[index].pickupAt = nil
     }
 
     mutating func updateSessionNote(id: String, note: String) {
@@ -269,6 +305,7 @@ struct Journal: Codable, Equatable {
     mutating func begin(taskID: String, minutes: Int? = nil, at now: Date) {
         guard active == nil, let task = openTasks(on: Self.dayKey(now)).first(where: { $0.id == taskID }) else { return }
         guard (1...720).contains(minutes ?? task.minutes) else { return }
+        clearPickupReminders(for: taskID)
         active = ActiveFocus(task: task, minutes: minutes, now: now)
         selectedID = taskID
     }
@@ -298,9 +335,13 @@ struct Journal: Codable, Equatable {
         active?.clock = .finished(at: now, remaining: focus.remaining(at: now))
     }
 
-    mutating func save(sessionID: String, note: String, markDone: Bool, at now: Date) {
+    mutating func save(sessionID: String, note: String, markDone: Bool, pickupAt: Date? = nil, at now: Date) {
         guard let focus = active, focus.id == sessionID, focus.endDate(at: now) != nil else { return }
-        sessions.append(focus.entry(at: now, note: note))
+        var entry = focus.entry(at: now, note: note)
+        if !markDone, let pickupAt, pickupAt > now { entry.pickupAt = pickupAt }
+        clearPickupReminders(for: focus.taskID)
+        sessions.append(entry)
+        if !markDone { lastUnfinishedEntryID = entry.id }
         if markDone, let index = tasks.firstIndex(where: { $0.id == focus.taskID }) {
             tasks[index].done = true
         }
@@ -312,6 +353,7 @@ struct Journal: Codable, Equatable {
               let task = openTasks(on: Self.dayKey(now)).first(where: { $0.id == taskID }) else { return }
         let entry = focus.entry(at: now, note: note)
         if entry.seconds >= 60 || entry.note != nil { sessions.append(entry) }
+        clearPickupReminders(for: taskID)
         active = ActiveFocus(task: task, now: now)
         selectedID = taskID
     }

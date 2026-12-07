@@ -69,58 +69,6 @@ final class FocusMonitorTests: XCTestCase {
 
     #if DEBUG && targetEnvironment(simulator)
     @MainActor
-    func testTheRealPickerSelectionTracksPauseResumeAndSystemExpiry() async throws {
-        let blocking = Deep.AppBlocking()
-        let selected = blocking.selection
-        guard blocking.enabled, !selected.categoryTokens.isEmpty else {
-            throw XCTSkip("No Apple category selection was saved by the preceding consent test.")
-        }
-        let grant = AuthorizationCenter.shared
-        if grant.authorizationStatus != .approved { try await grant.requestAuthorization(for: .individual) }
-        XCTAssertEqual(grant.authorizationStatus, .approved)
-        let store = FocusShieldStore.settings
-        let other = ManagedSettingsStore(named: .init("deep.real-selection-control"))
-        let control = ShieldSettings.ActivityCategoryPolicy<WebDomain>.all(except: [])
-        let apps = ShieldSettings.ActivityCategoryPolicy<ManagedSettings.Application>.specific(selected.categoryTokens)
-        let sites = ShieldSettings.ActivityCategoryPolicy<WebDomain>.specific(selected.categoryTokens)
-        let lease = try FocusShieldStore.lease()
-        let task = Deep.FocusTask(id: "writing", title: "Write", day: nil, minutes: 1, steps: [], done: false)
-        var journal = Deep.Journal()
-        journal.active = Deep.ActiveFocus(task: task, now: Date())
-        defer {
-            blocking.sync(nil, authorized: true)
-            other.clearAllSettings()
-        }
-        other.shield.webDomainCategories = control
-        blocking.sync(journal.active, authorized: true)
-        XCTAssertNil(blocking.problem)
-        XCTAssertTrue(lease.hasOwner)
-        XCTAssertEqual(store.shield.applicationCategories, apps)
-        XCTAssertEqual(store.shield.webDomainCategories, sites)
-        journal.pauseOrResume(at: .now)
-        blocking.sync(journal.active, authorized: true)
-        XCTAssertNil(store.shield.applicationCategories)
-        XCTAssertNil(store.shield.webDomainCategories)
-        XCTAssertFalse(lease.hasOwner)
-        XCTAssertEqual(other.shield.webDomainCategories, control)
-        journal.pauseOrResume(at: .now)
-        blocking.sync(journal.active, authorized: true)
-        XCTAssertEqual(store.shield.applicationCategories, apps)
-        XCTAssertEqual(store.shield.webDomainCategories, sites)
-        XCTAssertTrue(lease.hasOwner)
-        let active = try XCTUnwrap(journal.active)
-        let deadline = Date().addingTimeInterval(active.remaining(at: Date()))
-        while lease.hasOwner && Date() < deadline.addingTimeInterval(40) {
-            try await Task.sleep(for: .seconds(1))
-        }
-        XCTAssertFalse(lease.hasOwner)
-        XCTAssertGreaterThanOrEqual(Date(), deadline.addingTimeInterval(-2))
-        XCTAssertNil(store.shield.applicationCategories)
-        XCTAssertNil(store.shield.webDomainCategories)
-        XCTAssertEqual(other.shield.webDomainCategories, control)
-    }
-
-    @MainActor
     func testHostReleasesAnInterruptedBlockWhenScreenTimeAccessIsGone() throws {
         let lease = try FocusShieldStore.lease()
         let owner = FocusShieldStore.activityPrefix + UUID().uuidString

@@ -3,6 +3,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct HistoryView: View {
+    @Binding var path: [String]
     let openFocus: () -> Void
     @EnvironmentObject private var store: JournalStore
     @Environment(\.calendar) private var calendar
@@ -13,7 +14,7 @@ struct HistoryView: View {
     @State private var notesOnly = false
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             Group {
                 if store.journal.sessions.isEmpty {
                     ContentUnavailableView("No sessions yet", systemImage: "clock",
@@ -85,7 +86,7 @@ struct HistoryView: View {
             .navigationTitle("History")
             .navigationDestination(for: String.self) { id in
                 if let entry = store.journal.sessions.first(where: { $0.id == id }) {
-                    SessionNoteEditor(entry: entry, openFocus: openFocus)
+                    SessionNoteEditor(entry: entry, openFocus: openFocus).id(entry.id)
                 }
             }
             .toolbar {
@@ -178,6 +179,14 @@ private struct SessionNoteEditor: View {
                     } label: { Label(title, systemImage: "play.fill") }
                     .nativeActionStyle().controlSize(.large)
                     .accessibilityHint("Keeps this note and opens the task’s focus session")
+                }
+                if let date = entry.pickupAt, date > Date() {
+                    VStack(alignment: .leading, spacing: 8) {
+                        LabeledContent("Pickup reminder", value: date.formatted(date: .abbreviated, time: .shortened))
+                        Button("Cancel pickup reminder") {
+                            store.change { $0.cancelPickupReminder(entryID: entry.id) }
+                        }
+                    }
                 }
             }
             .frame(maxWidth: 540, alignment: .leading)

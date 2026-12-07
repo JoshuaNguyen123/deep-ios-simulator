@@ -14,3 +14,24 @@ struct FocusActivity: ActivityAttributes {
         var seconds: Int
     }
 }
+
+enum PickupWidgetFile {
+    private static var url: URL? {
+        guard let group = Bundle.main.object(forInfoDictionaryKey: "DeepAppGroup") as? String else { return nil }
+        return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)?
+            .appendingPathComponent("pickup-widget.json")
+    }
+
+    static func read() -> PickupWidgetState? {
+        guard let url, let data = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder().decode(PickupWidgetState.self, from: data)
+    }
+
+    @discardableResult
+    static func writeIfChanged(_ state: PickupWidgetState) throws -> Bool {
+        guard let url else { throw CocoaError(.fileNoSuchFile) }
+        guard read() != state else { return false }
+        try JSONEncoder().encode(state).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        return true
+    }
+}
