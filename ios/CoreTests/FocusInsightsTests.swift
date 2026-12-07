@@ -56,6 +56,37 @@ final class FocusInsightsTests: XCTestCase {
         }
     }
 
+    func testOffsetChangeAtQuarterToTheHourKeepsBothClockHours() throws {
+        var local = Calendar(identifier: .gregorian)
+        local.timeZone = try XCTUnwrap(TimeZone(identifier: "Pacific/Chatham"))
+        // In Chatham the clock moves between 02:45 and 03:45.
+        for (start, expected) in [("2026-09-26T13:45:00Z", [2: 900, 3: 900, 4: 900]),
+                                  ("2026-04-04T13:45:00Z", [2: 900, 3: 1800])] {
+            var saved = entry("a", start, 2700)
+            saved.runs = [FocusRun(start: saved.startedAt, end: saved.endedAt)]
+            let report = FocusInsights(entries: [saved], period: .week, now: saved.endedAt, calendar: local)
+            XCTAssertEqual(report.hourly.reduce(0, +), saved.seconds)
+            for (hour, seconds) in expected { XCTAssertEqual(report.hourly[hour], seconds) }
+        }
+    }
+
+    func testWeeklyChartAndAnnualCalendarSurviveAClockChangeAtMidnight() throws {
+        var local = Calendar(identifier: .gregorian)
+        local.timeZone = try XCTUnwrap(TimeZone(identifier: "America/Santiago"))
+        let dates = ["2026-09-04T15:00:00Z", "2026-09-05T15:00:00Z", "2026-09-06T15:00:00Z",
+                     "2026-09-07T15:00:00Z", "2026-09-08T15:00:00Z", "2026-09-09T15:00:00Z"]
+        let sessions = dates.enumerated().map { i, date in entry("s\(i)", date, 1800) }
+        let now = at("2026-09-09T18:00:00Z")
+        let week = FocusInsights(entries: sessions, period: .week, now: now, calendar: local)
+        XCTAssertEqual(week.buckets.count, 7)
+        XCTAssertEqual(week.buckets.map(\.seconds), [0, 1800, 1800, 1800, 1800, 1800, 1800])
+        for bucket in week.buckets {
+            XCTAssertEqual(week.sessions(in: bucket, calendar: local).count, bucket.sessionCount)
+        }
+        let year = FocusInsights(entries: sessions, period: .year(2026), now: now, calendar: local)
+        XCTAssertEqual(year.yearCalendar?.secondsByDay.reduce(0, +), year.seconds)
+    }
+
     func testTypicalDayUsesDailyMediansAndWaitsForEnoughHistory() {
         let entries = [entry("a", "2026-03-09T13:00:00Z", 3600), entry("b", "2026-03-09T18:00:00Z", 1800),
                        entry("c", "2026-03-10T13:00:00Z", 3600), entry("d", "2026-03-10T19:00:00Z", 1800),
@@ -85,6 +116,178 @@ final class FocusInsightsTests: XCTestCase {
         XCTAssertEqual(all.seconds, 2700)
         XCTAssertEqual(all.buckets.count, 13)
         XCTAssertEqual(FocusInsights(entries: [], period: .quarter, now: now, calendar: calendar).activeDays, 0)
+    }
+
+    func testChartDrillDownUsesTheChosenPeriodAndExcludesTheNextBoundary() throws {
+        let now = at("2026-03-12T21:00:00Z")
+        let old = entry("old", "2026-03-05T14:00:00Z", 300)
+        let first = entry("first", "2026-03-06T05:00:00Z", 600)
+        let later = entry("later", "2026-03-07T04:59:59Z", 120)
+        let next = entry("next", "2026-03-07T05:00:00Z", 900)
+        let report = FocusInsights(entries: [old, next, first, later], period: .week, now: now, calendar: calendar)
+        let day = try XCTUnwrap(report.buckets.first)
+        XCTAssertEqual(day.sessionCount, 2)
+        XCTAssertEqual(report.sessions(in: day, calendar: calendar).map(\.id), ["later", "first"])
+        XCTAssertEqual(report.sessions(in: day, calendar: calendar).reduce(0) { $0 + $1.seconds }, day.seconds)
+        let month = FocusInsights(entries: [old, next, first, later], period: .year(2026), now: now, calendar: calendar)
+        let march = try XCTUnwrap(month.buckets.last)
+        XCTAssertEqual(month.sessions(in: march, calendar: calendar).count, march.sessionCount)
+        XCTAssertEqual(march.sessionCount, 4)
+    }
+
+    func testPausedHourStaysEmptyAfterRelaunchAndSavingLater() throws {
+        let begin = at("2026-03-10T13:55:00Z") // 9:55 in New York.
+        func after(_ minutes: Int) -> Date { begin.addingTimeInterval(Double(minutes * 60)) }
+        var journal = Journal()
+        journal.addTask(title: "Writing — Chapter", minutes: 25, steps: [], startImmediately: true, now: begin)
+        journal.pauseOrResume(at: after(5))
+        journal = try JSONDecoder().decode(Journal.self, from: JSONEncoder().encode(journal))
+        journal.pauseOrResume(at: after(70))
+        journal.pauseOrResume(at: after(80))
+        journal.finish(at: after(180))
+        journal.save(sessionID: try XCTUnwrap(journal.active?.id), note: "", markDone: false, at: after(190))
+        let saved = try XCTUnwrap(journal.sessions.first)
+        XCTAssertEqual(saved.verifiedRuns, [FocusRun(start: begin, end: after(5)), FocusRun(start: after(70), end: after(80))])
+        let report = FocusInsights(entries: [saved], period: .week, now: after(190), calendar: calendar)
+        XCTAssertEqual(report.estimatedSessions, 0)
+        XCTAssertEqual(Array(report.hourly[9...11]), [300, 0, 600])
+        XCTAssertEqual(report.hourly.reduce(0, +), 900)
+    }
+
+    func testHourDrillDownReconcilesToEveryCellAndCombinesRunsOfOneSession() {
+        let start = at("2026-03-02T13:45:00Z")
+        var split = entry("split", "2026-03-02T13:45:00Z", 3900, wall: 86400 + 2700)
+        split.runs = [FocusRun(start: start, end: start.addingTimeInterval(2100)),
+                      FocusRun(start: start.addingTimeInterval(86400 + 900), end: split.endedAt)]
+        let other = entry("other", "2026-03-03T14:10:00Z", 600)
+        let report = FocusInsights(entries: [split, other], period: .week, now: at("2026-03-04T16:00:00Z"), calendar: calendar)
+        let credits = report.contributions(duringHour: 9, weekday: nil)
+        XCTAssertEqual(credits.map(\.id), ["other", "split"])
+        XCTAssertEqual(credits.map(\.seconds), [600, 3000])
+        for hour in 0..<24 {
+            XCTAssertEqual(report.contributions(duringHour: hour, weekday: nil).map(\.seconds).reduce(0, +), report.hourly[hour])
+            for day in 0..<7 {
+                XCTAssertEqual(report.contributions(duringHour: hour, weekday: day).map(\.seconds).reduce(0, +),
+                               report.hoursByWeekday[day][hour])
+            }
+        }
+        XCTAssertEqual(report.contributions(duringHour: 9, weekday: 1).map(\.seconds), [1200])
+        XCTAssertEqual(report.contributions(duringHour: 9, weekday: 2).map(\.seconds), [600, 1800])
+    }
+
+    func testTimeOnReviewBeforeAnExtensionIsExcludedEvenWithTheHostClosed() throws {
+        let start = at("2026-03-10T13:55:00Z")
+        var journal = Journal()
+        journal.addTask(title: "Read", minutes: 5, steps: [], startImmediately: true, now: start)
+        let extra = start.addingTimeInterval(75 * 60)
+        journal.active?.extendFiveMinutes(at: extra)
+        journal = try JSONDecoder().decode(Journal.self, from: JSONEncoder().encode(journal))
+        let later = extra.addingTimeInterval(90 * 60)
+        journal.save(sessionID: try XCTUnwrap(journal.active?.id), note: "", markDone: false, at: later)
+        let report = FocusInsights(entries: journal.sessions, period: .week, now: later, calendar: calendar)
+        XCTAssertEqual(report.estimatedSessions, 0)
+        XCTAssertEqual(Array(report.hourly[9...11]), [300, 0, 300])
+        XCTAssertEqual(journal.sessions.first?.endedAt, extra.addingTimeInterval(300))
+    }
+
+    func testUnrecordedOrInconsistentIntervalsKeepTotalsAndShowEstimateCoverage() throws {
+        let start = at("2026-11-01T05:55:00Z") // The first 1:55 on the fall clock change.
+        var journal = Journal()
+        journal.addTask(title: "Read", minutes: 30, steps: [], startImmediately: true, now: start)
+        let firstEnd = start.addingTimeInterval(5 * 60)
+        let secondStart = start.addingTimeInterval(55 * 60) // The second 1:50.
+        journal.pauseOrResume(at: firstEnd)
+        journal.pauseOrResume(at: secondStart)
+        let end = secondStart.addingTimeInterval(20 * 60)
+        let saved = try XCTUnwrap(journal.active).entry(at: end, note: "")
+        let exact = FocusInsights(entries: [saved], period: .week, now: end, calendar: calendar)
+        XCTAssertEqual(exact.hourly[1], 900)
+        XCTAssertEqual(exact.hourly[2], 600)
+        var invalid = saved
+        invalid.id = "incorrect-run"
+        invalid.runs = [FocusRun(start: end, end: start)]
+        XCTAssertNil(invalid.verifiedRuns)
+        var legacy = saved
+        legacy.id = "legacy"
+        legacy.runs = nil
+        let mixed = FocusInsights(entries: [saved, invalid, legacy], period: .week, now: end, calendar: calendar)
+        XCTAssertEqual(mixed.estimatedSessions, 2)
+        XCTAssertEqual(mixed.hourly.reduce(0, +), 4500)
+
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(journal.active)) as? [String: Any])
+        object.removeValue(forKey: "recording")
+        var oldActive = try JSONDecoder().decode(ActiveFocus.self, from: JSONSerialization.data(withJSONObject: object))
+        oldActive.finish(at: end)
+        let older = oldActive.entry(at: end, note: "")
+        XCTAssertNil(older.runs)
+        XCTAssertEqual(older.seconds, saved.seconds)
+    }
+
+    func testNativeAndOlderSessionsUseDesktopSubjectsAndKeepRecordedLabels() throws {
+        let now = at("2026-03-12T21:00:00Z")
+        let task = FocusTask(id: "a", title: "Writing — First chapter", minutes: 25, steps: [], done: false)
+        let focus = ActiveFocus(task: task, now: now.addingTimeInterval(-600))
+        let saved = focus.entry(at: now, note: "Private pickup")
+        XCTAssertEqual(saved.subject, "Writing")
+        var legacy = entry("b", "2026-03-11T12:00:00Z", 300)
+        legacy.title = "writing  -  Line-edit the draft"
+        var tagged = entry("c", "2026-03-10T12:00:00Z", 120)
+        tagged.title = "Writing – Bibliography"
+        tagged.subject = " Research "
+        let untagged = entry("d", "2026-03-09T12:00:00Z", 60)
+        let report = FocusInsights(entries: [saved, legacy, tagged, untagged], period: .week, now: now, calendar: calendar)
+        XCTAssertEqual(report.subjects.map(\.name), ["Writing", "Research", "No subject"])
+        XCTAssertEqual(report.subjects.map(\.seconds), [900, 120, 60])
+        XCTAssertEqual(report.subjects.first?.entries.map(\.id), [saved.id, legacy.id])
+        XCTAssertNil(legacy.subject)
+        XCTAssertNil(FocusEntry.subject(in: "Line-edit a chapter"))
+        XCTAssertNil(FocusEntry.subject(in: String(repeating: "a", count: 49) + " — Task"))
+        XCTAssertEqual(FocusEntry.subject(in: "Graph theory – Trees - Notes"), "Graph theory")
+        XCTAssertTrue(FocusInsights(entries: [untagged], period: .week, now: now, calendar: calendar).subjects.isEmpty)
+    }
+
+    func testShareReportKeepsExactDatesAndAggregatesWithoutJournalText() {
+        let now = at("2026-03-12T21:00:00Z")
+        var block = entry("private-id", "2026-03-10T09:00:00Z", 1500)
+        block.title = "Private course — Private chapter"
+        block.subject = "Private subject"
+        block.note = "Private pickup note"
+        block.targetSeconds = 1500
+        let report = FocusShareReport(FocusInsights(entries: [block], period: .week, now: now, calendar: calendar),
+                                     calendar: calendar, formatDuration: { "\($0)s" })
+        XCTAssertEqual(report.fileName, "Deep-2026-03-06-2026-03-12.png")
+        XCTAssertEqual(report.totals, [0, 0, 0, 0, 1500, 0, 0])
+        XCTAssertEqual(report.seconds, report.totals.reduce(0, +))
+        XCTAssertEqual(report.sessions, 1)
+        XCTAssertEqual(report.activeDays, 1)
+        XCTAssertEqual(report.dayCount, 7)
+        XCTAssertTrue(report.summary.contains("Ran to target · 1 of 1"))
+        XCTAssertFalse(report.summary.localizedCaseInsensitiveContains("private"))
+    }
+
+    func testYearCardUsesLocalLeapDaysAndKeepsFutureDatesOutOfTheGrid() throws {
+        var local = calendar
+        local.firstWeekday = 2
+        let dates = ["2024-01-01T16:00:00Z", "2024-01-03T16:00:00Z", "2024-01-04T16:00:00Z",
+                     "2024-02-28T16:00:00Z", "2024-03-01T04:30:00Z"]
+        let entries = dates.enumerated().map { index, date in entry("s\(index)", date, 600 * (index + 1)) }
+        let now = at("2024-03-01T16:00:00Z")
+        let insights = FocusInsights(entries: entries, period: .year(2024), now: now, calendar: local)
+        let year = try XCTUnwrap(insights.yearCalendar)
+        XCTAssertEqual(year.firstRow, 0)
+        XCTAssertEqual(year.columns, 53)
+        XCTAssertEqual(year.months.count, 12)
+        XCTAssertEqual(year.secondsByDay.count, 61)
+        XCTAssertEqual(year.secondsByDay[59], 3000)
+        XCTAssertEqual(year.secondsByDay.last, 0)
+        XCTAssertEqual(year.secondsByDay.reduce(0, +), insights.seconds)
+        let card = FocusShareReport(insights, calendar: local, formatDuration: String.init)
+        XCTAssertEqual(card.monthLabels.count, 12)
+        XCTAssertTrue(card.summary.contains("Most in a day · 3000"))
+        XCTAssertNil(FocusInsights(entries: entries, period: .all, now: now, calendar: local).yearCalendar)
+        XCTAssertNil(FocusInsights(entries: Array(entries.prefix(4)), period: .year(2024), now: now, calendar: local).yearCalendar)
+        let finished = FocusInsights(entries: entries, period: .year(2024), now: at("2025-01-03T12:00:00Z"), calendar: local)
+        XCTAssertEqual(finished.yearCalendar?.secondsByDay.count, 366)
     }
 
     func testReimportEnrichesOldHistoryWithoutOverwritingEditedNotes() throws {

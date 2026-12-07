@@ -14,6 +14,41 @@ enum TaskDestination: String, CaseIterable {
     }
 }
 
+/// Reads a time target at the end of a newly typed title, using Deep's desktop notation.
+struct TaskDraft {
+    let title: String
+    let minutes: Int?
+
+    private static let target = try! NSRegularExpression(
+        pattern: #"\s+(?:(\d{1,2})\s?h(?:rs?|ours?)?(?:\s?(\d{1,2})(?:\s?m(?:ins?|inutes?)?)?)?|(\d{1,3})\s?m(?:ins?|inutes?)?)$"#,
+        options: .caseInsensitive)
+
+    init(_ input: String) {
+        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        let range = NSRange(text.startIndex..., in: text)
+        if let match = Self.target.firstMatch(in: text, range: range), let suffix = Range(match.range, in: text) {
+            func number(_ index: Int) -> Int {
+                Range(match.range(at: index), in: text).flatMap { Int(text[$0]) } ?? 0
+            }
+            let total = number(1) * 60 + number(2) + number(3)
+            if total > 0 {
+                title = Self.unquoted(String(text[..<suffix.lowerBound]))
+                minutes = min(total, 720)
+                return
+            }
+        }
+        title = Self.unquoted(text)
+        minutes = nil
+    }
+
+    private static func unquoted(_ text: String) -> String {
+        guard text.count > 2, (text.first == "\"" && text.last == "\"") || (text.first == "“" && text.last == "”")
+        else { return text }
+        let inside = text.dropFirst().dropLast().trimmingCharacters(in: .whitespacesAndNewlines)
+        return inside.isEmpty ? text : inside
+    }
+}
+
 struct TaskStep: Codable, Equatable {
     var text: String
     var done: Bool
@@ -35,6 +70,12 @@ struct FocusTask: Codable, Identifiable, Equatable {
     }
 }
 
+struct FocusRun: Codable, Equatable {
+    let start: Date
+    let end: Date
+    var duration: TimeInterval { end.timeIntervalSince(start) }
+}
+
 struct FocusEntry: Codable, Identifiable, Equatable {
     var id: String
     var taskID: String?
@@ -46,6 +87,32 @@ struct FocusEntry: Codable, Identifiable, Equatable {
     var pickupAt: Date? = nil
     var targetSeconds: Int? = nil
     var subject: String? = nil
+    var runs: [FocusRun]? = nil
+
+    var verifiedRuns: [FocusRun]? {
+        guard let runs, !runs.isEmpty else { return nil }
+        var previous = startedAt
+        var duration: TimeInterval = 0
+        for run in runs {
+            guard run.start >= previous, run.end <= endedAt, run.end > run.start else { return nil }
+            duration += run.duration
+            previous = run.end
+        }
+        // Saved seconds are whole, while the timer records fractions of a second.
+        return abs(duration - Double(seconds)) < 1.001 ? runs : nil
+    }
+
+    // Desktop Deep recognizes a subject before the first spaced dash in a task name.
+    static func subject(in title: String) -> String? {
+        guard let separator = title.range(of: #"\s+[—–-]\s+"#, options: .regularExpression) else { return nil }
+        let prefix = title[..<separator.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
+        return !prefix.isEmpty && prefix.utf16.count <= 48 ? prefix : nil
+    }
+
+    var insightSubject: String? {
+        if let saved = subject?.trimmingCharacters(in: .whitespacesAndNewlines), !saved.isEmpty { return saved }
+        return Self.subject(in: title)
+    }
 }
 
 struct DailyFocusTotal: Identifiable {
@@ -81,6 +148,17 @@ struct ActiveFocus: Codable, Equatable, Identifiable {
     var pickupEntryID: String?
     private(set) var targetSeconds: Int
     var clock: Clock
+    private var recording: Recording?
+
+    private struct Recording: Codable, Equatable {
+        var runs: [FocusRun] = []
+        var runningSince: Date?
+
+        mutating func stop(at date: Date) {
+            if let start = runningSince, date > start { runs.append(FocusRun(start: start, end: date)) }
+            runningSince = nil
+        }
+    }
 
     init(task: FocusTask, minutes: Int? = nil, now: Date) {
         taskID = task.id
@@ -88,6 +166,7 @@ struct ActiveFocus: Codable, Equatable, Identifiable {
         startedAt = now
         targetSeconds = (minutes ?? task.minutes) * 60
         clock = .running(until: now.addingTimeInterval(Double(targetSeconds)))
+        recording = Recording(runningSince: now)
     }
 
     var canExtend: Bool {
@@ -101,6 +180,10 @@ struct ActiveFocus: Codable, Equatable, Identifiable {
         case let .running(until):
             // If the bell already rang, count the new five minutes from the
             // tap. Time spent at Review is never credited as focused work.
+            if now > until {
+                recording?.stop(at: until)
+                recording?.runningSince = now
+            }
             clock = .running(until: max(now, until).addingTimeInterval(300))
         case let .paused(remaining):
             clock = .paused(remaining: remaining + 300)
@@ -127,12 +210,35 @@ struct ActiveFocus: Codable, Equatable, Identifiable {
         }
     }
 
+    mutating func pauseOrResume(at now: Date) {
+        guard endDate(at: now) == nil else { return }
+        switch clock {
+        case .running:
+            recording?.stop(at: now)
+            clock = .paused(remaining: remaining(at: now))
+        case let .paused(remaining):
+            recording?.runningSince = now
+            clock = .running(until: now.addingTimeInterval(remaining))
+        case .finished: return
+        }
+    }
+
+    mutating func finish(at now: Date) {
+        guard endDate(at: now) == nil else { return }
+        recording?.stop(at: now)
+        clock = .finished(at: now, remaining: remaining(at: now))
+    }
+
     func entry(at now: Date, note: String) -> FocusEntry {
         let text = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        let end = endDate(at: now) ?? now
+        var captured = recording
+        captured?.stop(at: end)
         return FocusEntry(id: id, taskID: taskID, title: title, startedAt: startedAt,
-                          endedAt: endDate(at: now) ?? now,
+                          endedAt: end,
                           seconds: Int(Double(targetSeconds) - remaining(at: now)),
-                          note: text.isEmpty ? nil : text, targetSeconds: targetSeconds)
+                          note: text.isEmpty ? nil : text, targetSeconds: targetSeconds,
+                          subject: FocusEntry.subject(in: title), runs: captured?.runs)
     }
 }
 
@@ -297,7 +403,8 @@ struct Journal: Codable, Equatable {
         return sessions.filter { entry in
             let note = (entry.note ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             return (!notesOnly || !note.isEmpty) &&
-                (text.isEmpty || entry.title.localizedCaseInsensitiveContains(text) || note.localizedCaseInsensitiveContains(text))
+                (text.isEmpty || entry.title.localizedCaseInsensitiveContains(text) || note.localizedCaseInsensitiveContains(text) ||
+                 entry.subject?.localizedCaseInsensitiveContains(text) == true)
         }
     }
 
@@ -324,20 +431,9 @@ struct Journal: Codable, Equatable {
         }
     }
 
-    mutating func pauseOrResume(at now: Date) {
-        guard var focus = active, focus.endDate(at: now) == nil else { return }
-        switch focus.clock {
-        case .running: focus.clock = .paused(remaining: focus.remaining(at: now))
-        case let .paused(remaining): focus.clock = .running(until: now.addingTimeInterval(remaining))
-        case .finished: return
-        }
-        active = focus
-    }
+    mutating func pauseOrResume(at now: Date) { active?.pauseOrResume(at: now) }
 
-    mutating func finish(at now: Date) {
-        guard let focus = active, focus.endDate(at: now) == nil else { return }
-        active?.clock = .finished(at: now, remaining: focus.remaining(at: now))
-    }
+    mutating func finish(at now: Date) { active?.finish(at: now) }
 
     mutating func save(sessionID: String, note: String, markDone: Bool, pickupAt: Date? = nil, at now: Date) {
         guard let focus = active, focus.id == sessionID, focus.endDate(at: now) != nil else { return }

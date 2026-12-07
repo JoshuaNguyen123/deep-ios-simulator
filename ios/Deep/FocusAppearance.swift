@@ -4,6 +4,7 @@ import UIKit
 enum FocusStyle {
     static let metal = adaptive(light: 0x925334, dark: 0xEDAC83,
                                 highLight: 0x723A22, highDark: 0xFFCEAD)
+    static let supportingText = Color.primary.opacity(0.72)
     static let slate = adaptive(light: 0x526E82, dark: 0x96ACBD)
     static let night = Color(red: 0.045, green: 0.095, blue: 0.148)
 
@@ -20,6 +21,32 @@ enum FocusStyle {
                            green: CGFloat((rgb >> 8) & 255) / 255,
                            blue: CGFloat(rgb & 255) / 255, alpha: 1)
         })
+    }
+}
+
+struct InsightActionLabel: View {
+    let title: LocalizedStringKey
+    let symbol: String
+    @ScaledMetric(relativeTo: .body) private var iconWidth: CGFloat = 23
+
+    init(_ title: LocalizedStringKey, symbol: String) {
+        self.title = title
+        self.symbol = symbol
+    }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: symbol).foregroundStyle(.tint).frame(width: iconWidth)
+                .accessibilityHidden(true)
+            Text(title)
+                .multilineTextAlignment(.leading)
+                .lineLimit(nil)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
     }
 }
 
