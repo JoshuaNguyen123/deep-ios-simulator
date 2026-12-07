@@ -293,7 +293,6 @@ struct RootView: View {
         linkedTask = nil
         tab = .history
         guard store.journal.sessions.contains(where: { $0.id == id }) else {
-            historyPath = []
             store.message = "The session for this reminder is no longer in History."
             return
         }

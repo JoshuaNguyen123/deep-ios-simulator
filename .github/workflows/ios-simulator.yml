@@ -1,4 +1,4 @@
-name: Open real desktop backups through a publicly shared Documents folder and follow task history on iPhone
+name: Package the iOS 26 SDK app and verify direct Files import and recoverable notes on the newest iPhone
 on:
   push:
     branches: [deep/qa-screen-time]
@@ -53,7 +53,33 @@ jobs:
           done
           echo "DEEP_TEST_DEVICE=$device_id" >> "$GITHUB_ENV"
           echo "DEEP_TEST_RUNNER=$runner_id" >> "$GITHUB_ENV"
+      - name: Build and install the current-SDK universal simulator archive
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        id: modern
+        run: |
+          xcodebuild -quiet build -project ios/Deep.xcodeproj -scheme Deep -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/Modern-universal" ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO
+          products="$RUNNER_TEMP/Modern-universal/Build/Products/Debug-iphonesimulator"
+          app="$products/Deep.app"
+          bash .github/scripts/check-focus-bundle.sh "$RUNNER_TEMP/Modern-universal" Debug
+          for exec in "$app/Deep" "$app/PlugIns/DeepLockScreen.appex/DeepLockScreen" "$app/PlugIns/DeepFocusMonitor.appex/DeepFocusMonitor"; do xcrun lipo "$exec" -verify_arch arm64 x86_64; done
+          /usr/libexec/PlistBuddy -c 'Print :DTSDKName' "$app/Info.plist"
+          ditto -c -k --keepParent "$app" "$RUNNER_TEMP/Deep-Simulator.zip"
+          test_products="$RUNNER_TEMP/Deep-build/Build/Products/Debug-iphonesimulator"
+          mv "$test_products/Deep.app" "$RUNNER_TEMP/Original-active-architecture.app"
+          ditto "$app" "$test_products/Deep.app"
+          xcrun simctl install "$DEEP_TEST_DEVICE" "$test_products/Deep.app"
+          installed=$(xcrun simctl get_app_container "$DEEP_TEST_DEVICE" com.example.DeepFocus app)
+          cmp "$app/Deep" "$installed/Deep"
+          xcrun simctl launch "$DEEP_TEST_DEVICE" com.example.DeepFocus
+          xcrun simctl terminate "$DEEP_TEST_DEVICE" com.example.DeepFocus
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && steps.modern.outcome == 'success' }}
+        with:
+          name: Deep-universal-iOS26-SDK-simulator
+          path: ${{ runner.temp }}/Deep-Simulator.zip
+          if-no-files-found: error
       - name: Verify the journal and analytic edge cases
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: swift test --package-path ios
       - name: Offer the original desktop export through the public iOS Files provider
         id: library
@@ -70,7 +96,13 @@ jobs:
       - name: Follow an original saved note from Plan and the timer and verify the analytical sample
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
-          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 360 -only-testing:DeepUITests/FirstSessionTests/testPlanAndTimerCanReachThisTasksEarlierWork -only-testing:DeepUITests/FirstSessionTests/testFinishedTaskPaceOpensFocusLoggedBeforeTheSelectedWeek -only-testing:DeepUITests/FirstSessionTests/testInterruptedHistoryEditRestoresItsDraftAndBackKeepsTheSavedNote -only-testing:DeepUITests/FirstSessionTests/testAQuietDateCanBeLocatedInTheChartAndCleared -resultBundlePath "$RUNNER_TEMP/Reports.xcresult"
+          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 360 -only-testing:DeepUITests/FirstSessionTests/testHistoryKeepsUnfinishedTypingWhileChoosingAnotherTab -only-testing:DeepUITests/FirstSessionTests/testPlanAndTimerCanReachThisTasksEarlierWork -only-testing:DeepUITests/FirstSessionTests/testFinishedTaskPaceOpensFocusLoggedBeforeTheSelectedWeek -only-testing:DeepUITests/FirstSessionTests/testInterruptedHistoryEditRestoresItsDraftAndBackKeepsTheSavedNote -only-testing:DeepUITests/FirstSessionTests/testAQuietDateCanBeLocatedInTheChartAndCleared -resultBundlePath "$RUNNER_TEMP/Reports.xcresult"
+      - name: Match the installed app, monitor and widget to the downloadable archive after exercising the native app
+        if: ${{ !cancelled() && steps.modern.outcome == 'success' }}
+        run: |
+          installed=$(xcrun simctl get_app_container "$DEEP_TEST_DEVICE" com.example.DeepFocus app)
+          original="$RUNNER_TEMP/Modern-universal/Build/Products/Debug-iphonesimulator/Deep.app"
+          for part in Deep Deep.debug.dylib PlugIns/DeepLockScreen.appex/DeepLockScreen PlugIns/DeepFocusMonitor.appex/DeepFocusMonitor; do cmp "$original/$part" "$installed/$part"; done
       - name: Export the native screens
         if: always()
         run: |

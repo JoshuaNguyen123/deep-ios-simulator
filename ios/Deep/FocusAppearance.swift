@@ -85,8 +85,7 @@ struct MetadataRow<Content: View>: View {
         if typeSize.isAccessibilitySize {
             VStack(alignment: .leading, spacing: 4) {
                 content()
-                metadata.fixedSize(horizontal: false, vertical: true)
-                    .padding(.vertical, 2)
+                metadata
             }.frame(maxWidth: .infinity, alignment: .leading)
         } else {
             LabeledContent {

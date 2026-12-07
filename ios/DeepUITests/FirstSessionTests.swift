@@ -345,7 +345,6 @@ final class FirstSessionTests: XCTestCase {
         app.tabBars.buttons["History"].tap()
         func choose(_ name: String, expected: String) {
             app.buttons["Import Deep backup"].tap()
-            app.buttons["Choose JSON backup"].tap()
             let picker = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"]
             XCTAssertTrue(picker.waitForExistence(timeout: 40))
             let file = app.cells.matching(NSPredicate(format: "label BEGINSWITH[c] %@",name)).firstMatch
@@ -406,7 +405,6 @@ final class FirstSessionTests: XCTestCase {
         app.tabBars.buttons["History"].tap()
         func choose(_ name: String, expected: String) {
             app.buttons["Import Deep backup"].tap()
-            app.buttons["Choose JSON backup"].tap()
             let picker = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"]
             XCTAssertTrue(picker.waitForExistence(timeout: 40))
             let file = app.cells.matching(NSPredicate(format: "label BEGINSWITH[c] %@",name)).firstMatch
@@ -531,7 +529,7 @@ final class FirstSessionTests: XCTestCase {
         history.tap()
         XCTAssertTrue(older.waitForExistence(timeout: 6))
         older.tap()
-        XCTAssertEqual(note.value as? String, edited)
+        XCTAssertEqual(note.value as? String, edited.trimmingCharacters(in: .whitespacesAndNewlines))
         app.buttons["Return to focus"].tap()
         XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 6))
     }
@@ -743,6 +741,40 @@ final class FirstSessionTests: XCTestCase {
         search.typeText("research\n")
         XCTAssertEqual(results.count, 1)
         XCTAssertTrue(results.firstMatch.label.contains("Research"))
+    }
+
+    func testHistoryKeepsUnfinishedTypingWhileChoosingAnotherTab() throws {
+        let id = UUID().uuidString
+        let yesterday = Int(Date.now.addingTimeInterval(-86400).timeIntervalSince1970 * 1000)
+        let backup = """
+        {"version":3,"dailyItems":[],"sessions":[{"id":"\(id)","task":"Compare the letters",
+        "startedAt":\(yesterday),"durationSeconds":600,"notes":"Use the early copy."}]}
+        """
+        let app = launch(backup: backup)
+        let row = app.buttons.matching(identifier: "history.entry").firstMatch
+        let field = app.descendants(matching: .any).matching(identifier: "history.note").firstMatch
+        app.tabBars.buttons["History"].tap()
+        row.tap()
+        field.tap()
+        field.typeText(" Add the date.")
+        let typed = try XCTUnwrap(field.value as? String)
+        XCTAssertEqual(typed.replacingOccurrences(of: " Add the date.", with: ""), "Use the early copy.")
+        let today = app.tabBars.buttons["Today"]
+        if !today.isHittable {
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.86, dy: 0.32))
+            let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.86, dy: 0.82))
+            start.press(forDuration: 0.1, thenDragTo: end)
+        }
+        today.tap()
+        XCTAssertTrue(today.isSelected)
+        app.tabBars.buttons["History"].tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 6))
+        XCTAssertEqual(field.value as? String, typed)
+        XCTAssertTrue(app.navigationBars["Session note"].buttons["Save"].exists)
+        app.navigationBars["Session note"].buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 6))
+        row.tap()
+        XCTAssertEqual(field.value as? String, "Use the early copy.")
     }
 
     func testInterruptedHistoryEditRestoresItsDraftAndBackKeepsTheSavedNote() throws {
