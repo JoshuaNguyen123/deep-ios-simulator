@@ -43,7 +43,14 @@ jobs:
             -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Test-build"
       - name: Verify reminders, the widget link, and accessible saving on iOS 17.5
         run: |
-          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep \
+          request=$(uuidgen | tr '[:lower:]' '[:upper:]')
+          runner=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$RUNNER_TEMP/Test-build/Build/Products/Debug-iphonesimulator/DeepUITests-Runner.app/Info.plist")
+          bash .github/scripts/open-simulator-link.sh "$DEEP_TEST_DEVICE" "$runner" "$request" 'deepfocus://continue?entry=chosen' &
+          live_link=$!
+          bash .github/scripts/open-simulator-link.sh "$DEEP_TEST_DEVICE" "$runner" "$request.stale" 'deepfocus://continue?entry=older' &
+          stale_link=$!
+          trap 'kill "$live_link" "$stale_link" 2>/dev/null || true' EXIT
+          TEST_RUNNER_DEEP_WIDGET_REQUEST="$request" xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep \
             -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Test-build" \
             -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 300 \
             -only-testing:DeepUITests/FirstSessionTests/testInsightsRangesPatternsAndTaskDrillDown \
