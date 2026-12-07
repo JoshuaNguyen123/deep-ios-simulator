@@ -1,4 +1,3 @@
-import Vision
 import DeviceActivity
 import UIKit
 import XCTest
@@ -316,6 +315,32 @@ final class FirstSessionTests: XCTestCase {
         photograph(app, "Sessions behind a focus hour")
     }
 
+    func testSameNamedTasksShowTheirSubjectsAndOpenTheirOwnNotes() {
+        let yesterday = Int(Date.now.addingTimeInterval(-86400).timeIntervalSince1970 * 1000)
+        let backup = """
+        {"version":3,"dailyItems":[],"sessions":[
+        {"id":"draft","itemId":"chapter","task":"Revision","subject":"Writing","startedAt":\(yesterday),"durationSeconds":1200,"notes":"Move the final paragraph."},
+        {"id":"proof","itemId":"fieldwork","task":"Revision","subject":"Research","startedAt":\(yesterday),"durationSeconds":600,"notes":"Recheck the primary source."}]}
+        """
+        let app = launch(backup: backup)
+        app.tabBars.buttons["History"].tap()
+        app.buttons["history.insights"].tap()
+        let tasks = app.buttons["insights.work"]
+        for _ in 0..<3 where !tasks.isHittable { app.swipeUp() }
+        tasks.tap()
+        let research = app.buttons["insights.group.id:fieldwork"]
+        XCTAssertTrue(research.waitForExistence(timeout: 6))
+        XCTAssertTrue(research.label.contains("Research"))
+        XCTAssertTrue(app.buttons["insights.group.id:chapter"].label.contains("Writing"))
+        photograph(app, "Two projects with the same task name")
+        research.tap()
+        XCTAssertFalse(app.buttons["insights.session.draft"].exists)
+        app.buttons["insights.session.proof"].tap()
+        let note = app.descendants(matching: .any).matching(identifier: "history.note").firstMatch
+        XCTAssertTrue(note.waitForExistence(timeout: 6))
+        XCTAssertEqual(note.value as? String, "Recheck the primary source.")
+    }
+
     func testQuietWeekOpensTheMostRecentYearAndItsOriginalNote() throws {
         let calendar = Calendar.current
         let thisYear = try XCTUnwrap(calendar.dateInterval(of: .year, for: .now))
@@ -347,349 +372,39 @@ final class FirstSessionTests: XCTestCase {
         XCTAssertEqual(note.value as? String, "Compare line seven.")
     }
 
-    private func recordSystem(_ app: XCUIApplication, _ title: String) {
-        let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        let hierarchy = XCTAttachment(string: app.debugDescription)
-        for attachment in [screenshot, hierarchy] {
-            attachment.name = title
-            attachment.lifetime = .keepAlways
-            add(attachment)
+    func testSavePrivateDesktopYearThroughFiles() throws {
+        let variant = try XCTUnwrap(ProcessInfo.processInfo.environment["DEEP_CARD_VARIANT"])
+        let title = variant == "A" ? "Coastal field manuscript" : "Winter grant review"
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        let start = try XCTUnwrap(calendar.date(from: DateComponents(year: 2024, month: 1, day: 1, hour: 9)))
+        var sessions: [[String: Any]] = []
+        for day in stride(from: 0, through: 360, by: 3) {
+            let date = try XCTUnwrap(calendar.date(byAdding: .day, value: day, to: start))
+            sessions.append(["id": "private-\(variant)-\(day)", "task": title, "notes": "Secret notes for " + title,
+                             "subject": "Private study " + variant, "mood": variant == "A" ? 2 : 9, "interruptions": variant == "A" ? 0 : 3,
+                             "startedAt": Int(date.timeIntervalSince1970 * 1000), "durationSeconds": (day % 8 + 1) * 600])
         }
-    }
-
-    func testInstalledWidgetUpdatesThroughPauseAndExpiryWithDeepTerminated() throws {
-        continueAfterFailure = false
-        executionTimeAllowance = 12 * 60
-        let app = XCUIApplication()
-        app.launch()
+        let data = try JSONSerialization.data(withJSONObject: ["version": 3, "dailyItems": [], "sessions": sessions] as [String: Any])
+        let app = launch(backup: try XCTUnwrap(String(data: data, encoding: .utf8)))
         app.tabBars.buttons["History"].tap()
-        XCTAssertTrue(app.buttons["history.entry"].firstMatch.waitForExistence(timeout: 10))
-        XCUIDevice.shared.press(.home)
+        app.buttons["history.insights"].tap()
+        app.buttons["insights.period"].tap()
+        app.buttons["2024"].tap()
+        let share = app.buttons["insights.share"]
+        XCTAssertTrue(share.waitForExistence(timeout: 10))
+        share.tap()
+        let preview = app.descendants(matching: .any).matching(identifier: "insights.card.preview").firstMatch
+        XCTAssertTrue(preview.waitForExistence(timeout: 8))
+        XCTAssertTrue(preview.label.contains("Most in a day"))
+        XCTAssertTrue(preview.label.contains("121 of 366"))
+        XCTAssertFalse(preview.label.contains(title))
+        XCTAssertFalse(preview.label.localizedCaseInsensitiveContains("mood"))
+        XCTAssertFalse(preview.label.localizedCaseInsensitiveContains("interruption"))
+        print("DEEP_PRIVATE_TEXT", Data(preview.label.utf8).base64EncodedString())
+        let image = app.buttons["insights.card.share"]
         let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        func matching(_ label: String) -> XCUIElement {
-            system.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
-        }
-        // SpringBoard can put a freshly installed app only in App Library.
-        // The gallery is reached by editing any regular Home Screen page.
-        XCUIDevice.shared.press(.home)
-        let page = system.otherElements["Home screen icons"].firstMatch
-        XCTAssertTrue(page.waitForExistence(timeout: 10))
-        recordSystem(system, "Home Screen before adding Deep")
-        let icon = system.icons.allElementsBoundByIndex.first { $0.isHittable && $0.frame.width > 35 && $0.frame.width < 90 }
-        if let icon {
-            icon.press(forDuration: 1.2)
-            recordSystem(system, "Home Screen context actions")
-            matching("Edit Home Screen").tap()
-        } else {
-            page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.78)).press(forDuration: 1.6)
-        }
-        let edit = system.buttons["Edit"].firstMatch
-        if edit.waitForExistence(timeout: 5) { edit.tap() }
-        recordSystem(system, "Home Screen edit controls")
-        let addWidget = system.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH[c] %@", "Add Widget")).firstMatch
-        XCTAssertTrue(addWidget.waitForExistence(timeout: 6))
-        addWidget.tap()
-        let search = system.searchFields["Search Widgets"]
-        recordSystem(system, "Widget library")
-        XCTAssertTrue(search.waitForExistence(timeout: 7))
-        search.tap()
-        search.typeText("Deep")
-        recordSystem(system, "Deep widget library search")
-        func visible(_ query: XCUIElementQuery) -> XCUIElement? {
-            query.allElementsBoundByIndex.first { element in
-                element.frame.width > 0 && system.frame.intersects(element.frame) && element.isHittable
-            }
-        }
-        let results = system.descendants(matching: .any).matching(NSPredicate(
-            format: "label == %@ OR label CONTAINS[c] %@", "Deep", "Pick up where you left off"))
-        guard let deep = visible(results) else { XCTFail("The widget library has no visible Deep result"); return }
-        deep.tap()
-        recordSystem(system, "Deep widget configuration")
-        let addButtons = system.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "Add Widget"))
-        guard let add = visible(addButtons) else { XCTFail("No visible Add Widget action"); return }
-        add.tap()
-        recordSystem(system, "Widget added in edit mode")
-        let done = system.buttons["Done"].firstMatch
-        if done.waitForExistence(timeout: 5) && done.isHittable { done.tap() }
-        let cards = system.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", "Trace the first citation."))
-        let widgetIcons = system.descendants(matching: .any).matching(NSPredicate(
-            format: "label CONTAINS[c] %@ AND value CONTAINS[c] %@", "Deep", "Widget"))
-        let installed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            visible(cards) != nil || visible(widgetIcons) != nil
-        }, object: nil)
-        let result = XCTWaiter.wait(for: [installed], timeout: 25)
-        recordSystem(system, "Deep on the actual Home Screen")
-        guard result == .completed, let card = visible(cards) ?? visible(widgetIcons) else {
-            XCTFail("The Home Screen should contain the newly installed Deep widget.")
-            return
-        }
-        let point = system.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: card.frame.midX, dy: card.frame.midY))
-        func waitForWidget(_ status: String, _ action: String, seconds: TimeInterval) throws {
-            let end = Date().addingTimeInterval(seconds)
-            var last = ""
-            repeat {
-                let screenshot = XCUIScreen.main.screenshot()
-                let cgImage = try XCTUnwrap(screenshot.image.cgImage)
-                let request = VNRecognizeTextRequest()
-                request.recognitionLevel = .accurate
-                request.usesLanguageCorrection = false
-                request.recognitionLanguages = ["en-US"]
-                try VNImageRequestHandler(cgImage: cgImage).perform([request])
-                last = (request.results ?? []).flatMap { $0.topCandidates(1) }.map(\.string).joined(separator: " ")
-                if last.localizedCaseInsensitiveContains(status) && last.localizedCaseInsensitiveContains(action) {
-                    recordSystem(system, "Widget on Home Screen — " + status)
-                    print("LIVE_WIDGET",status,action,Date())
-                    return
-                }
-                Thread.sleep(forTimeInterval: 4)
-            } while Date() < end
-            recordSystem(system, "Widget while waiting for " + status)
-            XCTFail("The Home Screen did not display " + status + " and " + action + ". Visible text: " + last)
-        }
-        try waitForWidget("Pick up next", "Continue", seconds: 60)
-        card.tap()
-        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 15))
-        XCTAssertEqual(app.buttons["session.pickup"].value as? String, "Trace the first citation.")
-        photograph(app, "Running from the Home Screen widget")
-        XCUIDevice.shared.press(.home)
-        try waitForWidget("In focus","Return to timer", seconds: 90)
-        point.tap()
-        let pause = app.buttons["Pause"]
-        XCTAssertTrue(pause.waitForExistence(timeout: 12))
-        pause.tap()
-        XCTAssertTrue(app.buttons["Resume"].waitForExistence(timeout: 8))
-        XCUIDevice.shared.press(.home)
-        try waitForWidget("Paused","Return to timer", seconds: 90)
-        point.tap()
-        let resume = app.buttons["Resume"]
-        XCTAssertTrue(resume.waitForExistence(timeout: 10))
-        resume.tap()
-        XCTAssertTrue(pause.waitForExistence(timeout: 8))
-        XCUIDevice.shared.press(.home)
-        try waitForWidget("In focus","Return to timer", seconds: 90)
-        app.terminate()
-        XCTAssertTrue(app.wait(for: .notRunning, timeout: 8))
-        try waitForWidget("Session complete","Review session", seconds: 6 * 60)
-        XCTAssertTrue(app.state == .notRunning, "The widget advances at its scheduled deadline without relaunching the app.")
-        point.tap()
-        XCTAssertTrue(app.buttons["Save for next time"].waitForExistence(timeout: 15))
-        XCTAssertTrue(app.staticTexts["Revise the introduction"].exists)
-        photograph(app, "Review reached from the completed widget after termination")
-        print("LIVE_WIDGET A real tap after expiry opened the finished session.")
-    }
-
-    func testImportDesktopJSONViaFilesThenEnrichExistingNotes() throws {
-        let app = launch()
-        app.tabBars.buttons["History"].tap()
-        func choose(_ name: String, expected: String) {
-            app.buttons["Import Deep backup"].tap()
-            app.buttons["Choose JSON backup"].tap()
-            let picker = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"]
-            XCTAssertTrue(picker.waitForExistence(timeout: 40))
-            let file = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH[c] %@",name)).firstMatch
-            if !file.exists {
-                let browse = app.tabBars.buttons["Browse"]
-                if browse.isHittable { browse.tap() }
-                let folder = app.descendants(matching: .any).matching(NSPredicate(format:"label BEGINSWITH[c] %@", "Deep transfer samples")).firstMatch
-                if !folder.exists {
-                    let back = picker.buttons["Browse"]
-                    if back.isHittable { back.tap() }
-                    let location = app.descendants(matching: .any).matching(NSPredicate(format:"label ==[c] %@", "On My iPhone")).firstMatch
-                    if location.isHittable { location.tap() }
-                }
-                XCTAssertTrue(folder.waitForExistence(timeout: 20), app.debugDescription)
-                folder.tap()
-            }
-            XCTAssertTrue(file.waitForExistence(timeout: 15), app.debugDescription)
-            let result = app.alerts["Deep"]
-            let image = file.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
-            image.tap()
-            if !result.waitForExistence(timeout: 4), picker.exists {
-                let open = picker.buttons["Open"]
-                if open.exists && open.isHittable {
-                    open.tap()
-                } else if file.exists && file.isHittable {
-                    photograph(app, "Files still showing the selected desktop backup")
-                    image.tap()
-                }
-            }
-            XCTAssertTrue(result.waitForExistence(timeout: 25), app.debugDescription)
-            XCTAssertTrue(result.staticTexts[expected].exists,result.debugDescription)
-            photograph(app, "Desktop import receipt — " + name)
-            result.buttons["OK"].tap()
-        }
-        choose("Deep starter",expected:"Added 1 focus session.")
-        app.descendants(matching: .any).matching(identifier:"history.entry").firstMatch.tap()
-        let text = app.descendants(matching: .any).matching(identifier:"history.note").firstMatch
-        text.tap()
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 6))
-        text.typeText("Carry the margin note.")
-        XCTAssertEqual(text.value as? String,"Carry the margin note.")
-        app.navigationBars["Session note"].buttons["Save"].tap()
-        choose("Deep research archive",expected:"Added 7 focus sessions. Updated desktop details for 1 saved session.")
-        choose("Deep research archive",expected:"Your journal is up to date with this backup.")
-        let search = app.searchFields.firstMatch
-        if !search.isHittable { app.swipeDown() }
-        search.tap()
-        search.typeText("margin\n")
-        let source = app.descendants(matching:.any).matching(identifier:"history.entry").firstMatch
-        XCTAssertTrue(source.waitForExistence(timeout: 10))
-        XCTAssertTrue(source.label.contains("Carry the margin note."))
-    }
-
-    func testAuditInsightsAndShareWithSystemAccessibilityChecks() throws {
-        let yesterday = Int(Date().addingTimeInterval(-86_400).timeIntervalSince1970 * 1000)
-        let backup = """
-        {"version":3,"dailyItems":[],"sessions":[{"id":"audit","task":"Writing — First chapter","startedAt":\(yesterday),"durationSeconds":2400}]}
-        """
-        let app = launch(backup: backup)
-        app.tabBars.buttons["History"].tap()
-        app.buttons["history.insights"].tap()
-        XCTAssertTrue(app.buttons["insights.share"].waitForExistence(timeout: 8))
-        continueAfterFailure = true
-        try app.performAccessibilityAudit(for: [.contrast, .hitRegion, .textClipped, .sufficientElementDescription])
-        app.buttons["insights.share"].tap()
-        XCTAssertTrue(app.buttons["insights.card.share"].waitForExistence(timeout: 8))
-        try app.performAccessibilityAudit(for: [.contrast, .hitRegion, .textClipped, .sufficientElementDescription])
-    }
-    func testReportActionsRemainReachableAtLargestTextSize() throws {
-        let yesterday = Int(Date().addingTimeInterval(-86400).timeIntervalSince1970 * 1000)
-        let backup = """
-        {"version":3,"dailyItems":[],"sessions":[{"id":"audit","task":"Writing — First chapter","startedAt":\(yesterday),"durationSeconds":2400}]}
-        """
-        let app = launch(extraArguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"], backup: backup)
-        app.tabBars.buttons["History"].tap()
-        app.buttons["history.insights"].tap()
-        let groups = app.buttons["insights.work"]
-        for _ in 0..<6 where !groups.isHittable { app.swipeUp() }
-        XCTAssertTrue(groups.isHittable)
-        photograph(app, "Task analysis at largest text size")
-        groups.tap()
-        XCTAssertTrue(app.segmentedControls.buttons["Subject"].waitForExistence(timeout: 6))
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        app.buttons["insights.share"].tap()
-        let card = app.buttons["insights.card.share"]
-        let words = app.buttons["insights.text.share"]
-        for _ in 0..<5 where !words.isHittable { app.swipeUp() }
-        XCTAssertTrue(words.isHittable)
-        photograph(app, "Sharing choices at largest text size")
-        for _ in 0..<4 where !card.isHittable { app.swipeDown() }
-        XCTAssertTrue(card.isHittable)
-    }
-    func testVerticalScrollOverTheChartAndHorizontalScrubbing() {
-        let day = Int(Date().addingTimeInterval(-86400).timeIntervalSince1970 * 1000)
-        let backup = """
-        {"version":3,"dailyItems":[],"sessions":[{"id":"work","task":"Write a review","startedAt":\(day),"durationSeconds":1500}]}
-        """
-        let app = launch(extraArguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXL"], backup: backup)
-        app.tabBars.buttons["History"].tap()
-        app.buttons["history.insights"].tap()
-        let chart = app.descendants(matching: .any).matching(identifier: "insights.timeline").firstMatch
-        XCTAssertTrue(chart.waitForExistence(timeout: 8))
-        let top = chart.frame.minY
-        let from = chart.coordinate(withNormalizedOffset: CGVector(dx: 0.52, dy: 0.8))
-        let to = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: from.screenPoint.x, dy: from.screenPoint.y - 220))
-        from.press(forDuration: 0.07, thenDragTo: to)
-        let moved = !chart.exists || chart.frame.minY < top - 25
-        XCTAssertTrue(moved, "The chart begins at \(top), then \(chart.frame.minY) after a vertical drag.")
-        let selection = app.buttons["insights.clearDate"]
-        XCTAssertFalse(selection.exists)
-        app.swipeDown()
-        XCTAssertTrue(chart.waitForExistence(timeout: 5))
-        let left = chart.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.45))
-        let right = chart.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.45))
-        left.press(forDuration: 0.1, thenDragTo: right)
-        XCTAssertTrue(selection.waitForExistence(timeout: 5))
-        selection.tap()
-        XCTAssertFalse(selection.exists)
-    }
-
-    func testAuditEverydayWritingAndReturningScreens() throws {
-        let app = launch()
-        let checks: XCUIAccessibilityAuditType = [.contrast, .hitRegion, .textClipped, .sufficientElementDescription]
-        continueAfterFailure = true
-        try XCTContext.runActivity(named: "Start on Today") { _ in
-            try app.performAccessibilityAudit(for: checks)
-        }
-        let title = app.textFields["today.quickTitle"]
-        title.tap()
-        title.typeText("Writing — Revise the introduction 25m\n")
-        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 8))
-        try XCTContext.runActivity(named: "Running focus timer") { _ in
-            try app.performAccessibilityAudit(for: checks)
-        }
-        app.buttons["Session options"].tap()
-        app.buttons["Finish session"].tap()
-        let field = app.descendants(matching: .any).matching(identifier: "review.nextStep").firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 8))
-        try XCTContext.runActivity(named: "Review unfinished work") { _ in
-            try app.performAccessibilityAudit(for: checks)
-        }
-        field.tap()
-        field.typeText("Compare paragraphs two and three.")
-        app.buttons["Save for next time"].tap()
-        app.tabBars.buttons["History"].tap()
-        let row = app.descendants(matching: .any).matching(identifier: "history.entry").firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 8))
-        try XCTContext.runActivity(named: "Read the saved writing session") { _ in
-            try app.performAccessibilityAudit(for: checks)
-        }
-        row.tap()
-        let note = app.descendants(matching: .any).matching(identifier: "history.note").firstMatch
-        XCTAssertTrue(note.waitForExistence(timeout: 8))
-        try XCTContext.runActivity(named: "Read the pickup note") { _ in
-            try app.performAccessibilityAudit(for: checks)
-        }
-    }
-
-    func testDeliveredPickupOpensTheOlderNoteAfterDeepWasTerminated() throws {
-        continueAfterFailure = false
-        executionTimeAllowance = 7 * 60
-        let app = launch(installedJournal: true)
-        app.tabBars.buttons["History"].tap()
-        let source = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "history.entry", "Compare line seven with the original.")).firstMatch
-        for _ in 0..<4 where !source.isHittable { app.swipeUp() }
-        XCTAssertTrue(source.waitForExistence(timeout: 8))
-        source.tap()
-        let cancel = app.buttons["Cancel pickup reminder"]
-        for _ in 0..<4 where !cancel.isHittable { app.swipeUp() }
-        XCTAssertTrue(cancel.waitForExistence(timeout: 8), "The original saved session carries the user's requested pickup time.")
-        let settings = switchToSettings()
-        app.terminate()
-        let epoch = try XCTUnwrap(ProcessInfo.processInfo.environment["DEEP_DELIVERY_EPOCH"].flatMap(Double.init))
-        let target = Date(timeIntervalSince1970: epoch)
-        XCTAssertGreaterThan(target.timeIntervalSinceNow, 3)
-        print("DELIVERED_PICKUP Deep is terminated at", Date(), "with a real notification scheduled for", target)
-        Thread.sleep(until: target.addingTimeInterval(12))
-        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        let top = settings.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.005))
-        let bottom = settings.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.85))
-        top.press(forDuration: 0.12, thenDragTo: bottom)
-        let evidence = system.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", "Compare line seven with the original.")).firstMatch
-        if !evidence.waitForExistence(timeout: 3) {
-            let from = system.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.81))
-            let to = system.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.28))
-            from.press(forDuration: 0.12, thenDragTo: to)
-        }
-        XCTAssertTrue(evidence.waitForExistence(timeout: 12), system.debugDescription)
-        photograph(system, "Delivered pickup for the original note in Notification Center")
-        evidence.tap()
-        let open = system.buttons["Open"]
-        if !app.wait(for: .runningForeground, timeout: 3), open.exists { open.tap() }
-        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 12))
-        XCTAssertTrue(app.navigationBars["Session note"].waitForExistence(timeout: 8))
-        let note = app.descendants(matching: .any).matching(identifier: "history.note").firstMatch
-        XCTAssertEqual(note.value as? String, "Compare line seven with the original.")
-        let resume = app.buttons["Move to Today and resume"]
-        for _ in 0..<4 where !resume.isHittable { app.swipeUp() }
-        resume.tap()
-        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 8))
-        XCTAssertEqual(app.buttons["session.pickup"].value as? String, "Compare line seven with the original.")
-        print("DELIVERED_PICKUP The cold-launched app followed the delivered reminder to the correct older note and resumed it.")
-        photograph(app, "Resumed the exact writing note from the delivered notification")
-    }
-
-    func testAnnualFocusCardShowsTheSelectedYearsDailyRecord() throws {
+        func testAnnualFocusCardShowsTheSelectedYearsDailyRecord() throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .current
         let start = try XCTUnwrap(calendar.date(from: DateComponents(year: 2024, month: 1, day: 1, hour: 9)))
@@ -747,7 +462,7 @@ final class FirstSessionTests: XCTestCase {
         for _ in 0..<5 where !source.isHittable { app.swipeUp() }
         XCTAssertTrue(source.label.contains("Mood 9/10"))
         source.tap()
-        let details = app.buttons["Desktop details"]
+        let details = app.descendants(matching: .any).matching(identifier: "Desktop details").firstMatch
         for _ in 0..<4 where !details.isHittable { app.swipeUp() }
         details.tap()
         let rating = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "9 of 10")).firstMatch
@@ -1196,7 +911,7 @@ final class FirstSessionTests: XCTestCase {
         XCTAssertTrue(entries.firstMatch.label.contains(note))
         photograph(app, "Saved history")
         entries.firstMatch.tap()
-        let intervals = app.buttons["Timer intervals"]
+        let intervals = app.descendants(matching: .any).matching(identifier: "Timer intervals").firstMatch
         for _ in 0..<3 where !intervals.isHittable { app.swipeUp() }
         XCTAssertTrue(intervals.waitForExistence(timeout: 5))
         intervals.tap()

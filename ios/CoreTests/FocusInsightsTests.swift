@@ -45,6 +45,37 @@ final class FocusInsightsTests: XCTestCase {
         XCTAssertEqual(report.latestSessionDate, b.startedAt)
     }
 
+    func testOnlySameNamedTasksNeedContextAndKeepTheirOwnSourceSessions() {
+        var essay = entry("a", "2026-04-01T12:00:00Z", 600)
+        essay.subject = "Writing"
+        var revision = entry("b", "2026-04-02T12:00:00Z", 900)
+        revision.taskID = essay.taskID
+        revision.subject = "writing"
+        var study = entry("c", "2026-04-02T13:00:00Z", 600)
+        study.title = "Same Title"
+        study.subject = "Research"
+        var distinct = entry("d", "2026-04-03T10:00:00Z", 300)
+        distinct.title = "Book the library"
+        distinct.subject = "Research"
+        let now = at("2026-04-03T14:00:00Z")
+        func report(_ entries: [FocusEntry]) -> FocusInsights {
+            FocusInsights(entries: entries, period: .week, now: now, calendar: calendar)
+        }
+        let initial = report([essay, revision, study, distinct])
+        XCTAssertEqual(initial.tasks.map(\.taskContext), [.subject("writing"), .subject("Research"), nil])
+        XCTAssertEqual(initial.tasks[0].entries.map(\.id), ["b", "a"])
+        XCTAssertEqual(initial.tasks.map(\.seconds), [1500, 600, 300])
+        XCTAssertTrue(initial.subjects.allSatisfy { $0.taskContext == nil })
+
+        study.subject = "Writing"
+        let shared = report([essay, revision, study])
+        XCTAssertEqual(shared.tasks.map(\.taskContext), [.lastSession(revision.startedAt), .lastSession(study.startedAt)])
+        essay.subject = "Research"
+        study.subject = nil
+        let mixed = report([essay, revision, study])
+        XCTAssertEqual(mixed.tasks.map(\.taskContext), [.lastSession(revision.startedAt), .lastSession(study.startedAt)])
+    }
+
     func testQuietPeriodCanLeadBackToTheLastRecordedSessionAcrossYears() {
         let now = at("2026-04-01T13:00:00Z")
         let prior = entry("prior", "2024-12-31T17:00:00Z", 1020)

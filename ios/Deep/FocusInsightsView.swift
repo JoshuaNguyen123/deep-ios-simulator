@@ -567,6 +567,16 @@ private struct InsightGroups: View {
         } label: {
             VStack(alignment: .leading, spacing: 6) {
                 LabeledContent(group.name, value: durationLabel(group.seconds))
+                if let context = group.taskContext {
+                    Group {
+                        switch context {
+                        case let .subject(subject): Text(subject)
+                        case let .lastSession(date): Text("Last session \(date.formatted(date: .abbreviated, time: .shortened))")
+                        }
+                    }
+                    .font(.footnote)
+                    .foregroundStyle(FocusStyle.supportingText)
+                }
                 ProgressView(value: Double(group.seconds), total: Double(report.seconds))
                     .tint(FocusStyle.slate).accessibilityHidden(true)
             }.padding(.vertical, 3)

@@ -52,10 +52,16 @@ struct FocusInsights {
     }
 
     struct Group: Identifiable {
+        enum TaskContext: Equatable {
+            case subject(String)
+            case lastSession(Date)
+        }
+
         let id: String
         let name: String
         let entries: [FocusEntry]
         let seconds: Int
+        var taskContext: TaskContext?
     }
 
     struct HourContribution: Identifiable {
@@ -332,8 +338,7 @@ struct FocusInsights {
         }
 
         // IDs keep same-named tasks distinct. Old unlinked blocks are grouped by their recorded title.
-        tasks = Self.groups(selected, key: { $0.taskID.map { "id:" + $0 } ?? "name:" + $0.title.lowercased() },
-                            name: { $0.title })
+        tasks = Self.taskGroups(selected)
         let groupedSubjects = Self.groups(selected, key: { $0.insightSubject.map { "subject:" + $0.lowercased() } ?? "none" },
                                           name: { $0.insightSubject ?? "No subject" })
         subjects = groupedSubjects.contains { $0.id != "none" } ? groupedSubjects : []
@@ -366,6 +371,31 @@ struct FocusInsights {
         let sorted = values.sorted()
         guard !sorted.isEmpty else { return nil }
         return (sorted[(sorted.count - 1) / 2] + sorted[sorted.count / 2]) / 2
+    }
+
+    private static func taskGroups(_ entries: [FocusEntry]) -> [Group] {
+        var result = groups(entries, key: { $0.taskID.map { "id:" + $0 } ?? "name:" + $0.title.lowercased() },
+                            name: { $0.title })
+        let byTitle = Dictionary(grouping: result.indices, by: { result[$0].name.lowercased() })
+        for indices in byTitle.values where indices.count > 1 {
+            var subjects: [Int: String] = [:]
+            for index in indices {
+                let records = result[index].entries
+                if let subject = records.first?.insightSubject,
+                   records.dropFirst().allSatisfy({ $0.insightSubject?.caseInsensitiveCompare(subject) == .orderedSame }) {
+                    subjects[index] = subject
+                }
+            }
+            let bySubject = Dictionary(grouping: subjects.values, by: { $0.lowercased() })
+            for index in indices {
+                if let subject = subjects[index], bySubject[subject.lowercased()]?.count == 1 {
+                    result[index].taskContext = .subject(subject)
+                } else if let latest = result[index].entries.first {
+                    result[index].taskContext = .lastSession(latest.startedAt)
+                }
+            }
+        }
+        return result
     }
 
     private static func groups(_ entries: [FocusEntry], key: (FocusEntry) -> String,
