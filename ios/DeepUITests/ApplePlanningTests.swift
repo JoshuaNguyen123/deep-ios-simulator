@@ -40,8 +40,10 @@ final class ApplePlanningTests: XCTestCase {
         try events.save(event, span: .thisEvent)
 
         let app = XCUIApplication()
-        app.launchEnvironment["DEEP_UI_TEST_JOURNAL"] = UUID().uuidString
-        app.launchEnvironment["DEEP_UI_TEST_BACKUP"] = #"{"version":3,"dailyItems":[],"later":[{"id":"deep-task","title":"Sketch the outline","targetMinutes":25}],"sessions":[]}"#
+        if ProcessInfo.processInfo.environment["DEEP_INSTALLED_PLANNING_JOURNAL"] != "1" {
+            app.launchEnvironment["DEEP_UI_TEST_JOURNAL"] = UUID().uuidString
+            app.launchEnvironment["DEEP_UI_TEST_BACKUP"] = #"{"version":3,"dailyItems":[],"later":[{"id":"deep-task","title":"Sketch the outline","targetMinutes":25}],"sessions":[]}"#
+        }
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         app.buttons["Plan"].tap()

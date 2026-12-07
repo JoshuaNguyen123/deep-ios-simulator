@@ -120,11 +120,18 @@ jobs:
       - name: Verify the Apple planning round trip
         if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.full_length_background && !inputs.monitor_callbacks }}
         run: |
+          # Reminders can open a fresh app process without the test-only launch environment.
+          app_id=com.example.DeepFocus
+          xcrun simctl terminate "$DEEP_TEST_DEVICE" "$app_id" 2>/dev/null || true
+          container=$(xcrun simctl get_app_container "$DEEP_TEST_DEVICE" "$app_id" data)
+          journal="$container/Library/Application Support/Deep"
+          mkdir -p "$journal"
+          cp ios/DeepUITests/Fixtures/planning-journal.json "$journal/journal.json"
           request=$(uuidgen | tr '[:lower:]' '[:upper:]')
           bash .github/scripts/open-simulator-link.sh "$DEEP_TEST_DEVICE" "$DEEP_TEST_RUNNER" "$request" 'deepfocus://task?id=deep-task' &
           link_helper=$!
           trap 'kill "$link_helper" 2>/dev/null || true' EXIT
-          TEST_RUNNER_DEEP_REMINDER_REQUEST="$request" xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep \
+          TEST_RUNNER_DEEP_INSTALLED_PLANNING_JOURNAL=1 TEST_RUNNER_DEEP_REMINDER_REQUEST="$request" xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep \
             -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 300 -maximum-test-execution-time-allowance 360 \
             -parallel-testing-enabled NO -only-testing:DeepUITests/ApplePlanningTests \
