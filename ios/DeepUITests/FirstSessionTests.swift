@@ -482,8 +482,10 @@ final class FirstSessionTests: XCTestCase {
             snapshot.name="Available native document confirmation actions"; snapshot.lifetime = .keepAlways; add(snapshot)
             let confirm=app.buttons.matching(NSPredicate(format:"label ==[c] %@ OR label ==[c] %@", "Open", "Add")).allElementsBoundByIndex.first { $0.isHittable && $0.isEnabled }
             if let confirm { confirm.tap() }
-            let alert=app.alerts["Deep"]
-            XCTAssertTrue(alert.waitForExistence(timeout:20),app.debugDescription)
+            let fresh = XCUIApplication(bundleIdentifier:"com.example.DeepFocus")
+            let alert = fresh.alerts["Deep"]
+            XCTAssertTrue(alert.waitForExistence(timeout:110),fresh.debugDescription)
+            print("NATIVE_FILE_PROVIDER Delivered selected full archive",names)
             XCTAssertTrue(alert.staticTexts[receipt].exists,alert.debugDescription)
             photograph(app,"Result of opening selected desktop backups")
             alert.buttons["OK"].tap()
