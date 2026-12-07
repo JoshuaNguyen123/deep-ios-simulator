@@ -53,7 +53,7 @@ struct TodayView: View {
                                          symbol: "play.fill", minutes: 25, calendarEvents: $calendarEvents,
                                          date: timeline.date, headingFocus: $headingFocused) { duration, preferred in
                                 let saved = store.change {
-                                    $0.addTask(title: quickTitle, minutes: preferred ?? 25, steps: [], startImmediately: true,
+                                    $0.addTask(title: TaskDraft(quickTitle).title, minutes: preferred ?? 25, steps: [], startImmediately: true,
                                                initialBlockMinutes: duration, now: .now)
                                 }
                                 if saved, store.journal.active != nil { quickTitle = ""; tab = .focus }
@@ -175,7 +175,7 @@ private struct TodayFeature: View {
     @State private var customDuration = false
 
     var body: some View {
-        let duration = chosenMinutes ?? minutes
+        let duration = chosenMinutes ?? draft.flatMap { TaskDraft($0.wrappedValue).minutes } ?? minutes
         let canStart = draft.map { !$0.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? true
         let sky: CGFloat = typeSize.isAccessibilitySize || verticalSize == .compact ? 36 : 96
         VStack(alignment: .leading, spacing: 0) {
@@ -184,14 +184,15 @@ private struct TodayFeature: View {
                 .accessibilityAddTraits(.isHeader).accessibilityFocused(headingFocus)
                 .accessibilityIdentifier("today.heading")
             if let draft {
-                TextField("Task name", text: draft, prompt: Text("Task name").foregroundColor(.white.opacity(0.75)))
+                TextField("Task name", text: draft, prompt: Text("e.g. Write outline 25m").foregroundColor(.white.opacity(0.75)))
                     .font(.body).tint(.white)
                     .padding(.horizontal, 12).frame(minHeight: 44)
                     .background(.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
                     .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(.white.opacity(0.35)).allowsHitTesting(false) }
                     .padding(.top, 12)
                     .submitLabel(.go).onSubmit { if canStart { action(duration, duration) } }
-                    .accessibilityLabel("Task name").accessibilityIdentifier("today.quickTitle")
+                    .accessibilityLabel("Task name").accessibilityHint("You can end the title with a duration, such as 25m.")
+                    .accessibilityIdentifier("today.quickTitle")
             }
             if let note {
                 Text(note).font(.subheadline).padding(.top, 6)
@@ -317,7 +318,7 @@ struct AddTaskView: View {
     @EnvironmentObject private var store: JournalStore
     @State private var title: String
     let onAdd: () -> Void
-    @State private var minutes = 25
+    @State private var chosenMinutes: Int?
     @State private var steps = ""
     @State private var destination: TaskDestination
     let isJot: Bool
@@ -360,9 +361,12 @@ struct AddTaskView: View {
         }
     }
 
+    private var parsed: TaskDraft { TaskDraft(title) }
+    private var minutes: Int { chosenMinutes ?? parsed.minutes ?? 25 }
+
     private var focusTime: some View {
         LabeledContent("Focus time") {
-            TextField("Minutes", value: $minutes, format: .number)
+            TextField("Minutes", value: Binding(get: { minutes }, set: { chosenMinutes = $0 }), format: .number)
                 .keyboardType(.numberPad).multilineTextAlignment(.trailing).frame(width: 60)
             Text("min").foregroundStyle(.secondary)
         }
@@ -379,7 +383,7 @@ struct AddTaskView: View {
 
     private func add() {
         guard canAdd else { return }
-        if store.change({ $0.addTask(title: title, minutes: minutes, steps: steps.components(separatedBy: .newlines),
+        if store.change({ $0.addTask(title: parsed.title, minutes: minutes, steps: steps.components(separatedBy: .newlines),
                                      destination: destination, selectForFocus: !isJot, now: .now) }) {
             title = ""
             onAdd()

@@ -117,7 +117,7 @@ struct FocusInsights {
             } else {
                 while date < bounds.end {
                     let sum = sums[date] ?? (seconds: 0, sessions: 0)
-                timeline.append(Bucket(date: date, seconds: sum.seconds, sessionCount: sum.sessions))
+                    timeline.append(Bucket(date: date, seconds: sum.seconds, sessionCount: sum.sessions))
                     guard let next = calendar.date(byAdding: unit, value: 1, to: date), next > date else { break }
                     date = next
                 }

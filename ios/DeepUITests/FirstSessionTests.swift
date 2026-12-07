@@ -251,8 +251,10 @@ final class FirstSessionTests: XCTestCase {
             for _ in 0..<3 where !files.exists || !files.isHittable { app.swipeUp() }
             XCTAssertTrue(files.waitForExistence(timeout: 8))
             files.tap()
-            let save = app.buttons["Save"].firstMatch
-            XCTAssertTrue(save.waitForExistence(timeout: 10))
+            // Files starts its own document-picker service on first use.
+            let picker = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"]
+            let save = picker.buttons["Save"]
+            XCTAssertTrue(save.waitForExistence(timeout: 45))
             photograph(app, "Save the dated focus card in Files")
             save.tap()
             let replace = app.alerts.buttons["Replace"]
@@ -262,22 +264,6 @@ final class FirstSessionTests: XCTestCase {
         #endif
         app.navigationBars["Share focus"].buttons["Done"].tap()
         XCTAssertTrue(app.navigationBars["Insights"].waitForExistence(timeout: 5))
-    }
-
-    func testAuditInsightsAndShareWithSystemAccessibilityChecks() throws {
-        let yesterday = Int(Date().addingTimeInterval(-86_400).timeIntervalSince1970 * 1000)
-        let backup = """
-        {"version":3,"dailyItems":[],"sessions":[{"id":"audit","task":"Writing — First chapter","startedAt":\(yesterday),"durationSeconds":2400}]}
-        """
-        let app = launch(backup: backup)
-        app.tabBars.buttons["History"].tap()
-        app.buttons["history.insights"].tap()
-        XCTAssertTrue(app.buttons["insights.share"].waitForExistence(timeout: 8))
-        continueAfterFailure = true
-        try app.performAccessibilityAudit(for: [.contrast, .hitRegion, .textClipped, .sufficientElementDescription])
-        app.buttons["insights.share"].tap()
-        XCTAssertTrue(app.buttons["insights.card.share"].waitForExistence(timeout: 8))
-        try app.performAccessibilityAudit(for: [.contrast, .hitRegion, .textClipped, .sufficientElementDescription])
     }
 
     func testHistoryFindsPickupNotesAndFiltersTheTotal() {
@@ -509,7 +495,8 @@ final class FirstSessionTests: XCTestCase {
         XCTAssertFalse(start.isEnabled)
         photograph(app, "First session setup")
         title.tap()
-        title.typeText("Revise the introduction")
+        title.typeText("Revise the introduction 45m")
+        XCTAssertTrue(app.buttons["Start focus, 45 minutes"].waitForExistence(timeout: 5))
         app.buttons["session.duration"].tap()
         app.buttons["10 min"].tap()
         let shorter = app.buttons["Start focus, 10 minutes"]
@@ -520,6 +507,17 @@ final class FirstSessionTests: XCTestCase {
         app.terminate()
         app.launch()
         XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
+    }
+
+    func testTypedTargetStartsFromKeyboardWithTheDesktopSubject() {
+        let app = launch()
+        let title = app.textFields["today.quickTitle"]
+        title.tap()
+        title.typeText("Writing — First chapter 45m")
+        XCTAssertTrue(app.buttons["Start focus, 45 minutes"].waitForExistence(timeout: 5))
+        title.typeText("\n")
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Writing — First chapter"].exists)
     }
 
     func testContinueFromYesterdayShowsNoteAndStartsOriginalTask() throws {
@@ -675,7 +673,8 @@ final class FirstSessionTests: XCTestCase {
 
     func testCustomDurationAndChecklistDuringFocus() {
         let app = launch()
-        addTask("Revise the draft", in: app, step: "Check the opening quote")
+        addTask("Revise the draft 1h15", in: app, step: "Check the opening quote")
+        XCTAssertTrue(beginButton(in: app).label.contains("75 minutes"))
         app.buttons["session.duration"].tap()
         app.buttons["Custom duration…"].tap()
         let minutes = app.textFields["custom.minutes"]
@@ -742,38 +741,86 @@ final class FirstSessionTests: XCTestCase {
         XCTAssertTrue(entry.label.contains("Compare both abstracts."))
     }
 
+    func testAuditInsightsAndShareWithSystemAccessibilityChecks() throws {
+        let yesterday = Int(Date().addingTimeInterval(-86_400).timeIntervalSince1970 * 1000)
+        let backup = """
+        {"version":3,"dailyItems":[],"sessions":[{"id":"audit","task":"Writing — First chapter","startedAt":\(yesterday),"durationSeconds":2400}]}
+        """
+        let app = launch(backup: backup)
+        app.tabBars.buttons["History"].tap()
+        app.buttons["history.insights"].tap()
+        XCTAssertTrue(app.buttons["insights.share"].waitForExistence(timeout: 8))
+        continueAfterFailure = true
+        try app.performAccessibilityAudit(for: [.contrast, .hitRegion, .textClipped, .sufficientElementDescription])
+        app.buttons["insights.share"].tap()
+        XCTAssertTrue(app.buttons["insights.card.share"].waitForExistence(timeout: 8))
+        try app.performAccessibilityAudit(for: [.contrast, .hitRegion, .textClipped, .sufficientElementDescription])
+    }
+
     func testFullLengthBackgroundSession() throws {
         guard ProcessInfo.processInfo.environment["DEEP_LONG_FOCUS_TEST"] == "1" else {
-            throw XCTSkip("Run explicitly to exercise a real 25-minute background interval.")
+            throw XCTSkip("Explicit 50-minute simulator acceptance run")
         }
-        executionTimeAllowance = 35 * 60
+        executionTimeAllowance = 65 * 60
+        func waitInRealTime(_ seconds: TimeInterval, _ why: String) {
+            let interval = expectation(description: why)
+            DispatchQueue.global().asyncAfter(deadline: .now() + seconds) { interval.fulfill() }
+            wait(for: [interval], timeout: seconds + 30)
+        }
         let app = launch()
         let title = app.textFields["today.quickTitle"]
         title.tap()
-        title.typeText("Read the methods section")
-        app.buttons["Start focus, 25 minutes"].tap()
-        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 8))
+        title.typeText("Research — Analyze the second experiment 50m")
+        app.buttons["Start focus, 50 minutes"].tap()
+        let pause = app.buttons["Pause"]
+        XCTAssertTrue(pause.waitForExistence(timeout: 10))
+        let started = Date()
+        waitInRealTime(60, "One minute of active work")
+        pause.tap()
+        let countdown = app.descendants(matching: .any)["session.countdown"]
+        let remaining = try XCTUnwrap(countdown.value as? String)
         let settings = switchToSettings()
-
-        let deadline = expectation(description: "An ordinary focus block elapses outside Deep")
-        DispatchQueue.global().asyncAfter(deadline: .now() + 25 * 60 + 3) { deadline.fulfill() }
-        wait(for: [deadline], timeout: 26 * 60)
+        waitInRealTime(180, "Three minutes outside Deep while paused")
         XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 5))
-        app.activate()
+        app.terminate()
+        XCTAssertTrue(app.wait(for: .notRunning, timeout: 5))
+        app.launch()
+        XCTAssertTrue(app.buttons["Resume"].waitForExistence(timeout: 10))
+        XCTAssertEqual(countdown.value as? String, remaining)
+        photograph(app, "Restored pause after three minutes in Settings")
+        app.buttons["Resume"].tap()
+        XCTAssertTrue(pause.waitForExistence(timeout: 5))
+        switchToSettings()
+        app.terminate()
+        XCTAssertTrue(app.wait(for: .notRunning, timeout: 5))
+        waitInRealTime(50 * 60 + 3, "The remaining focus time elapses with the host process terminated")
+        XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 5))
+        XCTAssertTrue(app.wait(for: .notRunning, timeout: 5))
+        app.launch()
         let save = app.buttons["Save for next time"]
         XCTAssertTrue(save.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["25 min"].exists)
-        photograph(app, "Twenty-five minutes after leaving Deep")
+        XCTAssertTrue(app.staticTexts["50 min"].exists)
+        photograph(app, "Recovered 50-minute session after process termination")
+        let field = app.descendants(matching: .any).matching(identifier: "review.nextStep").firstMatch
+        field.tap()
+        field.typeText("Check Table 2 against the original figures.")
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        XCTAssertEqual(field.value as? String, "Check Table 2 against the original figures.")
         save.tap()
         app.tabBars.buttons["History"].tap()
         let rows = app.descendants(matching: .any).matching(identifier: "history.entry")
         XCTAssertEqual(rows.count, 1)
-        XCTAssertTrue(rows.firstMatch.label.contains("Read the methods section"))
-        app.terminate()
-        app.launch()
-        app.tabBars.buttons["History"].tap()
-        XCTAssertEqual(rows.count, 1)
+        XCTAssertTrue(rows.firstMatch.label.contains("Analyze the second experiment"))
+        XCTAssertTrue(rows.firstMatch.label.contains("50 min"))
+        XCTAssertTrue(rows.firstMatch.label.contains("Check Table 2"))
+        let report = XCTAttachment(string: "Elapsed wall-clock seconds: " + String(Date().timeIntervalSince(started)) + ". Paused timer: " + remaining)
+        report.name = "Elapsed time and restored pause"
+        report.lifetime = .keepAlways
+        add(report)
     }
+
 
     func testScheduleAndCancelPickupReminder() {
         let app = launch()
