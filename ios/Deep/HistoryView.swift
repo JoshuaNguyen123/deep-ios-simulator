@@ -90,7 +90,7 @@ struct HistoryView: View {
                 }
             }
         }
-        .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.data], allowsMultipleSelection: true) { result in
+        .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.json], allowsMultipleSelection: true) { result in
             switch result {
             case let .success(urls):
                 Task { await store.importBackups(urls) }

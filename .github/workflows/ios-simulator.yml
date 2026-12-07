@@ -1,4 +1,4 @@
-name: Identify the native document types and test selection with a generic file type
+name: Package the current iPhone binary and open its genuine dashboard from an installed desktop journal
 on:
   push:
     branches: [deep/qa-interrupted-session]
@@ -10,52 +10,50 @@ jobs:
     timeout-minutes: 78
     steps:
       - uses: actions/checkout@v4
-      - name: Build the iPhone app and its WidgetKit extension
+      - name: Build a universal simulator app with the newest installed SDK
         id: build
         run: |
-          device=$(xcrun simctl list devices available -j | jq -er '[.devices | to_entries[] | select(.key | contains("iOS-18-")) | .value[] | select(.name == "iPhone SE (3rd generation)")][0].udid')
-          xcrun simctl bootstatus "$device" -b > "$RUNNER_TEMP/boot.log" 2>&1 &
-          boot_pid=$!
-          xcodebuild -quiet build-for-testing -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$device" -derivedDataPath "$RUNNER_TEMP/Pickup" ONLY_ACTIVE_ARCH=YES
-          wait "$boot_pid"
-          xcrun simctl ui "$device" appearance light
-          app="$RUNNER_TEMP/Pickup/Build/Products/Debug-iphonesimulator/Deep.app"
-          xcrun simctl install "$device" "$app"
-          echo "DEVICE=$device" >> "$GITHUB_ENV"
-      - name: Prepare the original desktop export using the public iOS file-sharing API
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        id: library
-        run: bash .github/scripts/install-transfer-library.sh "$DEVICE"
-      - name: Select a starter and two overlapping backups using Apple’s native Open button
-        if: ${{ !cancelled() && steps.library.outcome == 'success' }}
-        run: |
-          code=0
-          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/Pickup" -parallel-testing-enabled NO -only-testing:DeepUITests/FirstSessionTests/testSelectDesktopBackupsTogetherUsingTheAppleOpenButton -resultBundlePath "$RUNNER_TEMP/Multiple.xcresult" || code=$?
-          data=$(xcrun simctl get_app_container "$DEVICE" com.example.DeepFocus data)
-          python3 - "$data" "$code" <<'PYRECEIPT'
+          chosen=$(python3 - <<'PYXCODE'
           from pathlib import Path
-          import sys,json
-          root=Path(sys.argv[1])
-          receipts=[]
-          for f in root.rglob("journal.json"):
-              j=json.loads(f.read_text());e=next((x for x in j.get("sessions",[]) if x["id"]=="desk-0"),{})
-              if e: receipts.append((len(j["sessions"]),e.get("note"),e.get("desktopContext")))
-          print("MULTIPLE_DOCUMENT_RECEIPTS",receipts)
-          if sys.argv[2]=="0": assert (8,"Carry the margin note.",{"mood":7,"interruptions":0}) in receipts
-          PYRECEIPT
-          exit "$code"
-      - name: Read the native file selection and import receipts
-        if: ${{ !cancelled() && steps.library.outcome == 'success' }}
-        run: |
-          xcrun simctl spawn "$DEVICE" log show --last 45m --style compact --predicate 'eventMessage CONTAINS "DEEP_FILE_KIND"' | tail -120
-          for suite in Multiple; do
-            if [[ -d "$RUNNER_TEMP/$suite.xcresult" ]]; then
-              xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$suite.xcresult" --output-path "$RUNNER_TEMP/$suite-screenshots"
-            fi
-          done
+          import plistlib,re
+          versions=[]
+          for path in Path("/Applications").glob("Xcode*.app"):
+              try:
+                  version=plistlib.load((path/"Contents/Info.plist").open("rb"))["CFBundleShortVersionString"]
+                  values=tuple(map(int,re.findall(r"\d+",version)[:3]))
+                  if "beta" not in path.name.lower():versions.append((values,path))
+              except (FileNotFoundError,KeyError): pass
+          print(max(versions)[1]/"Contents/Developer")
+          PYXCODE
+          )
+          export DEVELOPER_DIR="$chosen"
+          echo "DEVELOPER_DIR=$chosen" >> "$GITHUB_ENV"
+          xcodebuild -version
+          xcrun --sdk iphonesimulator --show-sdk-version
+          xcodebuild -quiet build -project ios/Deep.xcodeproj -scheme Deep -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/Current" ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO
+          bash .github/scripts/check-focus-bundle.sh "$RUNNER_TEMP/Current" Debug
+          app="$RUNNER_TEMP/Current/Build/Products/Debug-iphonesimulator/Deep.app"
+          for binary in Deep Deep.debug.dylib PlugIns/DeepFocusMonitor.appex/DeepFocusMonitor PlugIns/DeepLockScreen.appex/DeepLockScreen; do xcrun lipo "$app/$binary" -verify_arch arm64 x86_64; done
+          /usr/libexec/PlistBuddy -c 'Print :DTSDKName' "$app/Info.plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDocumentTypes:0:LSItemContentTypes:0' "$app/Info.plist")" = public.json
+          ditto -c -k --keepParent "$app" "$RUNNER_TEMP/Deep-Simulator.zip"
+          shasum -a 256 "$RUNNER_TEMP/Deep-Simulator.zip"
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() && steps.library.outcome == 'success' }}
         with:
-          name: Native-document-type-selection
-          path: |
-            ${{ runner.temp }}/Multiple-screenshots
+          name: Deep-current-universal-simulator-with-desktop-backups
+          path: ${{ runner.temp }}/Deep-Simulator.zip
+          if-no-files-found: error
+      - name: Verify the journal and receipt count for overlapping archives on Apple Foundation
+        run: swift test --package-path ios
+      - name: Install the downloaded binary on a real simulator runtime and launch
+        run: |
+          device=$(xcrun simctl list devices available -j | jq -er '[.devices | to_entries[] | select(.key | contains("iOS-")) | .value[] | select(.name | test("iPhone (17|16|15|SE)"))] | last.udid')
+          xcrun simctl bootstatus "$device" -b
+          mkdir "$RUNNER_TEMP/From-package"
+          ditto -x -k "$RUNNER_TEMP/Deep-Simulator.zip" "$RUNNER_TEMP/From-package"
+          app="$RUNNER_TEMP/From-package/Deep.app"
+          xcrun simctl install "$device" "$app"
+          installed=$(xcrun simctl get_app_container "$device" com.example.DeepFocus app)
+          cmp "$app/Deep.debug.dylib" "$installed/Deep.debug.dylib"
+          xcrun simctl launch "$device" com.example.DeepFocus
+          echo "RELEASE_PACKAGE Installed and launched the exact universal archive with its alternate JSON document handler."

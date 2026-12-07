@@ -555,6 +555,27 @@ final class FocusInsightsTests: XCTestCase {
         XCTAssertFalse(share.summary.localizedCaseInsensitiveContains("interruption"))
     }
 
+    func testOverlappingBackupsCountEachChangedSessionOnlyOnce() throws {
+        let base = #"{"id":"page","task":"Revision","startedAt":1000,"durationSeconds":300"#
+        func backup(_ fields: String) -> Data {
+            Data((#"{"version":3,"dailyItems":[],"sessions":["# + base + fields + "}]}").utf8)
+        }
+        var journal = Journal()
+        let added = try journal.importDesktop(backup(""))
+        let mood = try journal.importDesktop(backup(#","mood":8"#))
+        let interruptions = try journal.importDesktop(backup(#","interruptions":2"#))
+
+        var updating = DesktopImportResult()
+        updating.include(mood)
+        updating.include(interruptions)
+        XCTAssertEqual(updating.message, "Updated desktop details for 1 saved session.")
+
+        var restoring = added
+        restoring.include(updating)
+        XCTAssertEqual(restoring.message, "Added 1 focus session.")
+        XCTAssertEqual(journal.sessions.first?.desktopContext, DesktopSessionContext(mood: 8, interruptions: 2))
+    }
+
     func testPreparingAnImportKeepsTheSourceAndEncodesOnlyAnActualChange() throws {
         let data = Data(#"{"version":3,"dailyItems":[],"sessions":[{"id":"desktop","task":"Research","startedAt":1741615200000,"durationSeconds":600,"mood":7}]}"#.utf8)
         let original = Journal()

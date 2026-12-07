@@ -76,17 +76,23 @@ enum BackupError: LocalizedError {
 }
 
 struct DesktopImportResult {
-    var tasks = 0
-    var sessions = 0
-    var updatedSessions = 0
-    var updatedTasks = 0
+    fileprivate var addedTaskIDs: Set<String> = []
+    fileprivate var addedSessionIDs: Set<String> = []
+    fileprivate var updatedTaskIDs: Set<String> = []
+    fileprivate var updatedSessionIDs: Set<String> = []
+    var tasks: Int { addedTaskIDs.count }
+    var sessions: Int { addedSessionIDs.count }
+    var updatedTasks: Int { updatedTaskIDs.count }
+    var updatedSessions: Int { updatedSessionIDs.count }
     var hasChanges: Bool { tasks > 0 || sessions > 0 || updatedSessions > 0 || updatedTasks > 0 }
 
     mutating func include(_ other: Self) {
-        tasks += other.tasks
-        sessions += other.sessions
-        updatedSessions += other.updatedSessions
-        updatedTasks += other.updatedTasks
+        addedTaskIDs.formUnion(other.addedTaskIDs)
+        addedSessionIDs.formUnion(other.addedSessionIDs)
+        updatedTaskIDs.formUnion(other.updatedTaskIDs)
+        updatedSessionIDs.formUnion(other.updatedSessionIDs)
+        updatedTaskIDs.subtract(addedTaskIDs)
+        updatedSessionIDs.subtract(addedSessionIDs)
     }
 
     var message: String {
@@ -185,7 +191,9 @@ extension Journal {
         for (index, id) in routineIDs { tasks[index].routineID = id }
         tasks.append(contentsOf: incomingTasks)
         sessions.append(contentsOf: incomingSessions)
-        return DesktopImportResult(tasks: incomingTasks.count, sessions: incomingSessions.count,
-                                   updatedSessions: updated.count, updatedTasks: routineIDs.count)
+        return DesktopImportResult(addedTaskIDs: Set(incomingTasks.map(\.id)),
+                                   addedSessionIDs: Set(incomingSessions.map(\.id)),
+                                   updatedTaskIDs: Set(routineIDs.keys.map { tasks[$0].id }),
+                                   updatedSessionIDs: Set(updated.map { sessions[$0].id }))
     }
 }
