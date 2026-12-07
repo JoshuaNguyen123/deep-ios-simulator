@@ -232,7 +232,12 @@ struct RootView: View {
         navigation
             .onAppear {
                 if !opened {
-                    if store.journal.active != nil { tab = .focus }
+                    if store.journal.active != nil {
+                        tab = .focus
+                    } else if let id = InterruptedHistoryEdit.entry(in: store.journal) {
+                        tab = .history
+                        historyPath = [id]
+                    }
                     opened = true
                 }
                 reconcile()

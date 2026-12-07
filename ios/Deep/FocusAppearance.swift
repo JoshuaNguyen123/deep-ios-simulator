@@ -6,6 +6,8 @@ enum FocusStyle {
                                 highLight: 0x723A22, highDark: 0xFFCEAD)
     static let supportingText = Color.primary.opacity(0.72)
     static let slate = adaptive(light: 0x526E82, dark: 0x96ACBD)
+    static let filledSlate = adaptive(light: 0x526E82, dark: 0x526E82,
+                                      highLight: 0x3F586B, highDark: 0x4B6579)
     static let night = Color(red: 0.045, green: 0.095, blue: 0.148)
 
     private static func adaptive(light: Int, dark: Int, highLight: Int? = nil, highDark: Int? = nil) -> Color {
@@ -55,7 +57,11 @@ extension View {
     @ViewBuilder
     func nativeActionStyle(prominent: Bool = false) -> some View {
         let bordered = Group {
-            if prominent { self.buttonStyle(.borderedProminent) } else { self.buttonStyle(.bordered) }
+            if prominent {
+                self.buttonStyle(.borderedProminent).tint(FocusStyle.filledSlate)
+            } else {
+                self.buttonStyle(.bordered)
+            }
         }
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {

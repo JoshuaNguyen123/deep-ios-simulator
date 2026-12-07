@@ -52,10 +52,16 @@ struct FocusInsights {
     }
 
     struct Group: Identifiable {
+        enum TaskContext: Equatable {
+            case subject(String)
+            case lastSession(Date)
+        }
+
         let id: String
         let name: String
         let entries: [FocusEntry]
         let seconds: Int
+        var taskContext: TaskContext?
     }
 
     struct HourContribution: Identifiable {
@@ -167,6 +173,7 @@ struct FocusInsights {
     let estimatedSessions: Int
     let timerStretches: StretchSummary?
     let desktopPatterns: DesktopPatterns?
+    let taskPace: TaskPace?
     let hourly: [Int]
     let hoursByWeekday: [[Int]]
     let typicalStart: Int?
@@ -185,7 +192,7 @@ struct FocusInsights {
     var perActiveDay: Int { activeDays == 0 ? 0 : Int((Double(seconds) / Double(activeDays)).rounded()) }
     var longest: Int { entries.map(\.seconds).max() ?? 0 }
 
-    init(entries source: [FocusEntry], period: InsightPeriod, now: Date, calendar: Calendar) {
+    init(entries source: [FocusEntry], tasks plannedTasks: [FocusTask] = [], period: InsightPeriod, now: Date, calendar: Calendar) {
         // The desktop dashboard and History assign a saved block to its local start day.
         let valid = source.filter { $0.seconds > 0 && $0.startedAt <= now }
         let recordedDates = valid.map(\.startedAt)
@@ -201,6 +208,9 @@ struct FocusInsights {
         let bounds = period.bounds(ending: now, first: recordedDates.min(), calendar: calendar)
         firstDay = bounds.start
         lastDay = max(bounds.start, calendar.startOfDay(for: bounds.end.addingTimeInterval(-1)))
+        taskPace = bounds.start < bounds.end
+            ? TaskPace(tasks: plannedTasks, recorded: valid, firstDay: period == .all ? nil : firstDay,
+                       lastDay: lastDay, zone: calendar.timeZone) : nil
         let selected = valid.filter { $0.startedAt >= bounds.start && $0.startedAt < bounds.end }
             .sorted { $0.startedAt > $1.startedAt }
         entries = selected
@@ -332,8 +342,7 @@ struct FocusInsights {
         }
 
         // IDs keep same-named tasks distinct. Old unlinked blocks are grouped by their recorded title.
-        tasks = Self.groups(selected, key: { $0.taskID.map { "id:" + $0 } ?? "name:" + $0.title.lowercased() },
-                            name: { $0.title })
+        tasks = Self.taskGroups(selected)
         let groupedSubjects = Self.groups(selected, key: { $0.insightSubject.map { "subject:" + $0.lowercased() } ?? "none" },
                                           name: { $0.insightSubject ?? "No subject" })
         subjects = groupedSubjects.contains { $0.id != "none" } ? groupedSubjects : []
@@ -366,6 +375,36 @@ struct FocusInsights {
         let sorted = values.sorted()
         guard !sorted.isEmpty else { return nil }
         return (sorted[(sorted.count - 1) / 2] + sorted[sorted.count / 2]) / 2
+    }
+
+    private static func taskGroups(_ entries: [FocusEntry]) -> [Group] {
+        let result = groups(entries, key: { $0.taskID.map { "id:" + $0 } ?? "name:" + $0.title.lowercased() },
+                            name: { $0.title })
+        return distinguishingSameNamedTasks(result)
+    }
+
+    static func distinguishingSameNamedTasks(_ groups: [Group]) -> [Group] {
+        var result = groups
+        let byTitle = Dictionary(grouping: result.indices, by: { result[$0].name.lowercased() })
+        for indices in byTitle.values where indices.count > 1 {
+            var subjects: [Int: String] = [:]
+            for index in indices {
+                let records = result[index].entries
+                if let subject = records.first?.insightSubject,
+                   records.dropFirst().allSatisfy({ $0.insightSubject?.caseInsensitiveCompare(subject) == .orderedSame }) {
+                    subjects[index] = subject
+                }
+            }
+            let bySubject = Dictionary(grouping: subjects.values, by: { $0.lowercased() })
+            for index in indices {
+                if let subject = subjects[index], bySubject[subject.lowercased()]?.count == 1 {
+                    result[index].taskContext = .subject(subject)
+                } else if let latest = result[index].entries.first {
+                    result[index].taskContext = .lastSession(latest.startedAt)
+                }
+            }
+        }
+        return result
     }
 
     private static func groups(_ entries: [FocusEntry], key: (FocusEntry) -> String,
