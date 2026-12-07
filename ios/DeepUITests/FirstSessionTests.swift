@@ -385,6 +385,56 @@ final class FirstSessionTests: XCTestCase {
         photograph(app, "Resumed the exact writing note from the delivered notification")
     }
 
+    func testOpenTwoDesktopBackupsFromAnotherAppThroughTheNativeOpenInMenu() throws {
+        let app = XCUIApplication()
+        app.launch()
+        app.terminate()
+        let library = XCUIApplication(bundleIdentifier: "org.example.deepqa.TransferLibrary")
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        func open(_ name: String, receipt: String) throws {
+            library.activate()
+            let button = library.buttons["Open " + name]
+            XCTAssertTrue(button.waitForExistence(timeout: 15),library.debugDescription)
+            button.tap()
+            let match = NSPredicate(format:"label ==[c] %@ OR label ==[c] %@ OR label ==[c] %@", "Deep", "Open in Deep", "Copy to Deep")
+            func deepChoice() -> XCUIElement? {
+                for owner in [library,system] {
+                    let result = owner.descendants(matching:.any).matching(match).allElementsBoundByIndex.first { $0.isHittable }
+                    if let result { return result }
+                }
+                return nil
+            }
+            let activities = XCTNSPredicateExpectation(predicate:NSPredicate { _,_ in deepChoice() != nil },object:nil)
+            if XCTWaiter.wait(for:[activities],timeout:5) != .completed {
+                let more = library.buttons.matching(NSPredicate(format:"label ==[c] %@", "More")).firstMatch
+                if more.isHittable { more.tap() }
+            }
+            let select = try XCTUnwrap(deepChoice(),library.debugDescription + "\n" + system.debugDescription)
+            photograph(library,"Choose Deep in Apple’s document handoff")
+            select.tap()
+            XCTAssertTrue(app.wait(for:.runningForeground,timeout:18))
+            let result = app.alerts["Deep"]
+            XCTAssertTrue(result.waitForExistence(timeout:20),app.debugDescription)
+            XCTAssertTrue(result.staticTexts[receipt].exists,result.debugDescription)
+            photograph(app,"Desktop backup received from the system — " + name)
+            result.buttons["OK"].tap()
+            XCTAssertTrue(app.navigationBars["History"].waitForExistence(timeout:6))
+        }
+        try open("Deep starter", receipt:"Added 1 focus session.")
+        let first = app.descendants(matching:.any).matching(identifier:"history.entry").firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout:6))
+        first.tap()
+        let text = app.descendants(matching:.any).matching(identifier:"history.note").firstMatch
+        text.tap()
+        text.typeText("Carry the margin note.")
+        app.navigationBars.buttons["Save"].tap()
+        app.terminate()
+        try open("Deep research archive", receipt:"Added 7 focus sessions. Updated desktop details for 1 saved session.")
+        app.terminate()
+        try open("Deep research archive", receipt:"Your journal is up to date with this backup.")
+        XCTAssertGreaterThan(app.buttons.matching(identifier:"history.entry").count,1)
+    }
+
     func testChooseCopySavedByAppleFilesAndReopenFromRecents() throws {
         let library = XCUIApplication(bundleIdentifier: "org.example.deepqa.TransferLibrary")
         library.launch()

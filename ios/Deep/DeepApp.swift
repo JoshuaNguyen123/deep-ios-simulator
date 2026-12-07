@@ -10,6 +10,7 @@ final class JournalStore: ObservableObject {
     @Published private(set) var loadFailed = false
     @Published private(set) var importing = false
     @Published var message: String?
+    private var pendingBackups: [URL] = []
     private let file: JournalFile
 
     init() {
@@ -73,13 +74,20 @@ final class JournalStore: ObservableObject {
     }
 
     func importBackup(_ url: URL) async {
-        NSLog("DEEP_FILE_DIAG import starting %@ busy %d failed %d", url.lastPathComponent, importing, loadFailed)
-        guard !importing, !loadFailed else { return }
+        guard !loadFailed else { return }
+        pendingBackups.append(url)
+        guard !importing else { return }
         importing = true
         defer { importing = false }
+        while !pendingBackups.isEmpty {
+            let next = pendingBackups.removeFirst()
+            await mergeBackup(next)
+        }
+    }
+
+    private func mergeBackup(_ url: URL) async {
         do {
             let data = try await Task.detached(priority: .userInitiated) { try Self.readBackup(url) }.value
-            NSLog("DEEP_FILE_DIAG archive read %d", data.count)
             while !loadFailed && !Task.isCancelled {
                 let original = journal
                 let prepared = try await Task.detached(priority: .userInitiated) { try original.preparingDesktopImport(data) }.value
@@ -87,10 +95,11 @@ final class JournalStore: ObservableObject {
                 // A note, timer or plan can change while a large desktop journal is being prepared.
                 guard journal == original else { continue }
                 if let encoded = prepared.encoded { try commit(prepared.journal, encoded: encoded) }
-                NSLog("DEEP_FILE_DIAG imported %@", prepared.result.message)
                 message = prepared.result.message
                 return
             }
+        } catch is DecodingError {
+            message = "Choose a JSON backup exported from Deep on your computer."
         } catch {
             message = error.localizedDescription
         }
@@ -98,7 +107,6 @@ final class JournalStore: ObservableObject {
 
     private nonisolated static func readBackup(_ url: URL) throws -> Data {
         let scoped = url.startAccessingSecurityScopedResource()
-        NSLog("DEEP_FILE_DIAG security scope %d", scoped)
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         var error: NSError?
         var result: Result<Data, Error>?
@@ -222,7 +230,7 @@ struct RootView: View {
             .onChange(of: notifications.openedPickupID) { _, _ in openPendingPickup() }
             .onChange(of: pickupEntries) { _, _ in syncPickups() }
             .onChange(of: store.loadFailed) { _, failed in
-                if !failed { syncPickups(); openPendingSession(); openPendingPickup() }
+                if !failed { syncPickups(); openPendingSession(); openPendingPickup(); openPendingURL() }
             }
             .sheet(item: $linkedTask) { task in
                 TaskDetailsSheet(taskID: task.id, openFocus: {
@@ -314,6 +322,12 @@ struct RootView: View {
         // Cold launches may deliver a link before the window can present a sheet.
         guard opened, scenePhase == .active, !store.loadFailed, let url = incomingURL else { return }
         incomingURL = nil
+        if url.isFileURL {
+            linkedTask = nil
+            tab = .history
+            Task { await store.importBackup(url) }
+            return
+        }
         if url == FocusActivity.openFocus {
             linkedTask = nil
             tab = store.journal.active == nil ? .today : .focus

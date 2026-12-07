@@ -6,6 +6,31 @@ bundle="$dir/Library.app"
 mkdir -p "$bundle"
 cat > "$dir/Library.swift" <<'SWIFT'
 import SwiftUI
+struct OpenInButton: UIViewControllerRepresentable {
+    let name: String
+    final class Presenter: UIViewController {
+        let name: String
+        var sending: UIDocumentInteractionController?
+        init(_ name: String) { self.name=name; super.init(nibName:nil,bundle:nil) }
+        required init?(coder: NSCoder) { fatalError() }
+        override func loadView() {
+            let button = UIButton(type:.system)
+            button.setTitle("Open " + name, for:.normal)
+            button.addTarget(self,action:#selector(offer),for:.touchUpInside)
+            view = button
+        }
+        @objc func offer() {
+            let url = Bundle.main.url(forResource:name, withExtension:"json")!
+            let docs = UIDocumentInteractionController(url:url)
+            docs.uti = "public.json"
+            sending = docs
+            docs.presentOpenInMenu(from:view.bounds,in:view,animated:true)
+        }
+    }
+    func makeUIViewController(context:Context) -> Presenter { Presenter(name) }
+    func updateUIViewController(_ controller:Presenter,context:Context) { }
+}
+
 struct ExportDocument: Identifiable {
     let url: URL
     var id: URL { url }
@@ -26,6 +51,7 @@ struct SaveBackup: UIViewControllerRepresentable {
             VStack(spacing: 24) {
                 Text(status)
                 ForEach(names, id: \.self) { name in
+                    OpenInButton(name:name).frame(height:44)
                     Button("Save " + name) {
                         let temp = FileManager.default.temporaryDirectory.appendingPathComponent("Saved " + name + ".json")
                         let source = Bundle.main.url(forResource: name, withExtension: "json")!
