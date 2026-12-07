@@ -152,6 +152,7 @@ struct FocusInsights {
 
     let yearCalendar: YearCalendar?
     let availableYears: [Date]
+    let latestSessionDate: Date?
     let firstDay: Date
     let lastDay: Date
     let entries: [FocusEntry]
@@ -187,6 +188,8 @@ struct FocusInsights {
     init(entries source: [FocusEntry], period: InsightPeriod, now: Date, calendar: Calendar) {
         // The desktop dashboard and History assign a saved block to its local start day.
         let valid = source.filter { $0.seconds > 0 && $0.startedAt <= now }
+        let recordedDates = valid.map(\.startedAt)
+        latestSessionDate = recordedDates.max()
         var year = calendar.dateInterval(of: .year, for: now)!
         var years = Set([year.start])
         for entry in valid where entry.startedAt < year.start || entry.startedAt >= year.end {
@@ -195,7 +198,7 @@ struct FocusInsights {
             years.insert(year.start)
         }
         availableYears = years.sorted(by: >)
-        let bounds = period.bounds(ending: now, first: valid.map(\.startedAt).min(), calendar: calendar)
+        let bounds = period.bounds(ending: now, first: recordedDates.min(), calendar: calendar)
         firstDay = bounds.start
         lastDay = max(bounds.start, calendar.startOfDay(for: bounds.end.addingTimeInterval(-1)))
         let selected = valid.filter { $0.startedAt >= bounds.start && $0.startedAt < bounds.end }
@@ -436,18 +439,21 @@ struct FocusShareReport: Identifiable {
         activeDays = report.activeDays
         dayCount = report.dayCount
         longest = report.longest
-        let countStyle = IntegerFormatStyle<Int>(locale: dates.locale)
+        let numbers = NumberFormatter()
+        numbers.locale = dates.locale
+        numbers.numberStyle = .decimal
+        func count(_ value: Int) -> String { numbers.string(from: NSNumber(value: value)) ?? String(value) }
         var lines = [
             "Deep · \(dateRange)",
             "Focus time · \(formatDuration(seconds))",
-            "Sessions · \(sessions.formatted(countStyle))",
-            "Active days · \(activeDays.formatted(countStyle)) of \(dayCount.formatted(countStyle))",
+            "Sessions · \(count(sessions))",
+            "Active days · \(count(activeDays)) of \(count(dayCount))",
             "Average session · \(formatDuration(report.averageBlock))",
             "Longest session · \(formatDuration(longest))",
             "Per active day · \(formatDuration(report.perActiveDay))"
         ]
         if report.knownTargets > 0 {
-            lines.append("Ran to target · \(report.reachedTarget.formatted(countStyle)) of \(report.knownTargets.formatted(countStyle))")
+            lines.append("Ran to target · \(count(report.reachedTarget)) of \(count(report.knownTargets))")
         }
         if let peak = report.yearCalendar?.secondsByDay.max() {
             lines.append("Most in a day · \(formatDuration(peak))")

@@ -1,5 +1,7 @@
+import Accessibility
 import Charts
 import SwiftUI
+import UIKit
 
 private extension InsightPeriod {
     func title(calendar: Calendar) -> String {
@@ -30,6 +32,7 @@ struct FocusInsightsView: View {
     @State private var report: FocusInsights?
     @State private var loadedPeriod: InsightPeriod?
     @State private var dateDestination: InsightDateDestination?
+    @State private var dateReport: (report: FocusInsights, calendar: Calendar)?
 
     private struct ReportKey: Equatable {
         let entries: [FocusEntry]
@@ -62,9 +65,13 @@ struct FocusInsightsView: View {
                 }
             }
             .navigationDestination(item: $dateDestination) { destination in
-                if let report {
-                    InsightDateList(report: report, calendar: calendar, destination: destination, openFocus: openFocus)
+                if let dateReport {
+                    InsightDateList(report: dateReport.report, calendar: dateReport.calendar,
+                                    destination: destination, openFocus: openFocus)
                 }
+            }
+            .onChange(of: dateDestination) { _, destination in
+                if destination == nil { dateReport = nil }
             }
             .navigationTitle("Insights")
             .navigationBarTitleDisplayMode(.inline)
@@ -120,16 +127,41 @@ struct FocusInsightsView: View {
                             .accessibilityIdentifier("insights.comparison")
                     }
                     if !report.entries.isEmpty {
-                        InsightTimeline(report: report, calendar: calendar) { dateDestination = $0 }.id(period)
+                        InsightTimeline(report: report, calendar: calendar) { destination in
+                            // Keep the source rows the reader opened while the rolling report advances at midnight.
+                            dateReport = (report, calendar)
+                            dateDestination = destination
+                        }.id(period)
                             .padding(.top, 5)
                     }
                 }
                 .padding(.vertical, 6)
             }
             if report.entries.isEmpty {
-                ContentUnavailableView("No focus time in this period", systemImage: "chart.bar",
-                                       description: Text("Choose another period to see earlier work."))
-                    .listRowBackground(Color.clear)
+                if let date = report.latestSessionDate, let year = calendar.dateInterval(of: .year, for: date) {
+                    Section {
+                        Button { period = .year(year.start) } label: {
+                            HStack(spacing: 10) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("View \(InsightPeriod.yearTitle(containing: date, calendar: calendar))")
+                                        .font(.body.weight(.medium))
+                                    Text("Last session on \(date, format: .dateTime.month(.wide).day().year())")
+                                        .font(.subheadline).foregroundStyle(FocusStyle.supportingText)
+                                }
+                                .fixedSize(horizontal: false, vertical: true)
+                                Spacer(minLength: 0)
+                                Image(systemName: "chevron.forward").font(.footnote.weight(.semibold))
+                                    .accessibilityHidden(true)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .accessibilityIdentifier("insights.lastActiveYear")
+                    }
+                } else {
+                    ContentUnavailableView("No focus time yet", systemImage: "chart.bar",
+                                           description: Text("Save a session with recorded time to see your report."))
+                        .listRowBackground(Color.clear)
+                }
             } else {
                 Section {
                     if typeSize.isAccessibilitySize {
@@ -259,14 +291,15 @@ private struct InsightTimeline: View {
     let report: FocusInsights
     let calendar: Calendar
     let showDates: (InsightDateDestination) -> Void
-    @State private var selection: String?
+    @State private var selectedDate: Date?
     private var selectedIndex: Int? {
-        guard let selection, let index = Int(selection) else { return nil }
-        return report.buckets.indices.contains(index) ? index : nil
+        guard let selectedDate else { return nil }
+        return report.buckets.firstIndex { $0.date == selectedDate }
     }
 
     var body: some View {
         let buckets = report.buckets
+        let highlighted = selectedIndex
         let last = max(0, buckets.count - 1)
         let ticks = Array(Set(typeSize.isAccessibilitySize ? [0, last] : [0, last / 3, 2 * last / 3, last])).sorted()
         let inHours = (buckets.map(\.seconds).max() ?? 0) >= 7200
@@ -277,7 +310,7 @@ private struct InsightTimeline: View {
                         y: .value(unit, Double(bucket.seconds) / (inHours ? 3600 : 60)),
                         width: .ratio(0.68))
                     .cornerRadius(2)
-                    .foregroundStyle(index == selectedIndex ? FocusStyle.metal : FocusStyle.slate)
+                    .foregroundStyle(index == highlighted ? FocusStyle.metal : FocusStyle.slate)
                     .accessibilityLabel(label(bucket.date, compact: false))
                     .accessibilityValue(durationLabel(bucket.seconds))
             }
@@ -293,25 +326,34 @@ private struct InsightTimeline: View {
                 }
             }
             .chartYAxis { AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) }
-            .chartXSelection(value: $selection)
-            .chartGesture { proxy in
-                SpatialTapGesture().onEnded { proxy.selectXValue(at: $0.location.x) }
-                    .simultaneously(with: DragGesture(minimumDistance: 12).onChanged { drag in
-                        if abs(drag.translation.width) > abs(drag.translation.height) {
-                            proxy.selectXValue(at: drag.location.x)
+            .chartOverlay { proxy in
+                GeometryReader { geometry in
+                    if let frame = proxy.plotFrame {
+                        let plot = geometry[frame]
+                        ChartSelectionSurface { x in
+                            let point = min(max(x, 0), max(0, plot.width - 0.5))
+                            if let category = proxy.value(atX: point, as: String.self),
+                               let index = Int(category), buckets.indices.contains(index) {
+                                selectedDate = buckets[index].date
+                            }
                         }
-                    })
+                        .frame(width: plot.width, height: plot.height)
+                        .position(x: plot.midX, y: plot.midY)
+                        .accessibilityHidden(true)
+                    }
+                }
             }
             .frame(height: typeSize.isAccessibilitySize ? 156 : 126)
             .accessibilityLabel("Focused time by \(unitName)")
+            .accessibilityChartDescriptor(FocusTimeChartDescriptor(report: report, calendar: calendar))
             .accessibilityIdentifier("insights.timeline")
-            let selected = selectedIndex.map { buckets[$0] }
+            let selected = highlighted.map { buckets[$0] }
             let layout = typeSize.isAccessibilitySize
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 6))
             layout {
                 if let selected {
                     let value = label(selected.date, compact: false) + " · " + durationLabel(selected.seconds)
-                    Button { selection = nil } label: {
+                    Button { selectedDate = nil } label: {
                         HStack(spacing: 4) {
                             Text(value).fixedSize(horizontal: false, vertical: true)
                             Image(systemName: "xmark.circle.fill").accessibilityHidden(true)
@@ -353,6 +395,52 @@ private struct InsightTimeline: View {
 
 }
 
+private struct ChartSelectionSurface: UIViewRepresentable {
+    let select: (CGFloat) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(select: select) }
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        let coordinator = context.coordinator
+        let tap = UITapGestureRecognizer(target: coordinator, action: #selector(Coordinator.pick(_:)))
+        let pan = UIPanGestureRecognizer(target: coordinator, action: #selector(Coordinator.pick(_:)))
+        pan.maximumNumberOfTouches = 1
+        pan.delegate = coordinator
+        view.addGestureRecognizer(tap)
+        view.addGestureRecognizer(pan)
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {
+        context.coordinator.select = select
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var select: (CGFloat) -> Void
+        init(select: @escaping (CGFloat) -> Void) { self.select = select }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return true }
+            // Let the surrounding native list own a vertical swipe from the first touch.
+            let direction = pan.velocity(in: pan.view)
+            return abs(direction.x) > abs(direction.y)
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+            otherGestureRecognizer is UIPanGestureRecognizer
+        }
+
+        @objc func pick(_ recognizer: UIGestureRecognizer) {
+            switch recognizer.state {
+            case .began, .changed, .ended: select(recognizer.location(in: recognizer.view).x)
+            default: break
+            }
+        }
+    }
+}
+
 private extension FocusInsights {
     func dateLabel(_ date: Date, compact: Bool = false, calendar: Calendar) -> String {
         var format: Date.FormatStyle
@@ -368,6 +456,49 @@ private extension FocusInsights {
         format.timeZone = calendar.timeZone
         let text = date.formatted(format)
         return !compact && bucketUnit == .weekOfYear ? "Week of \(text)" : text
+    }
+}
+
+struct FocusTimeChartDescriptor: AXChartDescriptorRepresentable {
+    let report: FocusInsights
+    let calendar: Calendar
+
+    func makeChartDescriptor() -> AXChartDescriptor {
+        let categories = report.buckets.map { fullDate($0.date) }
+        let dates = AXCategoricalDataAxisDescriptor(title: "Date", categoryOrder: categories)
+        let last = max(1, report.buckets.map(\.seconds).max() ?? 0)
+        let time = AXNumericDataAxisDescriptor(title: "Focused time", range: 0...Double(last), gridlinePositions: []) {
+            Duration.seconds(Int($0.rounded())).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide, maximumUnitCount: 2))
+        }
+        let points = zip(categories, report.buckets).map { date, bucket in
+            let count = bucket.sessionCount
+            let label = count == 1 ? "1 session" : "\(count.formatted()) sessions"
+            return AXDataPoint(x: date, y: Double(bucket.seconds), label: label)
+        }
+        let series = AXDataSeriesDescriptor(name: "Focused time", isContinuous: false, dataPoints: points)
+        let days = report.activeDays == 1 ? "1 active day" : "\(report.activeDays.formatted()) active days"
+        let summary = time.valueDescriptionProvider(Double(report.seconds)) + " across " + days + "."
+        return AXChartDescriptor(title: "Focused time", summary: summary, xAxis: dates, yAxis: time, series: [series])
+    }
+
+    func updateChartDescriptor(_ descriptor: AXChartDescriptor) {
+        let next = makeChartDescriptor()
+        descriptor.summary = next.summary
+        descriptor.xAxis = next.xAxis
+        descriptor.yAxis = next.yAxis
+        descriptor.series = next.series
+    }
+
+    private func fullDate(_ date: Date) -> String {
+        if report.bucketUnit == .year { return InsightPeriod.yearTitle(containing: date, calendar: calendar) }
+        var style: Date.FormatStyle = report.bucketUnit == .month
+            ? .dateTime.month(.wide).year()
+            : .dateTime.weekday(.wide).month(.wide).day().year()
+        style.calendar = calendar
+        style.timeZone = calendar.timeZone
+        style.locale = calendar.locale ?? .current
+        let label = date.formatted(style)
+        return report.bucketUnit == .weekOfYear ? "Week of " + label : label
     }
 }
 

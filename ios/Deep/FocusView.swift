@@ -409,11 +409,12 @@ private struct ReviewSession: View {
                     }
                 }
             } header: {
-                Text("Session complete")
+                Text("Session complete").foregroundStyle(FocusStyle.supportingText)
             }
             Section {
-                if remaining > 0 { Text(remaining == 1 ? "1 step remaining" : "\(remaining) steps remaining").foregroundStyle(.secondary) }
-                TextField("Where to pick up next", text: $note, axis: .vertical)
+                if remaining > 0 { Text(remaining == 1 ? "1 step remaining" : "\(remaining) steps remaining").foregroundStyle(FocusStyle.supportingText) }
+                TextField("Where to pick up next", text: $note,
+                          prompt: Text("Where to pick up next").foregroundColor(FocusStyle.supportingText), axis: .vertical)
                     .lineLimit(1...6)
                     .focused($writingNote)
                     .frame(minHeight: 44, alignment: .leading)
