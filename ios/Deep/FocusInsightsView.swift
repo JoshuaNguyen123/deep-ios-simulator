@@ -20,6 +20,7 @@ struct FocusInsightsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var period: InsightPeriod = .week
+    @State private var shareReport: FocusShareReport?
     @State private var choosingPeriod = false
     @State private var showingMeasures = false
     @State private var report: FocusInsights?
@@ -60,7 +61,9 @@ struct FocusInsightsView: View {
             .toolbar {
                 if let report, loadedPeriod == period, !report.entries.isEmpty {
                     ToolbarItem(placement: .topBarLeading) {
-                        ShareLink(item: summary(report)) {
+                        Button {
+                            shareReport = FocusShareReport(report, calendar: calendar)
+                        } label: {
                             Label("Share focus summary", systemImage: "square.and.arrow.up")
                         }.accessibilityIdentifier("insights.share")
                     }
@@ -69,6 +72,7 @@ struct FocusInsightsView: View {
             }
         }
         .sheet(isPresented: $choosingPeriod) { periodPicker }
+        .sheet(item: $shareReport) { FocusShareView(report: $0) }
     }
 
     private func dashboard(_ report: FocusInsights) -> some View {
@@ -201,24 +205,6 @@ struct FocusInsightsView: View {
             .contentShape(Rectangle())
         }
         .accessibilityAddTraits(item == period ? .isSelected : [])
-    }
-
-    private func summary(_ report: FocusInsights) -> String {
-        var format = Date.FormatStyle.dateTime.month(.abbreviated).day().year()
-        format.timeZone = calendar.timeZone
-        let start = report.firstDay.formatted(format)
-        let end = report.lastDay.formatted(format)
-        var lines = [
-            "Deep · \(start == end ? start : "\(start) – \(end)")",
-            "Focus time · \(durationLabel(report.seconds))",
-            "Sessions · \(report.entries.count)",
-            "Active days · \(report.activeDays) of \(report.dayCount)",
-            "Average session · \(durationLabel(report.averageBlock))",
-            "Longest session · \(durationLabel(report.longest))",
-            "Per active day · \(durationLabel(report.perActiveDay))"
-        ]
-        if report.knownTargets > 0 { lines.append("Ran to target · \(report.reachedTarget) of \(report.knownTargets)") }
-        return lines.joined(separator: "\n")
     }
 
     private func comparison(_ delta: Int) -> String {

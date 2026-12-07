@@ -110,6 +110,25 @@ final class FocusInsightsTests: XCTestCase {
         XCTAssertTrue(FocusInsights(entries: [untagged], period: .week, now: now, calendar: calendar).subjects.isEmpty)
     }
 
+    func testShareReportKeepsExactDatesAndAggregatesWithoutJournalText() {
+        let now = at("2026-03-12T21:00:00Z")
+        var block = entry("private-id", "2026-03-10T09:00:00Z", 1500)
+        block.title = "Private course — Private chapter"
+        block.subject = "Private subject"
+        block.note = "Private pickup note"
+        block.targetSeconds = 1500
+        let report = FocusShareReport(FocusInsights(entries: [block], period: .week, now: now, calendar: calendar),
+                                     calendar: calendar)
+        XCTAssertEqual(report.fileName, "Deep-2026-03-06-2026-03-12.png")
+        XCTAssertEqual(report.totals, [0, 0, 0, 0, 1500, 0, 0])
+        XCTAssertEqual(report.seconds, report.totals.reduce(0, +))
+        XCTAssertEqual(report.sessions, 1)
+        XCTAssertEqual(report.activeDays, 1)
+        XCTAssertEqual(report.dayCount, 7)
+        XCTAssertTrue(report.summary.contains("Ran to target · 1 of 1"))
+        XCTAssertFalse(report.summary.localizedCaseInsensitiveContains("private"))
+    }
+
     func testReimportEnrichesOldHistoryWithoutOverwritingEditedNotes() throws {
         let backup = Data(#"{"version":3,"dailyItems":[],"sessions":[{"id":"a","task":"Research","startedAt":1741615200000,"durationSeconds":600,"targetSeconds":900,"subject":" History ","notes":"Original"}]}"#.utf8)
         var journal = Journal()

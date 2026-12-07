@@ -1,4 +1,4 @@
-name: Verify analytic drill-downs on a compact iPhone
+name: Save Deep’s focus card through Files on a compact iPhone
 on:
   push:
     branches: [deep/qa-interrupted-session]
@@ -22,9 +22,22 @@ jobs:
           app="$RUNNER_TEMP/Pickup/Build/Products/Debug-iphonesimulator/Deep.app"
           xcrun simctl install "$device" "$app"
           echo "DEVICE=$device" >> "$GITHUB_ENV"
-      - name: Exercise History insights and larger text
+      - name: Share the focus card and save its PNG through Files
         run: |
-          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/Pickup" -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 200 -only-testing:DeepUITests/FirstSessionTests/testInsightsRangesPatternsAndTaskDrillDown -resultBundlePath "$RUNNER_TEMP/Insights.xcresult"
+          TEST_RUNNER_DEEP_EXPORT_CARD=1 xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/Pickup" -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 200 -only-testing:DeepUITests/FirstSessionTests/testFocusCardOffersAnImageAndPrivateTextForTheDisplayedPeriod -resultBundlePath "$RUNNER_TEMP/Insights.xcresult"
+          python3 - "$HOME/Library/Developer/CoreSimulator/Devices/$DEVICE/data" "$RUNNER_TEMP/Deep-Focus-Card.png" <<'PYTHON'
+          import shutil, struct, sys
+          from pathlib import Path
+          files = list(Path(sys.argv[1]).rglob("Deep-????-??-??-????-??-??*.png"))
+          if not files:
+              raise SystemExit("The simulator did not save the dated focus card")
+          png = files[0].read_bytes()
+          assert png[:8] == bytes.fromhex("89504e470d0a1a0a")
+          width, height = struct.unpack(">II", png[16:24])
+          assert width == 1200 and height >= 900, (width, height)
+          shutil.copyfile(files[0], sys.argv[2])
+          print(files[0].name, width, height)
+          PYTHON
       - name: Export the native screenshots
         if: always()
         run: |
@@ -38,6 +51,7 @@ jobs:
         with:
           name: Deep-Insights-evidence
           path: |
+            ${{ runner.temp }}/Deep-Focus-Card.png
             ${{ runner.temp }}/Pickup-screenshots
             ${{ runner.temp }}/Permission-screenshots
             ${{ runner.temp }}/Pickup.xcresult

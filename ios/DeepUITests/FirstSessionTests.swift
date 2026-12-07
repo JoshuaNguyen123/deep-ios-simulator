@@ -195,6 +195,58 @@ final class FirstSessionTests: XCTestCase {
         XCTAssertEqual(details.value as? String, "Expanded")
     }
 
+    func testFocusCardOffersAnImageAndPrivateTextForTheDisplayedPeriod() throws {
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: Date())
+        func stamp(_ daysAgo: Int) throws -> Int {
+            let day = try XCTUnwrap(calendar.date(byAdding: .day, value: -daysAgo, to: today))
+            return Int(day.addingTimeInterval(9 * 3600).timeIntervalSince1970 * 1000)
+        }
+        let backup = """
+        {"version":3,"dailyItems":[],"sessions":[
+        {"id":"a","task":"Private title","subject":"Private subject","startedAt":\(try stamp(1)),"durationSeconds":2700,"notes":"Private pickup"},
+        {"id":"b","task":"Private title","startedAt":\(try stamp(3)),"durationSeconds":1800},
+        {"id":"c","task":"Private title","startedAt":\(try stamp(2)),"durationSeconds":1200},
+        {"id":"d","task":"Private title","startedAt":\(try stamp(4)),"durationSeconds":2100},
+        {"id":"e","task":"Private title","startedAt":\(try stamp(5)),"durationSeconds":900}]}
+        """
+        let app = launch(backup: backup)
+        app.tabBars.buttons["History"].tap()
+        app.buttons["history.insights"].tap()
+        let share = app.buttons["insights.share"]
+        XCTAssertTrue(share.waitForExistence(timeout: 8))
+        share.tap()
+        let preview = app.descendants(matching: .any).matching(identifier: "insights.card.preview").firstMatch
+        XCTAssertTrue(preview.waitForExistence(timeout: 10))
+        XCTAssertTrue(preview.label.contains("Sessions · 5"))
+        XCTAssertFalse(preview.label.localizedCaseInsensitiveContains("Private"))
+        let image = app.buttons["insights.card.share"]
+        let text = app.buttons["insights.text.share"]
+        XCTAssertTrue(image.exists)
+        XCTAssertTrue(text.exists)
+        photograph(app, "Personal focus card preview")
+
+        #if targetEnvironment(simulator)
+        // The packaging workflow saves a real PNG through Files on a disposable simulator.
+        if ProcessInfo.processInfo.environment["DEEP_EXPORT_CARD"] == "1" {
+            image.tap()
+            let files = app.descendants(matching: .any).matching(NSPredicate(format: "label ==[c] %@", "Save to Files")).firstMatch
+            for _ in 0..<3 where !files.exists || !files.isHittable { app.swipeUp() }
+            XCTAssertTrue(files.waitForExistence(timeout: 8))
+            files.tap()
+            let save = app.buttons["Save"].firstMatch
+            XCTAssertTrue(save.waitForExistence(timeout: 10))
+            photograph(app, "Save the dated focus card in Files")
+            save.tap()
+            let replace = app.alerts.buttons["Replace"]
+            if replace.waitForExistence(timeout: 2) { replace.tap() }
+            XCTAssertTrue(image.waitForExistence(timeout: 10))
+        }
+        #endif
+        app.navigationBars["Share focus"].buttons["Done"].tap()
+        XCTAssertTrue(app.navigationBars["Insights"].waitForExistence(timeout: 5))
+    }
+
     func testHistoryFindsPickupNotesAndFiltersTheTotal() {
         let backup = """
         {"version":3,"dailyItems":[],"sessions":[
