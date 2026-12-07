@@ -138,10 +138,21 @@ struct FocusEntry: Codable, Identifiable, Equatable {
         }
     }
 
+    // JavaScript's whitespace includes a pasted byte-order mark and excludes NEL and zero-width space.
+    private static let subjectSpace = #"[\p{Zs}\x09-\x0D\u2028\u2029\uFEFF]"#
+    private static let subjectSeparator = try! NSRegularExpression(pattern: subjectSpace + "+[—–-]" + subjectSpace + "+")
+
     // Desktop Deep recognizes a subject before the first spaced dash in a task name.
     static func subject(in title: String) -> String? {
-        guard let separator = title.range(of: #"\s+[—–-]\s+"#, options: .regularExpression) else { return nil }
-        let prefix = title[..<separator.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let match = subjectSeparator.firstMatch(in: title, range: NSRange(location: 0, length: title.utf16.count)) else { return nil }
+        // The separator has already consumed the trailing whitespace.
+        let beforeDash = String(decoding: title.utf16.prefix(match.range.location), as: UTF16.self)
+        let prefix = String(beforeDash.unicodeScalars.drop { scalar in
+            switch scalar.value {
+            case 0x09...0x0D, 0x2028, 0x2029, 0xFEFF: return true
+            default: return scalar.properties.generalCategory == .spaceSeparator
+            }
+        })
         return !prefix.isEmpty && prefix.utf16.count <= 48 ? prefix : nil
     }
 

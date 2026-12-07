@@ -132,7 +132,7 @@ extension Journal {
             let routineID = item.routineId?.value.flatMap { $0.isEmpty ? nil : $0 }
             guard taskIDs.insert(item.id).inserted else {
                 if let index = existingTasks[item.id], tasks[index].routineID == nil, let routineID {
-                    routineIDs[index] = routineID
+                    if routineIDs[index] == nil { routineIDs[index] = routineID }
                 }
                 return
             }

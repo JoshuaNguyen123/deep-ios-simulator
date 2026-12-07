@@ -149,6 +149,18 @@ final class FocusInsightsTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(Journal.self, from: JSONEncoder().encode(journal)), journal)
     }
 
+    func testAllTimePaceIncludesTasksPlannedBeforeTheFirstFocusSession() {
+        let now = at("2026-04-03T14:00:00Z")
+        let tasks = (0..<5).map { i in
+            FocusTask(id: "\(i)", title: "Project \(i)", day: "2026-02-01", minutes: 10, steps: [], done: true)
+        }
+        let entries = tasks.map { entry($0.id, "2026-04-01T12:00:00Z", 600) }
+        XCTAssertNil(FocusInsights(entries: entries, tasks: tasks, period: .week, now: now, calendar: calendar).taskPace)
+        let all = FocusInsights(entries: entries, tasks: tasks, period: .all, now: now, calendar: calendar)
+        XCTAssertEqual(all.taskPace?.samples.count, 5)
+        XCTAssertEqual(all.taskPace?.medianRatio, 1)
+    }
+
     func testQuietPeriodCanLeadBackToTheLastRecordedSessionAcrossYears() {
         let now = at("2026-04-01T13:00:00Z")
         let prior = entry("prior", "2024-12-31T17:00:00Z", 1020)
@@ -434,6 +446,10 @@ final class FocusInsightsTests: XCTestCase {
         XCTAssertNil(FocusEntry.subject(in: "Line-edit a chapter"))
         XCTAssertNil(FocusEntry.subject(in: String(repeating: "a", count: 49) + " — Task"))
         XCTAssertEqual(FocusEntry.subject(in: "Graph theory – Trees - Notes"), "Graph theory")
+        XCTAssertEqual(FocusEntry.subject(in: "\u{FEFF}Văn học\u{00A0}—\u{00A0}Bản thảo"), "Văn học")
+        XCTAssertNil(FocusEntry.subject(in: "Research\u{0085}—\u{0085}Notes"))
+        XCTAssertEqual(FocusEntry.subject(in: "研究\u{200B} — 資料"), "研究\u{200B}")
+        XCTAssertEqual(FocusEntry.subject(in: "Writing — \u{0301}First"), "Writing")
         XCTAssertTrue(FocusInsights(entries: [untagged], period: .week, now: now, calendar: calendar).subjects.isEmpty)
     }
 

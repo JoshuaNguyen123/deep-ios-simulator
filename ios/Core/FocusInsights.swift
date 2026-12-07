@@ -208,7 +208,9 @@ struct FocusInsights {
         let bounds = period.bounds(ending: now, first: recordedDates.min(), calendar: calendar)
         firstDay = bounds.start
         lastDay = max(bounds.start, calendar.startOfDay(for: bounds.end.addingTimeInterval(-1)))
-        taskPace = TaskPace(tasks: plannedTasks, recorded: valid, firstDay: firstDay, lastDay: lastDay, zone: calendar.timeZone)
+        taskPace = bounds.start < bounds.end
+            ? TaskPace(tasks: plannedTasks, recorded: valid, firstDay: period == .all ? nil : firstDay,
+                       lastDay: lastDay, zone: calendar.timeZone) : nil
         let selected = valid.filter { $0.startedAt >= bounds.start && $0.startedAt < bounds.end }
             .sorted { $0.startedAt > $1.startedAt }
         entries = selected

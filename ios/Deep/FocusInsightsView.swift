@@ -324,6 +324,12 @@ private struct InsightTimeline: View {
                     .foregroundStyle(index == highlighted ? FocusStyle.metal : FocusStyle.slate)
                     .accessibilityLabel(label(bucket.date, compact: false))
                     .accessibilityValue(durationLabel(bucket.seconds))
+                if index == highlighted {
+                    RuleMark(x: .value("Period", String(index)))
+                        .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
+                        .foregroundStyle(FocusStyle.supportingText)
+                        .accessibilityHidden(true)
+                }
             }
             .chartXScale(domain: buckets.indices.map { String($0) })
             .chartXAxis {

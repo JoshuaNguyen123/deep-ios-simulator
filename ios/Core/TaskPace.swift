@@ -29,13 +29,13 @@ struct TaskPace {
     let overTarget: Int
     var nearTarget: Int { samples.count - underTarget - overTarget }
 
-    init?(tasks: [FocusTask], recorded: [FocusEntry], firstDay: Date, lastDay: Date, zone: TimeZone) {
+    init?(tasks: [FocusTask], recorded: [FocusEntry], firstDay: Date?, lastDay: Date, zone: TimeZone) {
         guard tasks.count >= 5 else { return nil }
-        let first = Journal.dayKey(firstDay, zone: zone)
+        let first = firstDay.map { Journal.dayKey($0, zone: zone) }
         let last = Journal.dayKey(lastDay, zone: zone)
         let finished = tasks.filter { task in
             guard task.done, task.routineID == nil, (1...720).contains(task.minutes), let day = task.day else { return false }
-            return day >= first && day <= last
+            return day <= last && (first.map { day >= $0 } ?? true)
         }
         guard finished.count >= 5 else { return nil }
 
