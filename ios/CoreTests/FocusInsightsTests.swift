@@ -70,6 +70,23 @@ final class FocusInsightsTests: XCTestCase {
         }
     }
 
+    func testWeeklyChartAndAnnualCalendarSurviveAClockChangeAtMidnight() throws {
+        var local = Calendar(identifier: .gregorian)
+        local.timeZone = try XCTUnwrap(TimeZone(identifier: "America/Santiago"))
+        let dates = ["2026-09-04T15:00:00Z", "2026-09-05T15:00:00Z", "2026-09-06T15:00:00Z",
+                     "2026-09-07T15:00:00Z", "2026-09-08T15:00:00Z", "2026-09-09T15:00:00Z"]
+        let sessions = dates.enumerated().map { i, date in entry("s\(i)", date, 1800) }
+        let now = at("2026-09-09T18:00:00Z")
+        let week = FocusInsights(entries: sessions, period: .week, now: now, calendar: local)
+        XCTAssertEqual(week.buckets.count, 7)
+        XCTAssertEqual(week.buckets.map(\.seconds), [0, 1800, 1800, 1800, 1800, 1800, 1800])
+        for bucket in week.buckets {
+            XCTAssertEqual(week.sessions(in: bucket, calendar: local).count, bucket.sessionCount)
+        }
+        let year = FocusInsights(entries: sessions, period: .year(2026), now: now, calendar: local)
+        XCTAssertEqual(year.yearCalendar?.secondsByDay.reduce(0, +), year.seconds)
+    }
+
     func testTypicalDayUsesDailyMediansAndWaitsForEnoughHistory() {
         let entries = [entry("a", "2026-03-09T13:00:00Z", 3600), entry("b", "2026-03-09T18:00:00Z", 1800),
                        entry("c", "2026-03-10T13:00:00Z", 3600), entry("d", "2026-03-10T19:00:00Z", 1800),

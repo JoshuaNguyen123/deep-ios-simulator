@@ -24,6 +24,32 @@ enum FocusStyle {
     }
 }
 
+struct InsightActionLabel: View {
+    let title: LocalizedStringKey
+    let symbol: String
+    @ScaledMetric(relativeTo: .body) private var iconWidth: CGFloat = 23
+
+    init(_ title: LocalizedStringKey, symbol: String) {
+        self.title = title
+        self.symbol = symbol
+    }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: symbol).foregroundStyle(.tint).frame(width: iconWidth)
+                .accessibilityHidden(true)
+            Text(title)
+                .multilineTextAlignment(.leading)
+                .lineLimit(nil)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+}
+
 extension View {
     // Retain system press, contrast and transparency behavior on each OS.
     @ViewBuilder

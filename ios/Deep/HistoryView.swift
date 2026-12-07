@@ -99,9 +99,7 @@ struct HistoryView: View {
                 }
             }
             .navigationDestination(for: String.self) { id in
-                if let entry = store.journal.sessions.first(where: { $0.id == id }) {
-                    SessionNoteEditor(entry: entry, openFocus: openFocus).id(entry.id)
-                }
+                SessionNoteDestination(entryID: id, openFocus: openFocus)
             }
             .toolbar {
                 if !store.journal.sessions.isEmpty {
@@ -141,7 +139,21 @@ struct HistoryView: View {
     }
 }
 
-struct SessionNoteEditor: View {
+struct SessionNoteDestination: View {
+    @EnvironmentObject private var store: JournalStore
+    let entryID: String
+    let openFocus: () -> Void
+
+    var body: some View {
+        if let entry = store.journal.sessions.first(where: { $0.id == entryID }) {
+            SessionNoteEditor(entry: entry, openFocus: openFocus).id(entry.id)
+        } else {
+            ContentUnavailableView("Session unavailable", systemImage: "clock")
+        }
+    }
+}
+
+private struct SessionNoteEditor: View {
     @EnvironmentObject private var store: JournalStore
     @Environment(\.dismiss) private var dismiss
     @State private var note: String

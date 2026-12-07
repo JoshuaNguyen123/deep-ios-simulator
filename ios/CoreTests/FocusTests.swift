@@ -68,7 +68,6 @@ final class FocusTests: XCTestCase {
         XCTAssertEqual(book.matchingSessions(query: " ", notesOnly: false), book.sessions)
         book.sessions[0].subject = "Neuroscience"
         XCTAssertEqual(book.matchingSessions(query: "neuro", notesOnly: true).map(\.id), ["a"])
-
     }
 
     func testEditingSavedNotePreservesSessionAndUpdatesPickupAndSearch() throws {

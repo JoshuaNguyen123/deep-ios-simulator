@@ -170,10 +170,10 @@ struct FocusInsightsView: View {
                 Section {
                     NavigationLink {
                         InsightPatterns(report: report, calendar: calendar, openFocus: openFocus)
-                    } label: { Label { Text("Focus patterns").fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "clock") } }
+                    } label: { InsightActionLabel("Focus patterns", symbol: "clock") }
                     NavigationLink {
                         InsightGroups(report: report, openFocus: openFocus)
-                    } label: { Label { Text("Tasks and subjects").fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "list.bullet") } }
+                    } label: { InsightActionLabel("Tasks and subjects", symbol: "list.bullet") }
                     .accessibilityIdentifier("insights.work")
                 }
             }
@@ -291,29 +291,40 @@ private struct InsightTimeline: View {
             .accessibilityLabel("Focused time by \(unitName)")
             .accessibilityIdentifier("insights.timeline")
             let selected = selectedIndex.map { buckets[$0] }
-            Button {
-                if let selected, selected.sessionCount > 0 { showDates(.bucket(selected.date)) }
-                else { showDates(.allDates) }
-            } label: {
-                let layout = typeSize.isAccessibilitySize
-                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 3)) : AnyLayout(HStackLayout(spacing: 6))
-                layout {
-                    Text(selected.map { label($0.date, compact: false) + " · " + durationLabel($0.seconds) }
-                         ?? "\(unit) per \(unitName)")
+            let layout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 6))
+            layout {
+                if let selected {
+                    let value = label(selected.date, compact: false) + " · " + durationLabel(selected.seconds)
+                    Button { selection = nil } label: {
+                        HStack(spacing: 4) {
+                            Text(value).fixedSize(horizontal: false, vertical: true)
+                            Image(systemName: "xmark.circle.fill").accessibilityHidden(true)
+                        }
                         .font(.footnote).foregroundStyle(FocusStyle.supportingText)
-                    if !typeSize.isAccessibilitySize { Spacer(minLength: 6) }
+                        .frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("Clear selected date")
+                    .accessibilityValue(value)
+                    .accessibilityIdentifier("insights.clearDate")
+                } else {
+                    Text("\(unit) per \(unitName)").font(.footnote).foregroundStyle(FocusStyle.supportingText)
+                }
+                if !typeSize.isAccessibilitySize { Spacer(minLength: 6) }
+                Button {
+                    if let selected, selected.sessionCount > 0 { showDates(.bucket(selected.date)) }
+                    else { showDates(.allDates) }
+                } label: {
                     HStack(spacing: 4) {
                         Text((selected?.sessionCount ?? 0) > 0 ? "View sessions" : "View dates")
-                            .font(.footnote.weight(.medium))
+                            .font(.footnote.weight(.medium)).fixedSize(horizontal: false, vertical: true)
                         Image(systemName: "chevron.forward").font(.caption2).accessibilityHidden(true)
                     }
+                    .frame(minHeight: 44).contentShape(Rectangle())
                 }
-                .frame(minHeight: 44).contentShape(Rectangle())
+                .accessibilityIdentifier("insights.dates")
             }
             .buttonStyle(.borderless)
-            .accessibilityLabel((selected?.sessionCount ?? 0) > 0 ? "View sessions" : "View dates")
-            .accessibilityValue(selected.map { label($0.date, compact: false) + ", " + durationLabel($0.seconds) } ?? "")
-            .accessibilityIdentifier("insights.dates")
         }
     }
 
@@ -438,7 +449,7 @@ private struct InsightSessionLink: View {
 
     var body: some View {
         NavigationLink {
-            SessionNoteEditor(entry: entry, openFocus: openFocus).id(entry.id)
+            SessionNoteDestination(entryID: entry.id, openFocus: openFocus)
         } label: {
             VStack(alignment: .leading, spacing: 4) {
                 Text(entry.title).font(.headline)

@@ -41,12 +41,12 @@ struct FocusShareView: View {
                 Section {
                     if let file, let artwork {
                         ShareLink(item: file, preview: SharePreview("Deep · \(report.dateRange)", image: Image(uiImage: artwork))) {
-                            Label { Text("Share focus card").fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "photo") }
+                            InsightActionLabel("Share focus card", symbol: "photo")
                         }
                         .accessibilityIdentifier("insights.card.share")
                     }
                     ShareLink(item: report.summary) {
-                        Label { Text("Share as text").fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "text.alignleft") }
+                        InsightActionLabel("Share as text", symbol: "text.alignleft")
                     }
                         .accessibilityIdentifier("insights.text.share")
                 } footer: {

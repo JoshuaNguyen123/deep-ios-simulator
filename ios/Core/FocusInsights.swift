@@ -5,12 +5,12 @@ enum InsightPeriod: Hashable {
 
     func bounds(ending now: Date, first: Date?, calendar: Calendar) -> (start: Date, end: Date, previous: DateInterval?) {
         let today = calendar.startOfDay(for: now)
-        let end = calendar.date(byAdding: .day, value: 1, to: today)!
+        let end = calendar.dateInterval(of: .day, for: now)!.end
         switch self {
         case .week, .month, .quarter:
             let days = self == .week ? 7 : (self == .month ? 30 : 90)
-            let start = calendar.date(byAdding: .day, value: -days, to: end)!
-            let prior = calendar.date(byAdding: .day, value: -days, to: start)!
+            let start = calendar.startOfDay(for: calendar.date(byAdding: .day, value: -days, to: end)!)
+            let prior = calendar.startOfDay(for: calendar.date(byAdding: .day, value: -days, to: start)!)
             return (start, end, DateInterval(start: prior, end: start))
         case let .year(year):
             let start = calendar.date(from: DateComponents(year: year, month: 1, day: 1))!
@@ -80,7 +80,7 @@ struct FocusInsights {
                 if date < end {
                     days.append(entriesByDay[date]?.reduce(0) { $0 + $1.seconds } ?? 0)
                 }
-                guard let next = calendar.date(byAdding: .day, value: 1, to: date) else { break }
+                guard let next = calendar.dateInterval(of: .day, for: date)?.end, next > date else { break }
                 date = next
             }
             self.months = months
@@ -173,7 +173,7 @@ struct FocusInsights {
                 while date < bounds.end {
                     let sum = sums[date] ?? (seconds: 0, sessions: 0)
                     timeline.append(Bucket(date: date, seconds: sum.seconds, sessionCount: sum.sessions))
-                    guard let next = calendar.date(byAdding: unit, value: 1, to: date), next > date else { break }
+                    guard let next = calendar.dateInterval(of: unit, for: date)?.end, next > date else { break }
                     date = next
                 }
             }
