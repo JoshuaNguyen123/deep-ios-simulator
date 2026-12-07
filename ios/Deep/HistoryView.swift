@@ -85,20 +85,16 @@ struct HistoryView: View {
                     } else {
                         Button { choosingFile = true } label: { Image(systemName: "square.and.arrow.down") }
                             .accessibilityLabel("Import Deep backup")
-                            .accessibilityHint("Choose a JSON file in Files. Existing journal edits are kept.")
+                            .accessibilityHint("Choose desktop JSON backups in Files. Existing journal edits are kept.")
                     }
                 }
             }
         }
-        .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.json]) { result in
-            switch result {
-            case let .success(url):
-                Task { await store.importBackup(url) }
-            case let .failure(error):
-                let failure = error as NSError
-                if failure.domain != NSCocoaErrorDomain || failure.code != NSUserCancelledError {
-                    store.message = error.localizedDescription
-                }
+        .sheet(isPresented: $choosingFile) {
+            BackupDocumentPicker { urls in
+                choosingFile = false
+                guard !urls.isEmpty else { return }
+                Task { await store.importBackups(urls) }
             }
         }
     }
@@ -557,5 +553,32 @@ private struct WeekHistorySummary: View {
         .chartYScale(domain: 0...max(1, Double(days.map(\.seconds).max() ?? 0) / 60))
         .frame(height: plotHeight)
         .accessibilityLabel("Daily focus time")
+    }
+}
+
+private struct BackupDocumentPicker: UIViewControllerRepresentable {
+    let didChoose: ([URL]) -> Void
+
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.json], asCopy: true)
+        picker.allowsMultipleSelection = true
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ picker: UIDocumentPickerViewController, context: Context) {}
+
+    func makeCoordinator() -> Coordinator { Coordinator(didChoose: didChoose) }
+
+    @MainActor final class Coordinator: NSObject, UIDocumentPickerDelegate {
+        let didChoose: ([URL]) -> Void
+        init(didChoose: @escaping ([URL]) -> Void) { self.didChoose = didChoose }
+
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            NSLog("DEEP_NATIVE_IMPORT Delegate received %ld local copies", urls.count)
+            didChoose(urls)
+        }
+
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { didChoose([]) }
     }
 }
