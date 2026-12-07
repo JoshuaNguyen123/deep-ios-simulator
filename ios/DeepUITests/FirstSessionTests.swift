@@ -83,6 +83,37 @@ final class FirstSessionTests: XCTestCase {
         }
     }
 
+    func testOpenTheExampleInHistoryAndFollowItsMedianToTheOriginalWriting() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["DEEP_UI_TEST_JOURNAL"] = "FBC9C594-19CF-45D8-A460-C4B64C7C383D"
+        app.launch()
+        app.tabBars.buttons["History"].tap()
+        app.buttons["history.insights"].tap()
+        app.buttons["insights.period"].tap()
+        app.buttons["All time"].tap()
+        photograph(app, "Field Notes example — all time")
+        let details = app.buttons["Session details"]
+        for _ in 0..<5 where !details.isHittable { app.swipeUp() }
+        details.tap()
+        let pace = app.buttons["insights.pace"]
+        for _ in 0..<5 where !pace.isHittable { app.swipeUp() }
+        XCTAssertTrue([pace.label, pace.value as? String].compactMap { $0 }.contains { $0.contains("105%") })
+        pace.tap()
+        photograph(app, "Field Notes example — task pace")
+        let bySubject = app.descendants(matching:.any).matching(NSPredicate(format:"label == %@", "By subject")).firstMatch
+        for _ in 0..<4 where !bySubject.isHittable { app.swipeUp() }
+        bySubject.tap()
+        app.buttons["insights.pace.subject.writing"].tap()
+        let revision = app.buttons["insights.pace.deep-fictional-field-notes-2026-margin"]
+        for _ in 0..<3 where !revision.isHittable { app.swipeUp() }
+        revision.tap()
+        app.buttons["insights.session.deep-fictional-field-notes-2026-margin-first"].tap()
+        let note=app.descendants(matching:.any).matching(identifier:"history.note").firstMatch
+        XCTAssertTrue(note.waitForExistence(timeout:6))
+        XCTAssertEqual(note.value as? String,"Compare the opening of the earlier draft.")
+        photograph(app,"Field Notes example — original writing")
+    }
+
     func testMediumHomeScreenWidgetRestoresTheExactSavedNote() {
         continueAfterFailure = false
         let app = XCUIApplication()

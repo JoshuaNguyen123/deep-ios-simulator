@@ -1,4 +1,4 @@
-name: Install the final universal package and pick up the actual medium Home Screen widget
+name: Open the Field Notes example in the actual final simulator download
 on:
   push:
     branches: [deep/qa-interrupted-session]
@@ -30,39 +30,37 @@ jobs:
           ditto "$RUNNER_TEMP/Delivered/Deep.app" "$app"
           xcrun simctl install "$device" "$app"
           echo "DEVICE=$device" >> "$GITHUB_ENV"
-      - name: Prepare two saved entries for the same task on this disposable iPhone
-        env:
-          SURFACE: widget
+      - name: Preview the example in an isolated journal using the documented Mac launch command
         run: |
-          xcrun simctl terminate "$DEVICE" com.example.DeepFocus 2>/dev/null || true
+          xcrun simctl launch --help 2>&1 | head -25 || true
+          SIMCTL_CHILD_DEEP_UI_TEST_JOURNAL=FBC9C594-19CF-45D8-A460-C4B64C7C383D SIMCTL_CHILD_DEEP_UI_TEST_BACKUP="$(cat ios/DeepUITests/Fixtures/field-notes.json)" xcrun simctl launch --terminate-running-process "$DEVICE" com.example.DeepFocus
           container=$(xcrun simctl get_app_container "$DEVICE" com.example.DeepFocus data)
-          python3 - "$container" <<'PY'
-          import json, os, sys, time
+          python3 - "$container" <<'PYTEST'
           from pathlib import Path
-          now = time.time() - 978307200
-          item = dict(id="paper", title="Revise the introduction", minutes=25, steps=[], done=False)
-          def entry(id, note, offset):
-              return dict(id=id, taskID="paper", title=item["title"], startedAt=now+offset-300, endedAt=now+offset, seconds=300, note=note)
-          first = entry("pickup-original", "Trace the first citation.", -3600)
-          if os.environ["SURFACE"] == "notification":
-              first["pickupAt"] = now + 95
-          book = dict(version=1, tasks=[item], sessions=[first, entry("more-recent", "Read the second source.", -600)], lastUnfinishedEntryID=first["id"])
-          path = Path(sys.argv[1]) / "Library/Application Support/Deep/journal.json"
-          path.parent.mkdir(parents=True, exist_ok=True)
-          path.write_text(json.dumps(book))
-          PY
-      - name: Choose medium in the actual widget gallery and open its saved note
+          import sys,json,time
+          root=Path(sys.argv[1])
+          path=root/"tmp/FBC9C594-19CF-45D8-A460-C4B64C7C383D/Deep/journal.json"
+          for _ in range(45):
+              if path.is_file():break
+              time.sleep(1)
+          j=json.loads(path.read_text())
+          assert len(j["sessions"])==44 and len(j["tasks"])==7 and sum(x["seconds"] for x in j["sessions"])==69300
+          normal=root/"Library/Application Support/Deep/journal.json"
+          if normal.is_file():assert len(json.loads(normal.read_text())["sessions"])==0
+          print("FIELD_NOTES 44 example sessions, seven tasks, 69,300 seconds. Normal journal remains empty.")
+          PYTEST
+      - name: Open the example dashboard and verify the original note behind its six-task median
         run: |
-          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/Pickup" -parallel-testing-enabled NO -only-testing:DeepUITests/FirstSessionTests/testMediumHomeScreenWidgetRestoresTheExactSavedNote -resultBundlePath "$RUNNER_TEMP/Medium.xcresult"
+          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/Pickup" -parallel-testing-enabled NO -only-testing:DeepUITests/FirstSessionTests/testOpenTheExampleInHistoryAndFollowItsMedianToTheOriginalWriting -resultBundlePath "$RUNNER_TEMP/Example.xcresult"
           app=$(xcrun simctl get_app_container "$DEVICE" com.example.DeepFocus app)
           cmp "$RUNNER_TEMP/Delivered/Deep.app/Deep.debug.dylib" "$app/Deep.debug.dylib"
-      - name: Save the gallery and installed medium Home Screen screens
+      - name: Save the example dashboard, task pace and source note
         if: always()
         run: |
-          if [[ -d "$RUNNER_TEMP/Medium.xcresult" ]]; then xcrun xcresulttool export attachments --path "$RUNNER_TEMP/Medium.xcresult" --output-path "$RUNNER_TEMP/medium-screens"; fi
+          if [[ -d "$RUNNER_TEMP/Example.xcresult" ]]; then xcrun xcresulttool export attachments --path "$RUNNER_TEMP/Example.xcresult" --output-path "$RUNNER_TEMP/example-screens"; fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Medium-Home-Screen-widget
-          path: ${{ runner.temp }}/medium-screens
+          name: Field-Notes-dashboard-and-source
+          path: ${{ runner.temp }}/example-screens
           if-no-files-found: ignore
