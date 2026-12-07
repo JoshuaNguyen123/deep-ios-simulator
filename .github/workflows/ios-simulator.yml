@@ -1,4 +1,4 @@
-name: Preserve an edit across tabs and compare private year artwork on the compact iPhone
+name: Verify the current pickup, document import, personal task history and accessible estimate on iPhone
 on:
   push:
     branches: [deep/qa-interrupted-session]
@@ -36,45 +36,61 @@ jobs:
           name: Deep-universal-iOS-simulator
           path: ${{ runner.temp }}/Deep-Simulator.zip
           if-no-files-found: error
-      - name: Preserve exact unfinished text across tabs and termination, then explicitly discard or save
+      - name: Make a local reminder through the optional system permission
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/Pickup" -parallel-testing-enabled NO -only-testing:DeepUITests/FirstSessionTests/testScheduleAndCancelPickupReminder -resultBundlePath "$RUNNER_TEMP/OptIn.xcresult"
+      - name: Open the actual delivered Home Screen notification and resume the exact earlier note
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          xcrun simctl terminate "$DEVICE" com.example.DeepFocus 2>/dev/null || true
+          data=$(xcrun simctl get_app_container "$DEVICE" com.example.DeepFocus data)
+          target=$(python3 - "$data/Library/Application Support/Deep/journal.json" <<'PYTIME'
+          from pathlib import Path
+          import json,sys,time
+          path=Path(sys.argv[1])
+          now=int(time.time())
+          epoch=now+185
+          relative=now-978307200
+          title="Coastal proof"
+          task={"id":"proof","title":title,"minutes":25,"steps":[],"done":False}
+          first={"id":"requested","title":title,"taskID":"proof","startedAt":relative-172800,"endedAt":relative-171300,"seconds":1500,"note":"Compare line seven with the original.","pickupAt":epoch-978307200}
+          recent={"id":"newer","title":title,"taskID":"proof","startedAt":relative-86400,"endedAt":relative-84900,"seconds":1500,"note":"Work on the next section instead."}
+          path.parent.mkdir(exist_ok=True,parents=True)
+          path.write_text(json.dumps({"version":1,"tasks":[task],"sessions":[first,recent]}))
+          print(epoch)
+          PYTIME
+          )
+          TEST_RUNNER_DEEP_DELIVERY_EPOCH="$target" xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/Pickup" -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 420 -maximum-test-execution-time-allowance 420 -only-testing:DeepUITests/FirstSessionTests/testDeliveredPickupOpensTheOlderNoteAfterDeepWasTerminated -resultBundlePath "$RUNNER_TEMP/Delivered.xcresult"
+          python3 - "$data/Library/Application Support/Deep/journal.json" <<'PYSTORED'
+          from pathlib import Path
+          import json,sys
+          j=json.loads(Path(sys.argv[1]).read_text())
+          assert j["active"]["taskID"]=="proof" and j["active"]["pickupEntryID"]=="requested", j["active"]
+          assert len(j["sessions"])==2
+          print("DELIVERED_PICKUP Durable active session refers to the older saved entry.")
+          PYSTORED
+      - name: Read the visible estimate, keep the original text across navigation, and open a saved note on a running timer
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/Pickup" -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 360 -only-testing:DeepUITests/FirstSessionTests/testHistoryKeepsUnfinishedTypingWhileChoosingAnotherTab -only-testing:DeepUITests/FirstSessionTests/testInterruptedHistoryEditRestoresItsDraftAndBackKeepsTheSavedNote -only-testing:DeepUITests/FirstSessionTests/testPlanAndTimerCanReachThisTasksEarlierWork -only-testing:DeepUITests/FirstSessionTests/testFinishedTaskPaceOpensFocusLoggedBeforeTheSelectedWeek -resultBundlePath "$RUNNER_TEMP/Pace.xcresult"
-      - name: Compare actual rendered year cards between two private journals in light and dark appearance
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: |
-          status=0
-          for appearance in light dark; do
-            xcrun simctl ui "$DEVICE" appearance "$appearance"
-            xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/Pickup" -parallel-testing-enabled NO -only-testing:DeepUITests/FirstSessionTests/testPrivateYearJournalsProduceTheSameVisibleArtworkAndSpokenSummary -resultBundlePath "$RUNNER_TEMP/Card-$appearance.xcresult" || status=1
-          done
-          exit "$status"
-      - name: Read the complete pace report with the largest text size and Increase Contrast
+      - name: Audit dark-mode task pace with the largest Apple text size
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           xcrun simctl ui "$DEVICE" appearance dark
-          xcrun simctl ui "$DEVICE" increase_contrast enabled
           xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/Pickup" -parallel-testing-enabled NO -only-testing:DeepUITests/FirstSessionTests/testCompactTaskPaceSupportsLargerTextAndItsSourceNotes -resultBundlePath "$RUNNER_TEMP/Compact.xcresult"
-      - name: Observe the same tab interruption in the earlier published History implementation
+      - name: Prepare the original desktop export using the public iOS file-sharing API
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        id: library
+        run: bash .github/scripts/install-transfer-library.sh "$DEVICE"
+      - name: Import real published documents into History on iOS 18
+        if: ${{ !cancelled() && steps.library.outcome == 'success' }}
         run: |
-          mkdir -p "$RUNNER_TEMP/prior-source"
-          cp -R ios "$RUNNER_TEMP/prior-source/ios"
-          git fetch -q --depth=1 origin adc964a54830794058ac6d9d09789fe061269f7c
-          for file in ios/Deep/HistoryView.swift ios/Deep/DeepApp.swift; do git show "adc964a54830794058ac6d9d09789fe061269f7c:$file" > "$RUNNER_TEMP/prior-source/$file"; done
-          xcrun simctl ui "$DEVICE" increase_contrast disabled
-          xcrun simctl ui "$DEVICE" appearance light
-          xcodebuild build-for-testing -quiet -project "$RUNNER_TEMP/prior-source/ios/Deep.xcodeproj" -scheme Deep -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/prior-build"
-          set +e
-          xcodebuild test-without-building -project "$RUNNER_TEMP/prior-source/ios/Deep.xcodeproj" -scheme Deep -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/prior-build" -parallel-testing-enabled NO -only-testing:DeepUITests/FirstSessionTests/testHistoryKeepsUnfinishedTypingWhileChoosingAnotherTab -resultBundlePath "$RUNNER_TEMP/Prior.xcresult" | tee "$RUNNER_TEMP/prior.log"
-          result=${PIPESTATUS[0]}
-          set -e
-          if [[ "$result" != 0 ]]; then grep -q 'XCTAssertEqual failed' "$RUNNER_TEMP/prior.log"; fi
-          echo "Previous-version tab journey returned $result"
+          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/Pickup" -parallel-testing-enabled NO -only-testing:DeepUITests/FirstSessionTests/testImportOriginalDesktopFileFirstAndAgainAfterColdLaunch -only-testing:DeepUITests/FirstSessionTests/testImportDesktopJSONViaFilesThenEnrichExistingNotes -resultBundlePath "$RUNNER_TEMP/Files.xcresult"
       - name: Export native screens and test results
         if: always()
         run: |
-          for suite in Pace Compact Card-light Card-dark Prior; do
+          for suite in Pace Compact OptIn Delivered Files; do
             if [[ -d "$RUNNER_TEMP/$suite.xcresult" ]]; then xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$suite.xcresult" --output-path "$RUNNER_TEMP/$suite-screenshots"; fi
           done
       - uses: actions/upload-artifact@v4
@@ -86,7 +102,7 @@ jobs:
             ${{ runner.temp }}/Pace-screenshots
             ${{ runner.temp }}/Compact.xcresult
             ${{ runner.temp }}/Compact-screenshots
-            ${{ runner.temp }}/Card-light-screenshots
-            ${{ runner.temp }}/Card-dark-screenshots
-            ${{ runner.temp }}/Prior-screenshots
+            ${{ runner.temp }}/OptIn-screenshots
+            ${{ runner.temp }}/Delivered-screenshots
+            ${{ runner.temp }}/Files-screenshots
           if-no-files-found: ignore

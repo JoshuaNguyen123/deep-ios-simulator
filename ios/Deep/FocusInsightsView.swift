@@ -557,8 +557,8 @@ private struct InsightTaskPace: View {
     var body: some View {
         List {
             Section {
-                MetadataRow(value: pace.medianRatio.formatted(.percent)) { Text("Median time against target") }
-                    .accessibilityElement(children: .combine)
+                Text("Tasks used a median of \(Text(pace.medianRatio.formatted(.percent)).bold()) of their planned time.")
+                    .fixedSize(horizontal: false, vertical: true)
                 LabeledContent("Under by more than 10%", value: pace.underTarget.formatted())
                 LabeledContent("Within 10% of target", value: pace.nearTarget.formatted())
                 LabeledContent("Over by more than 10%", value: pace.overTarget.formatted())

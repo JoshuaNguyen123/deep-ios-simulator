@@ -1,0 +1,55 @@
+#!/bin/bash
+set -euo pipefail
+device=$1
+dir="$RUNNER_TEMP/transfer-library"
+bundle="$dir/Library.app"
+mkdir -p "$bundle"
+cat > "$dir/Library.swift" <<'SWIFT'
+import SwiftUI
+@main struct TransferLibrary: App {
+    @State private var status = "Preparing backups"
+    var body: some Scene {
+        WindowGroup {
+            Text(status).task {
+                do {
+                    let directory = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask,
+                                                                appropriateFor: nil, create: true)
+                    for name in ["Deep starter", "Deep research archive"] {
+                        let source = Bundle.main.url(forResource: name, withExtension: "json")!
+                        let target = directory.appendingPathComponent(source.lastPathComponent)
+                        if !FileManager.default.fileExists(atPath: target.path) {
+                            try FileManager.default.copyItem(at: source, to: target)
+                        }
+                    }
+                    status = "Backups available in Files"
+                } catch { status = error.localizedDescription }
+            }
+        }
+    }
+}
+SWIFT
+sdk=$(xcrun --sdk iphonesimulator --show-sdk-path)
+xcrun swiftc -parse-as-library -sdk "$sdk" -target "$(uname -m)-apple-ios17.0-simulator" "$dir/Library.swift" -o "$bundle/Library"
+cp .github/fixtures/transfer/desktop-v3.json "$bundle/Deep research archive.json"
+cp .github/fixtures/transfer/starter-v1.json "$bundle/Deep starter.json"
+python3 - "$bundle/Info.plist" <<'PY'
+import plistlib,sys
+info=dict(CFBundleIdentifier="org.example.deepqa.TransferLibrary", CFBundleExecutable="Library",
+          CFBundleName="Deep transfer samples",CFBundleDisplayName="Deep transfer samples",
+          CFBundleVersion="1",CFBundleShortVersionString="1.0",MinimumOSVersion="17.0",
+          CFBundlePackageType="APPL",CFBundleDevelopmentRegion="en",CFBundleInfoDictionaryVersion="6.0",
+          CFBundleSupportedPlatforms=["iPhoneSimulator"],UIDeviceFamily=[1,2],UIFileSharingEnabled=True,
+          LSSupportsOpeningDocumentsInPlace=True,UILaunchScreen={})
+with open(sys.argv[1],"wb") as f:plistlib.dump(info,f)
+PY
+codesign --force --sign - "$bundle"
+xcrun simctl install "$device" "$bundle"
+xcrun simctl launch "$device" org.example.deepqa.TransferLibrary
+fixture_data=$(xcrun simctl get_app_container "$device" org.example.deepqa.TransferLibrary data)
+for i in {1..25}; do [[ -f "$fixture_data/Documents/Deep research archive.json" ]] && break; sleep 1; done
+cmp "$fixture_data/Documents/Deep research archive.json" ".github/fixtures/transfer/desktop-v3.json"
+cmp "$fixture_data/Documents/Deep starter.json" ".github/fixtures/transfer/starter-v1.json"
+xcrun simctl terminate "$device" org.example.deepqa.TransferLibrary
+xcrun simctl launch "$device" com.apple.DocumentsApp
+sleep 4
+xcrun simctl terminate "$device" com.apple.DocumentsApp
