@@ -141,10 +141,16 @@ final class FirstSessionTests: XCTestCase {
         app.buttons["Last 30 days"].tap()
         let updated = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", duration(10500)), object: total)
         XCTAssertEqual(XCTWaiter.wait(for: [updated], timeout: 5), .completed)
-        app.buttons["Session details"].tap()
-        XCTAssertTrue(app.staticTexts["Ran to target"].exists)
+        let measures = app.buttons["Session details"]
+        measures.tap()
+        let target = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH %@", "Ran to target")).firstMatch
+        // List materializes off-screen rows as the user scrolls on a compact iPhone.
+        for _ in 0..<3 where !target.exists || !target.isHittable { app.swipeUp() }
+        XCTAssertTrue(target.waitForExistence(timeout: 5))
         photograph(app, "Session measures and targets")
-        app.buttons["Session details"].tap()
+        for _ in 0..<3 where !measures.exists || !measures.isHittable { app.swipeDown() }
+        measures.tap()
         let patterns = app.buttons["Focus patterns"]
         if !patterns.isHittable { app.swipeUp() }
         patterns.tap()

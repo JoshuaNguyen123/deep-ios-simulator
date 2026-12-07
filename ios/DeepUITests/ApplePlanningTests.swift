@@ -46,6 +46,9 @@ final class ApplePlanningTests: XCTestCase {
         app.launch()
         app.buttons["Plan"].tap()
         let scope = app.segmentedControls.firstMatch
+        scope.buttons["Later"].tap()
+        XCTAssertTrue(app.staticTexts["Sketch the outline"].waitForExistence(timeout: 8),
+                      "The local task must exist in Deep before connecting its Reminders list.")
         scope.buttons["Tomorrow"].tap()
         let agenda = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Editorial review")).firstMatch
         XCTAssertFalse(agenda.exists)
