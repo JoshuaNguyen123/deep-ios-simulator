@@ -6,6 +6,7 @@ bundle="$dir/Library.app"
 mkdir -p "$bundle"
 cat > "$dir/Library.swift" <<'SWIFT'
 import SwiftUI
+import UniformTypeIdentifiers
 struct OpenInButton: UIViewControllerRepresentable {
     let name: String
     final class Presenter: UIViewController {
@@ -70,6 +71,14 @@ struct SaveBackup: UIViewControllerRepresentable {
                         let source = Bundle.main.url(forResource: name, withExtension: "json")!
                         let target = directory.appendingPathComponent(source.lastPathComponent)
                         if !FileManager.default.fileExists(atPath: target.path) { try FileManager.default.copyItem(at: source, to: target) }
+                        let kind = try target.resourceValues(forKeys:[.contentTypeKey]).contentType
+                        let json = kind?.conforms(to:.json) ?? false
+                        let data = kind?.conforms(to:.data) ?? false
+                        NSLog("DEEP_FILE_KIND %@ %@ json %d data %d", target.lastPathComponent, kind?.identifier ?? "none", json, data)
+                        // Change the order of the two sizes to test whether the choice depends on its position in Files.
+                        let second = name == "Deep starter" ? "Alpha small sample.json" : "Zulu complete archive.json"
+                        let copy = directory.appendingPathComponent(second)
+                        if !FileManager.default.fileExists(atPath:copy.path) { try FileManager.default.copyItem(at:source,to:copy) }
                     }
                     status = "Backups available in Files"
                 } catch { status = error.localizedDescription }

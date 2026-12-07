@@ -425,15 +425,15 @@ final class FirstSessionTests: XCTestCase {
             photograph(app,"Result of opening selected desktop backups")
             alert.buttons["OK"].tap()
         }
-        try choose(["Deep starter"],receipt:"Added 1 focus session.")
+        try choose(["Alpha small sample"],receipt:"Added 1 focus session.")
         let row=app.descendants(matching:.any).matching(identifier:"history.entry").firstMatch
         XCTAssertTrue(row.waitForExistence(timeout:10)); row.tap()
         let text=app.descendants(matching:.any).matching(identifier:"history.note").firstMatch
         text.tap(); text.typeText("Carry the margin note.")
         app.navigationBars.buttons["Save"].tap()
-        try choose(["Deep starter","Deep research archive"],receipt:"Added 7 focus sessions. Updated desktop details for 1 saved session.")
+        try choose(["Alpha small sample","Zulu complete archive"],receipt:"Added 7 focus sessions. Updated desktop details for 1 saved session.")
         app.terminate();app.launch();history.tap()
-        try choose(["Deep research archive","Deep starter"],receipt:"Your journal is up to date with this backup.")
+        try choose(["Zulu complete archive","Alpha small sample"],receipt:"Your journal is up to date with this backup.")
     }
 
     func testOpenTwoDesktopBackupsFromAnotherAppThroughTheNativeOpenInMenu() throws {
