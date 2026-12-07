@@ -1,4 +1,4 @@
-name: Exercise actual widget links in a fresh iOS 26 simulator
+name: Verify Calendar and external widget links share an iOS 26 simulator
 on:
   push:
     branches: [deep/qa-screen-time]
@@ -51,15 +51,36 @@ jobs:
           done
           echo "DEEP_TEST_DEVICE=$device_id" >> "$GITHUB_ENV"
           echo "DEEP_TEST_RUNNER=$runner_id" >> "$GITHUB_ENV"
-      - name: Verify external Home Screen widget links
+      - name: Verify the Apple planning round trip
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
+          request=$(uuidgen | tr '[:lower:]' '[:upper:]')
+          bash .github/scripts/open-simulator-link.sh "$DEEP_TEST_DEVICE" "$DEEP_TEST_RUNNER" "$request" 'deepfocus://task?id=deep-task' &
+          link_helper=$!
+          trap 'kill "$link_helper" 2>/dev/null || true' EXIT
+          TEST_RUNNER_DEEP_REMINDER_REQUEST="$request" xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep \
+            -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 300 -maximum-test-execution-time-allowance 360 \
+            -parallel-testing-enabled NO -only-testing:DeepUITests/ApplePlanningTests \
+            -resultBundlePath "$RUNNER_TEMP/Planning.xcresult"
+      - name: Verify external Home Screen widget links
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          # A system URL can cold-launch the host without XCTest launch arguments.
+          # Give this disposable installation its own saved history before opening either link.
+          app_id=com.example.DeepFocus
+          xcrun simctl terminate "$DEEP_TEST_DEVICE" "$app_id" 2>/dev/null || true
+          container=$(xcrun simctl get_app_container "$DEEP_TEST_DEVICE" "$app_id" data)
+          journal="$container/Library/Application Support/Deep"
+          mkdir -p "$journal"
+          cp ios/DeepUITests/Fixtures/widget-pickup-journal.json "$journal/journal.json"
           request=$(uuidgen | tr '[:lower:]' '[:upper:]')
           bash .github/scripts/open-simulator-link.sh "$DEEP_TEST_DEVICE" "$DEEP_TEST_RUNNER" "$request" 'deepfocus://continue?entry=chosen' &
           current_link=$!
           bash .github/scripts/open-simulator-link.sh "$DEEP_TEST_DEVICE" "$DEEP_TEST_RUNNER" "$request.stale" 'deepfocus://continue?entry=older' &
           stale_link=$!
           trap 'kill "$current_link" "$stale_link" 2>/dev/null || true' EXIT
-          TEST_RUNNER_DEEP_WIDGET_REQUEST="$request" xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep \
+          TEST_RUNNER_DEEP_INSTALLED_WIDGET_JOURNAL=1 TEST_RUNNER_DEEP_WIDGET_REQUEST="$request" xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep \
             -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 300 -maximum-test-execution-time-allowance 360 \
             -parallel-testing-enabled NO -only-testing:DeepUITests/FirstSessionTests/testWidgetLinkContinuesExactSavedEntryAndProtectsRunningSession \
@@ -67,7 +88,7 @@ jobs:
       - name: Export the native screens
         if: always()
         run: |
-          for suite in WidgetLinks; do
+          for suite in Planning WidgetLinks; do
             if [[ -d "$RUNNER_TEMP/$suite.xcresult" ]]; then
               xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$suite.xcresult" --output-path "$RUNNER_TEMP/$suite-screenshots"
             fi
