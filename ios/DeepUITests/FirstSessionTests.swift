@@ -4,11 +4,14 @@ import XCTest
 
 extension XCTestCase {
     func waitForDeepTaskLink(in app: XCUIApplication) {
+        waitForDeepLink(in: app, destination: app.navigationBars["Task details"])
+    }
+
+    func waitForDeepLink(in app: XCUIApplication, destination: XCUIElement) {
         let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let alert = system.alerts.firstMatch
         let open = alert.buttons["Open"]
         let namesDeep = NSPredicate(format: "label CONTAINS[c] %@", "Deep")
-        let destination = app.navigationBars["Task details"]
         // The shell opens the exported link after it discovers the test runner's
         // request. SpringBoard may ask for confirmation before starting Deep.
         let receipt = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
@@ -20,7 +23,7 @@ extension XCTestCase {
             return false
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [receipt], timeout: 55), .completed,
-                       "The external task link should open its task details in Deep.")
+                       "The system link should open its destination in Deep.")
     }
 }
 
@@ -699,7 +702,7 @@ final class FirstSessionTests: XCTestCase {
     }
 
     @MainActor
-    func testWidgetLinkContinuesExactSavedEntryAndProtectsRunningSession() async {
+    func testWidgetLinkContinuesExactSavedEntryAndProtectsRunningSession() throws {
         let backup = """
         {"version":3,"dailyItems":[],"later":[{"id":"paper","title":"Draft the paper"},{"id":"plan","title":"Plan the sources"}],"sessions":[
         {"id":"older","itemId":"plan","task":"Plan the sources","startedAt":1765011600000,"durationSeconds":600,"notes":"Wrong session."},
@@ -709,17 +712,24 @@ final class FirstSessionTests: XCTestCase {
         app.tabBars.buttons["History"].tap()
         let seed = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Check the first citation.")).firstMatch
         XCTAssertTrue(seed.waitForExistence(timeout: 5))
-        // Send the URL through the system to the journal already open on this iPhone.
-        XCUIDevice.shared.press(.home)
-        let opened = await UIApplication.shared.open(URL(string: "deepfocus://continue?entry=chosen")!)
-        XCTAssertTrue(opened)
-        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 8))
+        let request = ProcessInfo.processInfo.environment["DEEP_WIDGET_REQUEST"].flatMap(UUID.init(uuidString:))
+        func follow(_ address: String, suffix: String, button: String) throws {
+            let url = try XCTUnwrap(URL(string: address))
+            XCUIDevice.shared.press(.home)
+            if let request {
+                let marker = FileManager.default.temporaryDirectory.appendingPathComponent(request.uuidString + suffix)
+                defer { try? FileManager.default.removeItem(at: marker) }
+                try Data(url.absoluteString.utf8).write(to: marker, options: .atomic)
+                waitForDeepLink(in: app, destination: app.buttons[button])
+            } else {
+                UIApplication.shared.open(url, options: [:], completionHandler: nil)
+                waitForDeepLink(in: app, destination: app.buttons[button])
+            }
+        }
+        try follow("deepfocus://continue?entry=chosen", suffix: "", button: "Pause")
         XCTAssertEqual(app.buttons["session.pickup"].value as? String, "Check the first citation.")
         app.buttons["Pause"].tap()
-        XCUIDevice.shared.press(.home)
-        let openedStale = await UIApplication.shared.open(URL(string: "deepfocus://continue?entry=older")!)
-        XCTAssertTrue(openedStale)
-        XCTAssertTrue(app.buttons["Resume"].waitForExistence(timeout: 8))
+        try follow("deepfocus://continue?entry=older", suffix: ".stale", button: "Resume")
         XCTAssertEqual(app.buttons["session.pickup"].value as? String, "Check the first citation.")
     }
 

@@ -98,8 +98,22 @@ jobs:
           xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep \
             -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 300 -maximum-test-execution-time-allowance 360 \
-            -parallel-testing-enabled NO -only-testing:DeepUITests/FirstSessionTests \
+            -parallel-testing-enabled NO -only-testing:DeepUITests/FirstSessionTests -skip-testing:DeepUITests/FirstSessionTests/testWidgetLinkContinuesExactSavedEntryAndProtectsRunningSession \
             -resultBundlePath "$RUNNER_TEMP/Deep.xcresult"
+      - name: Verify external Home Screen widget links
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.full_length_background && !inputs.monitor_callbacks }}
+        run: |
+          request=$(uuidgen | tr '[:lower:]' '[:upper:]')
+          bash .github/scripts/open-simulator-link.sh "$DEEP_TEST_DEVICE" "$DEEP_TEST_RUNNER" "$request" 'deepfocus://continue?entry=chosen' &
+          current_link=$!
+          bash .github/scripts/open-simulator-link.sh "$DEEP_TEST_DEVICE" "$DEEP_TEST_RUNNER" "$request.stale" 'deepfocus://continue?entry=older' &
+          stale_link=$!
+          trap 'kill "$current_link" "$stale_link" 2>/dev/null || true' EXIT
+          TEST_RUNNER_DEEP_WIDGET_REQUEST="$request" xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep \
+            -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 300 -maximum-test-execution-time-allowance 360 \
+            -parallel-testing-enabled NO -only-testing:DeepUITests/FirstSessionTests/testWidgetLinkContinuesExactSavedEntryAndProtectsRunningSession \
+            -resultBundlePath "$RUNNER_TEMP/WidgetLinks.xcresult"
       - name: Verify the Apple planning round trip
         if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.full_length_background && !inputs.monitor_callbacks }}
         run: |
@@ -188,7 +202,7 @@ jobs:
       - name: Export screenshot attachments
         if: ${{ !cancelled() }}
         run: |
-          for suite in Deep Planning Release Monitor ScreenTime; do
+          for suite in Deep WidgetLinks Planning Release Monitor ScreenTime; do
             if [[ -d "$RUNNER_TEMP/$suite.xcresult" ]]; then
               xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$suite.xcresult" \
                 --output-path "$RUNNER_TEMP/$suite-screenshots"
@@ -202,6 +216,8 @@ jobs:
           path: |
             ${{ runner.temp }}/Deep.xcresult
             ${{ runner.temp }}/Deep-screenshots
+            ${{ runner.temp }}/WidgetLinks.xcresult
+            ${{ runner.temp }}/WidgetLinks-screenshots
             ${{ runner.temp }}/Planning.xcresult
             ${{ runner.temp }}/Planning-screenshots
             ${{ runner.temp }}/Release.xcresult
