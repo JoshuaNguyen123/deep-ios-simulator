@@ -469,6 +469,37 @@ final class FirstSessionTests: XCTestCase {
         XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 10))
     }
 
+    func testQuietWeekOpensTheMostRecentYearAndItsOriginalNote() throws {
+        let calendar = Calendar.current
+        let thisYear = try XCTUnwrap(calendar.dateInterval(of: .year, for: .now))
+        let previous = try XCTUnwrap(calendar.dateInterval(of: .year, for: thisYear.start.addingTimeInterval(-1)))
+        let source = previous.start.addingTimeInterval(70 * 86400 + 43200)
+        let older = previous.start.addingTimeInterval(-70 * 86400)
+        let backup = """
+        {"version":3,"dailyItems":[],"sessions":[
+        {"id":"latest","task":"Read the first edition","startedAt":\(Int(source.timeIntervalSince1970 * 1000)),"durationSeconds":1020,"notes":"Compare line seven."},
+        {"id":"older","task":"Separate manuscript","startedAt":\(Int(older.timeIntervalSince1970 * 1000)),"durationSeconds":600}]}
+        """
+        let app = launch(backup: backup)
+        app.tabBars.buttons["History"].tap()
+        app.buttons["history.insights"].tap()
+        let recent = app.buttons["insights.lastActiveYear"]
+        XCTAssertTrue(recent.waitForExistence(timeout: 8))
+        let total = app.descendants(matching: .any).matching(identifier: "insights.total").firstMatch
+        XCTAssertTrue(total.label.contains("0 sec"))
+        photograph(app, "A quiet week with a direct route to earlier work")
+        recent.tap()
+        let updated = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "17 min"), object: total)
+        XCTAssertEqual(XCTWaiter.wait(for: [updated], timeout: 8), .completed)
+        XCTAssertFalse(recent.exists)
+        app.buttons["insights.dates"].tap()
+        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "insights.date.")).firstMatch.tap()
+        app.buttons["insights.session.latest"].tap()
+        let note = app.descendants(matching: .any).matching(identifier: "history.note").firstMatch
+        XCTAssertTrue(note.waitForExistence(timeout: 8))
+        XCTAssertEqual(note.value as? String, "Compare line seven.")
+    }
+
     func testAnnualFocusCardShowsTheSelectedYearsDailyRecord() throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .current
@@ -497,16 +528,7 @@ final class FirstSessionTests: XCTestCase {
     }
 
     func testDesktopSessionPatternsOpenTheSourceMoodAndInterruptionCount() throws {
-        let moods: [Int?] = [7, 8, 6, 9, 8, nil, 5, 7]
-        let sessions: [[String: Any]] = moods.enumerated().map { index, mood in
-            var row: [String: Any] = ["id": "desk-\(index)", "task": "Writing — Private field study", "subject": "Writing",
-                                      "startedAt": Int(Date().addingTimeInterval(-Double(9 - index) * 86400).timeIntervalSince1970 * 1000),
-                                      "durationSeconds": (index + 1) * 300, "interruptions": index % 3]
-            if let mood { row["mood"] = mood }
-            return row
-        }
-        let data = try JSONSerialization.data(withJSONObject: ["version": 3, "dailyItems": [], "sessions": sessions] as [String: Any])
-        let app = launch(backup: try XCTUnwrap(String(data: data, encoding: .utf8)))
+        let app = launch(backup: #"{"version":3,"exportedAt":"2026-12-07T10:22:14.552Z","sessions":[{"id":"desk-0","itemId":"chapter","startedAt":1795608000000,"endedAt":1795608400000,"durationSeconds":300,"subject":"Writing","task":"Writing — Private field study","sessionType":"focus","completed":true,"notes":null,"targetSeconds":1800,"interruptions":0,"mood":7},{"id":"desk-1","itemId":"chapter","startedAt":1795694400000,"endedAt":1795695100000,"durationSeconds":600,"subject":"Writing","task":"Writing — Private field study","sessionType":"focus","completed":true,"notes":null,"targetSeconds":1800,"interruptions":1,"mood":8},{"id":"desk-2","itemId":"chapter","startedAt":1795780800000,"endedAt":1795781800000,"durationSeconds":900,"subject":"Writing","task":"Writing — Private field study","sessionType":"focus","completed":true,"notes":null,"targetSeconds":1800,"interruptions":2,"mood":6},{"id":"desk-3","itemId":"chapter","startedAt":1795867200000,"endedAt":1795868500000,"durationSeconds":1200,"subject":"Writing","task":"Writing — Private field study","sessionType":"focus","completed":true,"notes":"Use the second example.","targetSeconds":1800,"interruptions":0,"mood":9},{"id":"desk-4","itemId":"chapter","startedAt":1795953600000,"endedAt":1795955200000,"durationSeconds":1500,"subject":"Writing","task":"Writing — Private field study","sessionType":"focus","completed":true,"notes":null,"targetSeconds":1800,"interruptions":1,"mood":8},{"id":"desk-5","itemId":"chapter","startedAt":1796040000000,"endedAt":1796041900000,"durationSeconds":1800,"subject":"Writing","task":"Writing — Private field study","sessionType":"focus","completed":true,"notes":null,"targetSeconds":1800,"interruptions":2,"mood":null},{"id":"desk-6","itemId":"chapter","startedAt":1796126400000,"endedAt":1796128600000,"durationSeconds":2100,"subject":"Writing","task":"Writing — Private field study","sessionType":"focus","completed":true,"notes":null,"targetSeconds":1800,"interruptions":0,"mood":5},{"id":"desk-7","itemId":"chapter","startedAt":1796212800000,"endedAt":1796215300000,"durationSeconds":2400,"subject":"Writing","task":"Writing — Private field study","sessionType":"focus","completed":true,"notes":null,"targetSeconds":1800,"interruptions":1,"mood":7}],"dailyItems":[],"calendarEvents":[],"goals":[],"routines":[],"later":[],"settings":{}}"#)
         app.tabBars.buttons["History"].tap()
         app.buttons["history.insights"].tap()
         app.buttons["insights.period"].tap()

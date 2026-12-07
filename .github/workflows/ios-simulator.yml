@@ -1,4 +1,4 @@
-name: Check contrast and text on the full first-use, review and return journey
+name: Verify the complete native reading, returning and audio-graph experience
 on:
   push:
     branches: [deep/qa-screen-time]
@@ -7,7 +7,7 @@ permissions:
 jobs:
   native:
     runs-on: macos-26
-    timeout-minutes: 40
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@v4
       - name: Build and prepare the iPhone simulator
@@ -55,6 +55,11 @@ jobs:
           echo "DEEP_TEST_RUNNER=$runner_id" >> "$GITHUB_ENV"
       - name: Verify the journal and analytic edge cases
         run: swift test --package-path ios
+      - name: Verify actual Apple audio-graph categories, intervals and midnight updates
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          xcodebuild test -project ios/Deep.xcodeproj -scheme DeepMonitorTests -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Hosted" -parallel-testing-enabled NO -only-testing:DeepMonitorTests/FocusAudioGraphTests/testAudioGraphUsesActualCalendarDatesWholeDurationsAndQuietDays -resultBundlePath "$RUNNER_TEMP/Audio.xcresult"
+          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Audio.xcresult" | jq -e '.passedTests==1 and .skippedTests==0'
       - name: Audit the complete five-screen journey and the dashboard and sharing sheet
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
@@ -62,7 +67,7 @@ jobs:
       - name: Save two paragraphs with the conditional save button and navigate the updated dashboard
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
-          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 360 -only-testing:DeepUITests/FirstSessionTests/testNestedSessionNoteKeepsParagraphsAcrossColdLaunch -only-testing:DeepUITests/FirstSessionTests/testSavedPickupNoteCanBeAddedFromHistoryAndReopened -only-testing:DeepUITests/FirstSessionTests/testInsightsRangesPatternsAndTaskDrillDown -resultBundlePath "$RUNNER_TEMP/Reports.xcresult"
+          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 360 -only-testing:DeepUITests/FirstSessionTests/testQuietWeekOpensTheMostRecentYearAndItsOriginalNote -only-testing:DeepUITests/FirstSessionTests/testVerticalScrollOverTheChartAndHorizontalScrubbing -only-testing:DeepUITests/FirstSessionTests/testDesktopSessionPatternsOpenTheSourceMoodAndInterruptionCount -only-testing:DeepUITests/FirstSessionTests/testNestedSessionNoteKeepsParagraphsAcrossColdLaunch -only-testing:DeepUITests/FirstSessionTests/testSavedPickupNoteCanBeAddedFromHistoryAndReopened -only-testing:DeepUITests/FirstSessionTests/testInsightsRangesPatternsAndTaskDrillDown -resultBundlePath "$RUNNER_TEMP/Reports.xcresult"
       - name: Export the native screens
         if: always()
         run: |
