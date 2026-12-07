@@ -479,7 +479,48 @@ final class FirstSessionTests: XCTestCase {
         print("DEEP_PRIVATE_TEXT", Data(preview.label.utf8).base64EncodedString())
         let image = app.buttons["insights.card.share"]
         let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        func testVerticalScrollOverTheChartAndHorizontalScrubbing() {
+        func observe(_ title: String) {
+            let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            let tree = XCTAttachment(string: "APP\n" + app.debugDescription + "\nSYSTEM\n" + system.debugDescription)
+            for evidence in [shot,tree] {
+                evidence.name = title
+                evidence.lifetime = .keepAlways
+                add(evidence)
+            }
+        }
+        for _ in 0..<4 where !image.isHittable || image.frame.midY > app.frame.maxY - 70 { app.swipeUp() }
+        XCTAssertTrue(image.isHittable)
+        observe("Annual export button before sharing")
+        image.tap()
+        let predicate = NSPredicate(format:"label CONTAINS[c] %@","Save to Files")
+        let inApp = app.descendants(matching: .any).matching(predicate).firstMatch
+        let inSystem = system.descendants(matching: .any).matching(predicate).firstMatch
+        func filesAction() -> XCUIElement? {
+            if inApp.exists && inApp.isHittable { return inApp }
+            if inSystem.exists && inSystem.isHittable { return inSystem }
+            return nil
+        }
+        observe("System share destinations immediately after tapping the annual image")
+        if filesAction() == nil {
+            // Expand the system activity sheet from its own handle before scrolling its actions.
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.65))
+            let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.17))
+            from.press(forDuration: 0.1, thenDragTo: to)
+        }
+        for _ in 0..<3 where filesAction() == nil { app.swipeUp() }
+        observe("System share destinations in expanded view")
+        let files = try XCTUnwrap(filesAction(), "No Save to Files action in the expanded system sheet")
+        files.tap()
+        let save = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"].buttons["Save"]
+        XCTAssertTrue(save.waitForExistence(timeout: 45))
+        save.tap()
+        let replace = app.alerts.buttons["Replace"]
+        if replace.waitForExistence(timeout: 3) { replace.tap() }
+        XCTAssertTrue(image.waitForExistence(timeout: 10))
+        photograph(app, "Year in focus calendar")
+    }
+
+    func testVerticalScrollOverTheChartAndHorizontalScrubbing() {
         let day = Int(Date().addingTimeInterval(-86400).timeIntervalSince1970 * 1000)
         let backup = """
         {"version":3,"dailyItems":[],"sessions":[{"id":"work","task":"Write a review","startedAt":\(day),"durationSeconds":1500}]}
