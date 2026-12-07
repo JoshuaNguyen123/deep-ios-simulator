@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 private struct ShareablePNG: Transferable {
@@ -11,6 +12,24 @@ private struct ShareablePNG: Transferable {
     }
 }
 
+private struct LegacyShareItem: Identifiable {
+    let id = UUID()
+    let value: Any
+}
+
+private struct LegacyShareSheet: UIViewControllerRepresentable {
+    let item: LegacyShareItem
+    let finished: () -> Void
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        let controller = UIActivityViewController(activityItems: [item.value], applicationActivities: nil)
+        controller.completionWithItemsHandler = { _, _, _, _ in finished() }
+        return controller
+    }
+
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}
+
 struct FocusShareView: View {
     let report: FocusShareReport
     @Environment(\.dismiss) private var dismiss
@@ -20,6 +39,9 @@ struct FocusShareView: View {
     @State private var artwork: UIImage?
     @State private var file: ShareablePNG?
     @State private var renderFailed = false
+    @State private var legacyItem: LegacyShareItem?
+    @State private var exportDirectory: URL?
+    @State private var shareError: String?
 
     var body: some View {
         NavigationStack {
@@ -40,15 +62,27 @@ struct FocusShareView: View {
 
                 Section {
                     if let file, let artwork {
-                        ShareLink(item: file, preview: SharePreview("Deep · \(report.dateRange)", image: Image(uiImage: artwork))) {
-                            InsightActionLabel("Share focus card", symbol: "photo")
+                        Group {
+                            if #available(iOS 18, *) {
+                                ShareLink(item: file, preview: SharePreview("Deep · \(report.dateRange)", image: Image(uiImage: artwork))) {
+                                    InsightActionLabel("Share focus card", symbol: "photo")
+                                }
+                            } else {
+                                Button { shareFile(file) } label: { InsightActionLabel("Share focus card", symbol: "photo") }
+                            }
                         }
                         .accessibilityIdentifier("insights.card.share")
                     }
-                    ShareLink(item: report.summary) {
-                        InsightActionLabel("Share as text", symbol: "text.alignleft")
+                    Group {
+                        if #available(iOS 18, *) {
+                            ShareLink(item: report.summary) { InsightActionLabel("Share as text", symbol: "text.alignleft") }
+                        } else {
+                            Button { legacyItem = LegacyShareItem(value: report.summary) } label: {
+                                InsightActionLabel("Share as text", symbol: "text.alignleft")
+                            }
+                        }
                     }
-                        .accessibilityIdentifier("insights.text.share")
+                    .accessibilityIdentifier("insights.text.share")
                 } footer: {
                     Text("Shares dates and focus totals. Your tasks, subjects, notes and mood stay private.")
                         .foregroundStyle(FocusStyle.supportingText)
@@ -61,6 +95,12 @@ struct FocusShareView: View {
             }
         }
         .tint(FocusStyle.slate)
+        .sheet(item: $legacyItem, onDismiss: discardExport) { item in
+            LegacyShareSheet(item: item) { legacyItem = nil }
+        }
+        .alert("Couldn’t share the focus card", isPresented: Binding(get: { shareError != nil }, set: { if !$0 { shareError = nil } })) {
+            Button("OK") { shareError = nil }
+        } message: { Text(shareError ?? "") }
         .task(id: scheme) {
             let renderer = ImageRenderer(content: FocusCardArtwork(report: report)
                 .environment(\.colorScheme, scheme).environment(\.locale, locale)
@@ -78,6 +118,26 @@ struct FocusShareView: View {
             file = ShareablePNG(data: data, name: report.fileName)
         }
     }
+    // iOS 17 shares from this nested preview through the native activity controller.
+    private func shareFile(_ file: ShareablePNG) {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            exportDirectory = directory
+            let url = directory.appendingPathComponent(file.name)
+            try file.data.write(to: url, options: .atomic)
+            legacyItem = LegacyShareItem(value: url)
+        } catch {
+            discardExport()
+            shareError = error.localizedDescription
+        }
+    }
+
+    private func discardExport() {
+        if let directory = exportDirectory { try? FileManager.default.removeItem(at: directory) }
+        exportDirectory = nil
+    }
+
 }
 
 private struct FocusCardArtwork: View {

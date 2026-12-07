@@ -1,6 +1,5 @@
 import Charts
 import SwiftUI
-import UIKit
 import UniformTypeIdentifiers
 
 struct HistoryView: View {
@@ -13,8 +12,6 @@ struct HistoryView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.scenePhase) private var scenePhase
     @State private var choosingFile = false
-    @State private var pickedBackup: URL?
-    @State private var showingImport = false
     @State private var query = ""
     @State private var notesOnly = false
     @State private var showingInsights = false
@@ -86,24 +83,22 @@ struct HistoryView: View {
                     if store.importing {
                         ProgressView().accessibilityLabel("Importing desktop backup")
                     } else {
-                        Button { showingImport = true } label: { Image(systemName: "square.and.arrow.down") }
+                        Button { choosingFile = true } label: { Image(systemName: "square.and.arrow.down") }
                             .accessibilityLabel("Import Deep backup")
+                            .accessibilityHint("Choose a JSON file in Files. Existing journal edits are kept.")
                     }
                 }
             }
-            .confirmationDialog("Import desktop tasks and focus history?", isPresented: $showingImport, titleVisibility: .visible) {
-                Button("Choose JSON backup") { choosingFile = true }
-            } message: { Text("Adds scheduled and Later tasks, checklists and focus sessions. For existing sessions, Deep fills in missing desktop details and keeps your edits.") }
-            .sheet(isPresented: $choosingFile, onDismiss: {
-                guard let url = pickedBackup else { return }
-                pickedBackup = nil
+        }
+        .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.json]) { result in
+            switch result {
+            case let .success(url):
                 Task { await store.importBackup(url) }
-            }) {
-                BackupDocumentPicker { url in
-                    pickedBackup = url
-                    choosingFile = false
+            case let .failure(error):
+                let failure = error as NSError
+                if failure.domain != NSCocoaErrorDomain || failure.code != NSUserCancelledError {
+                    store.message = error.localizedDescription
                 }
-                .ignoresSafeArea()
             }
         }
     }
@@ -211,29 +206,6 @@ private struct HistoryResults {
         dates = byDay.keys.sorted(by: >)
         count = matches.count
         seconds = matches.reduce(0) { $0 + $1.seconds }
-    }
-}
-
-private struct BackupDocumentPicker: UIViewControllerRepresentable {
-    let finish: (URL?) -> Void
-
-    func makeCoordinator() -> Coordinator { Coordinator(finish: finish) }
-
-    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
-        // Deep merges a point-in-time copy and never edits the document in Files.
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.json], asCopy: true)
-        picker.delegate = context.coordinator
-        return picker
-    }
-
-    func updateUIViewController(_ picker: UIDocumentPickerViewController, context: Context) {}
-
-    final class Coordinator: NSObject, UIDocumentPickerDelegate {
-        let finish: (URL?) -> Void
-        init(finish: @escaping (URL?) -> Void) { self.finish = finish }
-
-        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) { finish(urls.first) }
-        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { finish(nil) }
     }
 }
 

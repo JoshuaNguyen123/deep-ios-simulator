@@ -390,7 +390,6 @@ final class FirstSessionTests: XCTestCase {
         app.tabBars.buttons["History"].tap()
         func choose(_ name: String, expected: String) {
             app.buttons["Import Deep backup"].tap()
-            app.buttons["Choose JSON backup"].tap()
             let picker = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"]
             XCTAssertTrue(picker.waitForExistence(timeout: 40))
             let file = app.cells.matching(NSPredicate(format: "label BEGINSWITH[c] %@",name)).firstMatch
@@ -451,7 +450,6 @@ final class FirstSessionTests: XCTestCase {
         app.tabBars.buttons["History"].tap()
         func choose(_ name: String, expected: String) {
             app.buttons["Import Deep backup"].tap()
-            app.buttons["Choose JSON backup"].tap()
             let picker = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"]
             XCTAssertTrue(picker.waitForExistence(timeout: 40))
             let file = app.cells.matching(NSPredicate(format: "label BEGINSWITH[c] %@",name)).firstMatch
