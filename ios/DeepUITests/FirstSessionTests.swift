@@ -73,6 +73,102 @@ final class FirstSessionTests: XCTestCase {
         return settings
     }
 
+    private func recordSystem(_ app: XCUIApplication, _ title: String) {
+        let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        let hierarchy = XCTAttachment(string: app.debugDescription)
+        for attachment in [screenshot, hierarchy] {
+            attachment.name = title
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+    }
+
+    func testMediumHomeScreenWidgetRestoresTheExactSavedNote() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        app.tabBars.buttons["History"].tap()
+        XCTAssertTrue(app.buttons["history.entry"].firstMatch.waitForExistence(timeout: 10))
+        XCUIDevice.shared.press(.home)
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        func matching(_ label: String) -> XCUIElement {
+            system.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
+        }
+        // SpringBoard can put a freshly installed app only in App Library.
+        // The gallery is reached by editing any regular Home Screen page.
+        XCUIDevice.shared.press(.home)
+        let page = system.otherElements["Home screen icons"].firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 10))
+        recordSystem(system, "Home Screen before adding Deep")
+        let icon = system.icons.allElementsBoundByIndex.first { $0.isHittable && $0.frame.width > 35 && $0.frame.width < 90 }
+        if let icon {
+            icon.press(forDuration: 1.2)
+            recordSystem(system, "Home Screen context actions")
+            matching("Edit Home Screen").tap()
+        } else {
+            page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.78)).press(forDuration: 1.6)
+        }
+        let edit = system.buttons["Edit"].firstMatch
+        if edit.waitForExistence(timeout: 5) { edit.tap() }
+        recordSystem(system, "Home Screen edit controls")
+        let addWidget = system.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH[c] %@", "Add Widget")).firstMatch
+        XCTAssertTrue(addWidget.waitForExistence(timeout: 6))
+        addWidget.tap()
+        let search = system.searchFields["Search Widgets"]
+        recordSystem(system, "Widget library")
+        XCTAssertTrue(search.waitForExistence(timeout: 7))
+        search.tap()
+        search.typeText("Deep")
+        recordSystem(system, "Deep widget library search")
+        func visible(_ query: XCUIElementQuery) -> XCUIElement? {
+            query.allElementsBoundByIndex.first { element in
+                element.frame.width > 0 && system.frame.intersects(element.frame) && element.isHittable
+            }
+        }
+        let results = system.descendants(matching: .any).matching(NSPredicate(
+            format: "label == %@ OR label CONTAINS[c] %@", "Deep", "Pick up where you left off"))
+        guard let deep = visible(results) else { XCTFail("The widget library has no visible Deep result"); return }
+        deep.tap()
+        recordSystem(system, "Deep widget configuration")
+        let medium = system.descendants(matching:.any).matching(NSPredicate(format:"label ==[c] %@", "Medium")).allElementsBoundByIndex.first { $0.isHittable }
+        if let medium {
+            medium.tap()
+        } else {
+            let from = system.coordinate(withNormalizedOffset:CGVector(dx:0.82,dy:0.49))
+            let to = system.coordinate(withNormalizedOffset:CGVector(dx:0.16,dy:0.49))
+            from.press(forDuration:0.12,thenDragTo:to)
+        }
+        recordSystem(system,"The medium pickup widget in Apple's gallery")
+        let addButtons = system.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "Add Widget"))
+        guard let add = visible(addButtons) else { XCTFail("No visible Add Widget action"); return }
+        add.tap()
+        recordSystem(system, "Widget added in edit mode")
+        let done = system.buttons["Done"].firstMatch
+        if done.waitForExistence(timeout: 5) && done.isHittable { done.tap() }
+        let cards = system.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", "Trace the first citation."))
+        let widgetIcons = system.descendants(matching: .any).matching(NSPredicate(
+            format: "label CONTAINS[c] %@ AND value CONTAINS[c] %@", "Deep", "Widget"))
+        let installed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            visible(cards) != nil || visible(widgetIcons) != nil
+        }, object: nil)
+        let result = XCTWaiter.wait(for: [installed], timeout: 25)
+        recordSystem(system, "Deep on the actual Home Screen")
+        guard result == .completed, let card = visible(cards) ?? visible(widgetIcons) else {
+            XCTFail("The Home Screen should contain the newly installed Deep widget.")
+            return
+        }
+        let widgets = widgetIcons.allElementsBoundByIndex.filter { $0.isHittable && $0.frame.width > 220 }
+        let frame = widgets.first?.frame ?? card.frame
+        print("MEDIUM_HOME_WIDGET",frame,"on",system.frame)
+        XCTAssertGreaterThan(frame.width/frame.height,1.55)
+        XCTAssertGreaterThan(frame.width,system.frame.width * 0.7)
+        recordSystem(system,"Medium pickup on the actual Home Screen")
+        card.tap()
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 15))
+        XCTAssertEqual(app.buttons["session.pickup"].value as? String, "Trace the first citation.")
+        photograph(app, "Running from the Home Screen widget")
+    }
+
     func testJotToLaterDuringFocusAndPlanForTomorrow() {
         let app = launch()
         addTask("Read the field notes", in: app)
