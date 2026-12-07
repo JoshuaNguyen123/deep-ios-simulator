@@ -1,4 +1,4 @@
-name: Validate the iOS 17 native share sheet, exact source disclosures and accessible chart navigation
+name: Exercise the iOS 17 release with saved year cards, task pace and a visible quiet-date marker
 on:
   push:
     branches: [deep/qa-ios17]
@@ -7,13 +7,15 @@ permissions:
   actions: read
 jobs:
   install-package:
-    runs-on: macos-15
-    timeout-minutes: 75
+    runs-on: macos-15-intel
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - name: Boot Apple's iOS 17.5 simulator
         timeout-minutes: 32
         run: |
+          xcodebuild -version
+          df -h /
           runtime=com.apple.CoreSimulator.SimRuntime.iOS-17-5
           if ! xcrun simctl list runtimes -j | jq -e --arg r "$runtime" '.runtimes[] | select(.identifier == $r and .isAvailable)' >/dev/null; then
             xcodebuild -downloadPlatform iOS -buildVersion 17.5
@@ -35,7 +37,7 @@ jobs:
             done
             xcrun simctl shutdown "$device" || true
           done
-          if [[ -z "$active" ]]; then cat "$RUNNER_TEMP/deep-destinations.txt"; exit 1; fi
+          if [[ -z "$active" ]]; then xcrun simctl list runtimes; xcrun simctl list devices available; cat "$RUNNER_TEMP/deep-destinations.txt"; for attempt in 1 2 3; do tail -20 "$RUNNER_TEMP/boot-$attempt.log" || true; done; exit 1; fi
           device=$active
           echo "DEEP_TEST_DEVICE=$device" >> "$GITHUB_ENV"
       - name: Prepare the independent UI test runner
@@ -67,7 +69,7 @@ jobs:
       - name: Check source disclosures, quiet-week navigation and chart scrolling on the oldest iPhone runtime
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
-          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Test-build" -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 360 -only-testing:DeepUITests/FirstSessionTests/testStartPauseReopenAndSave -only-testing:DeepUITests/FirstSessionTests/testDesktopSessionPatternsOpenTheSourceMoodAndInterruptionCount -only-testing:DeepUITests/FirstSessionTests/testQuietWeekOpensTheMostRecentYearAndItsOriginalNote -only-testing:DeepUITests/FirstSessionTests/testVerticalScrollOverTheChartAndHorizontalScrubbing -resultBundlePath "$RUNNER_TEMP/Minimum.xcresult"
+          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Test-build" -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 360 -only-testing:DeepUITests/FirstSessionTests/testAQuietDateCanBeLocatedInTheChartAndCleared -only-testing:DeepUITests/FirstSessionTests/testFinishedTaskPaceOpensFocusLoggedBeforeTheSelectedWeek -only-testing:DeepUITests/FirstSessionTests/testInterruptedHistoryEditRestoresItsDraftAndBackKeepsTheSavedNote -only-testing:DeepUITests/FirstSessionTests/testStartPauseReopenAndSave -only-testing:DeepUITests/FirstSessionTests/testDesktopSessionPatternsOpenTheSourceMoodAndInterruptionCount -only-testing:DeepUITests/FirstSessionTests/testQuietWeekOpensTheMostRecentYearAndItsOriginalNote -only-testing:DeepUITests/FirstSessionTests/testVerticalScrollOverTheChartAndHorizontalScrubbing -resultBundlePath "$RUNNER_TEMP/Minimum.xcresult"
       - name: Open the system Files location on this fresh simulator
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
