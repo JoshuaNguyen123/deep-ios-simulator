@@ -82,6 +82,13 @@ struct DesktopImportResult {
     var updatedTasks = 0
     var hasChanges: Bool { tasks > 0 || sessions > 0 || updatedSessions > 0 || updatedTasks > 0 }
 
+    mutating func include(_ other: Self) {
+        tasks += other.tasks
+        sessions += other.sessions
+        updatedSessions += other.updatedSessions
+        updatedTasks += other.updatedTasks
+    }
+
     var message: String {
         var added: [String] = []
         func count(_ value: Int) -> String { NumberFormatter.localizedString(from: NSNumber(value: value), number: .decimal) }

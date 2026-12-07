@@ -385,6 +385,57 @@ final class FirstSessionTests: XCTestCase {
         photograph(app, "Resumed the exact writing note from the delivered notification")
     }
 
+    func testSelectDesktopBackupsTogetherUsingTheAppleOpenButton() throws {
+        let app = launch()
+        let history = app.tabBars.buttons["History"]
+        history.tap()
+        func choose(_ names:[String], receipt:String) throws {
+            app.buttons["Import Deep backup"].tap()
+            let picker = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"]
+            XCTAssertTrue(picker.waitForExistence(timeout:40))
+            func named(_ fragment:String) -> XCUIElement {
+                app.cells.matching(NSPredicate(format:"label BEGINSWITH[c] %@",fragment)).firstMatch
+            }
+            if !named(names[0]).exists {
+                let browse = app.tabBars.buttons["Browse"]
+                if browse.isHittable { browse.tap() }
+                let parent = app.descendants(matching:.any).matching(NSPredicate(format:"label ==[c] %@", "On My iPhone")).firstMatch
+                let folder = named("Deep transfer samples")
+                if !folder.exists {
+                    if !parent.isHittable && picker.buttons["Browse"].isHittable { picker.buttons["Browse"].tap() }
+                    if parent.isHittable { parent.tap() }
+                }
+                XCTAssertTrue(folder.waitForExistence(timeout:22),app.debugDescription)
+                folder.tap()
+            }
+            for name in names {
+                let file=named(name)
+                XCTAssertTrue(file.waitForExistence(timeout:18),app.debugDescription)
+                let label=file.staticTexts.matching(NSPredicate(format:"label BEGINSWITH[c] %@",name)).firstMatch
+                if label.isHittable { label.tap() } else { file.tap() }
+            }
+            photograph(app,"Selected documents before opening the backup")
+            let snapshot=XCTAttachment(string:app.debugDescription)
+            snapshot.name="Available native document confirmation actions"; snapshot.lifetime = .keepAlways; add(snapshot)
+            let confirm=app.buttons.matching(NSPredicate(format:"label ==[c] %@ OR label ==[c] %@", "Open", "Add")).allElementsBoundByIndex.first { $0.isHittable && $0.isEnabled }
+            if let confirm { confirm.tap() }
+            let alert=app.alerts["Deep"]
+            XCTAssertTrue(alert.waitForExistence(timeout:20),app.debugDescription)
+            XCTAssertTrue(alert.staticTexts[receipt].exists,alert.debugDescription)
+            photograph(app,"Result of opening selected desktop backups")
+            alert.buttons["OK"].tap()
+        }
+        try choose(["Deep starter"],receipt:"Added 1 focus session.")
+        let row=app.descendants(matching:.any).matching(identifier:"history.entry").firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout:10)); row.tap()
+        let text=app.descendants(matching:.any).matching(identifier:"history.note").firstMatch
+        text.tap(); text.typeText("Carry the margin note.")
+        app.navigationBars.buttons["Save"].tap()
+        try choose(["Deep starter","Deep research archive"],receipt:"Added 7 focus sessions. Updated desktop details for 1 saved session.")
+        app.terminate();app.launch();history.tap()
+        try choose(["Deep research archive","Deep starter"],receipt:"Your journal is up to date with this backup.")
+    }
+
     func testOpenTwoDesktopBackupsFromAnotherAppThroughTheNativeOpenInMenu() throws {
         let app = XCUIApplication()
         app.launch()

@@ -73,36 +73,48 @@ final class JournalStore: ObservableObject {
         }
     }
 
-    func importBackup(_ url: URL) async {
-        guard !loadFailed else { return }
-        pendingBackups.append(url)
+    func importBackups(_ urls: [URL]) async {
+        guard !loadFailed, !urls.isEmpty else { return }
+        pendingBackups.append(contentsOf: urls)
         guard !importing else { return }
         importing = true
         defer { importing = false }
+
+        var merged = DesktopImportResult()
+        var succeeded = 0
+        var failures: [(name: String, reason: String)] = []
         while !pendingBackups.isEmpty {
-            let next = pendingBackups.removeFirst()
-            await mergeBackup(next)
+            let url = pendingBackups.removeFirst()
+            do {
+                let result = try await mergeBackup(url)
+                merged.include(result)
+                succeeded += 1
+            } catch {
+                let reason = error is DecodingError ? "Choose a JSON backup exported from Deep on your computer." : error.localizedDescription
+                failures.append((url.lastPathComponent, reason))
+            }
+        }
+        if succeeded + failures.count == 1 {
+            message = failures.first?.reason ?? merged.message
+        } else {
+            var lines = succeeded == 0 ? [] : [merged.message]
+            lines.append(contentsOf: failures.map { $0.name + " — " + $0.reason })
+            message = lines.joined(separator: "\n")
         }
     }
 
-    private func mergeBackup(_ url: URL) async {
-        do {
-            let data = try await Task.detached(priority: .userInitiated) { try Self.readBackup(url) }.value
-            while !loadFailed && !Task.isCancelled {
-                let original = journal
-                let prepared = try await Task.detached(priority: .userInitiated) { try original.preparingDesktopImport(data) }.value
-                guard !loadFailed, !Task.isCancelled else { return }
-                // A note, timer or plan can change while a large desktop journal is being prepared.
-                guard journal == original else { continue }
-                if let encoded = prepared.encoded { try commit(prepared.journal, encoded: encoded) }
-                message = prepared.result.message
-                return
-            }
-        } catch is DecodingError {
-            message = "Choose a JSON backup exported from Deep on your computer."
-        } catch {
-            message = error.localizedDescription
+    private func mergeBackup(_ url: URL) async throws -> DesktopImportResult {
+        let data = try await Task.detached(priority: .userInitiated) { try Self.readBackup(url) }.value
+        while !loadFailed {
+            let original = journal
+            let prepared = try await Task.detached(priority: .userInitiated) { try original.preparingDesktopImport(data) }.value
+            guard !loadFailed else { break }
+            // Retain any note, timer or plan changed while a desktop journal was being prepared.
+            guard journal == original else { continue }
+            if let encoded = prepared.encoded { try commit(prepared.journal, encoded: encoded) }
+            return prepared.result
         }
+        throw CocoaError(.fileReadUnknown)
     }
 
     private nonisolated static func readBackup(_ url: URL) throws -> Data {
@@ -325,7 +337,7 @@ struct RootView: View {
         if url.isFileURL {
             linkedTask = nil
             tab = .history
-            Task { await store.importBackup(url) }
+            Task { await store.importBackups([url]) }
             return
         }
         if url == FocusActivity.openFocus {
