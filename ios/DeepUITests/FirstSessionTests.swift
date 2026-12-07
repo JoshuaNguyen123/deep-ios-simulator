@@ -153,14 +153,27 @@ final class FirstSessionTests: XCTestCase {
         let tasks = app.buttons["Time by task"]
         if !tasks.isHittable { app.swipeUp() }
         tasks.tap()
-        let chapter = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Draft the first chapter")).firstMatch
+        let chapter = app.buttons["insights.group.id:chapter"]
         XCTAssertTrue(chapter.waitForExistence(timeout: 5))
         photograph(app, "Time by task")
         chapter.tap()
-        app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Draft the first chapter")).firstMatch.tap()
+        app.buttons["insights.session.a"].tap()
         let note = app.descendants(matching: .any).matching(identifier: "history.note").firstMatch
         XCTAssertTrue(note.waitForExistence(timeout: 8))
         XCTAssertEqual(note.value as? String, "Return to the opening paragraph.")
+
+        app.terminate()
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXL"]
+        app.launch()
+        app.tabBars.buttons["History"].tap()
+        app.buttons["history.insights"].tap()
+        XCTAssertTrue(total.waitForExistence(timeout: 6))
+        photograph(app, "Focus insights at accessibility text size")
+        let details = app.buttons["Session details"]
+        for _ in 0..<3 where !details.isHittable { app.swipeUp() }
+        XCTAssertTrue(details.isHittable)
+        details.tap()
+        XCTAssertEqual(details.value as? String, "Expanded")
     }
 
     func testHistoryFindsPickupNotesAndFiltersTheTotal() {
