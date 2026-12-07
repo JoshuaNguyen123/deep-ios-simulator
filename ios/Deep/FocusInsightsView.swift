@@ -261,10 +261,13 @@ private struct InsightPatterns: View {
     let report: FocusInsights
     let calendar: Calendar
     @State private var byHour = true
+    @State private var selectedWeekday: Int?
 
     var body: some View {
-        let values = byHour ? report.hourly : report.weekdayAverages
-        let order = byHour ? Array(0..<24) : (0..<7).map { (calendar.firstWeekday - 1 + $0) % 7 }
+        let weekdayOrder = (0..<7).map { (calendar.firstWeekday - 1 + $0) % 7 }
+        let hours = selectedWeekday.map { report.hoursByWeekday[$0] } ?? report.hourly
+        let values = byHour ? hours : report.weekdayAverages
+        let order = byHour ? Array(0..<24) : weekdayOrder
         let ranked = order.filter { values[$0] > 0 }.sorted { values[$0] > values[$1] }
         List {
             Section {
@@ -272,6 +275,14 @@ private struct InsightPatterns: View {
                     Text("Time of day").tag(true)
                     Text("Weekday").tag(false)
                 }.pickerStyle(.segmented)
+                if byHour {
+                    Picker("Day", selection: $selectedWeekday) {
+                        Text("All weekdays").tag(nil as Int?)
+                        ForEach(weekdayOrder, id: \.self) { day in
+                            Text(calendar.weekdaySymbols[day]).tag(Optional(day))
+                        }
+                    }.pickerStyle(.menu)
+                }
                 Chart(order, id: \.self) { index in
                     BarMark(x: .value("Time", label(index, short: true)),
                             y: .value("Minutes", Double(values[index]) / 60))
@@ -290,7 +301,33 @@ private struct InsightPatterns: View {
                         "Average focused minutes per weekday. Days without focus count toward the average.")
             }
             Section(byHour ? "Focus by hour" : "Average by weekday") {
-                ForEach(ranked, id: \.self) { index in LabeledContent(label(index), value: durationLabel(values[index])) }
+                if ranked.isEmpty { Text("No focus time").foregroundStyle(.secondary) }
+                ForEach(ranked, id: \.self) { index in
+                    if byHour {
+                        LabeledContent(label(index), value: durationLabel(values[index]))
+                    } else {
+                        Button {
+                            selectedWeekday = index
+                            byHour = true
+                        } label: {
+                            LabeledContent(label(index)) {
+                                HStack(spacing: 6) {
+                                    Text(durationLabel(values[index]))
+                                    Image(systemName: "chevron.right").font(.caption.weight(.semibold))
+                                }
+                            }
+                        }.buttonStyle(.plain).accessibilityHint("Shows focus by hour for this weekday")
+                    }
+                }
+            }
+            if let start = report.typicalStart, let end = report.typicalEnd {
+                Section {
+                    LabeledContent("First session", value: clockTime(start))
+                    LabeledContent("Last finish", value: clockTime(end))
+                    if let peak = report.peakHour { LabeledContent("Busiest hour", value: clockTime(peak * 60)) }
+                } header: { Text("Typical focus day") } footer: {
+                    Text("Start and finish are the median of your active days in this period.")
+                }
             }
         }
         .navigationTitle("Focus patterns")
@@ -298,9 +335,15 @@ private struct InsightPatterns: View {
 
     private func label(_ index: Int, short: Bool = false) -> String {
         if !byHour { return short ? calendar.shortWeekdaySymbols[index] : calendar.weekdaySymbols[index] }
-        let date = calendar.date(from: DateComponents(year: 2001, month: 1, day: 15, hour: index))!
-        var format = Date.FormatStyle.dateTime.hour()
+        return clockTime(index * 60, hourOnly: true)
+    }
+
+    private func clockTime(_ minutes: Int, hourOnly: Bool = false) -> String {
+        let date = calendar.date(from: DateComponents(year: 2001, month: 1, day: 15,
+                                                      hour: minutes % 1440 / 60, minute: minutes % 60))!
+        var format = hourOnly ? Date.FormatStyle.dateTime.hour() : Date.FormatStyle.dateTime.hour().minute()
         format.timeZone = calendar.timeZone
-        return date.formatted(format)
+        let text = date.formatted(format)
+        return minutes >= 1440 ? "\(text) (+\(minutes / 1440)d)" : text
     }
 }

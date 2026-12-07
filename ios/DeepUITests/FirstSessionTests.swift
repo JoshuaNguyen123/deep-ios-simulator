@@ -1,4 +1,5 @@
 import DeviceActivity
+import UIKit
 import XCTest
 
 extension XCTestCase {
@@ -683,18 +684,27 @@ final class FirstSessionTests: XCTestCase {
         XCTAssertFalse(cancel.exists)
     }
 
-    func testWidgetLinkContinuesExactSavedEntryAndProtectsRunningSession() {
+    @MainActor
+    func testWidgetLinkContinuesExactSavedEntryAndProtectsRunningSession() async {
         let backup = """
         {"version":3,"dailyItems":[],"later":[{"id":"paper","title":"Draft the paper"},{"id":"plan","title":"Plan the sources"}],"sessions":[
         {"id":"older","itemId":"plan","task":"Plan the sources","startedAt":1765011600000,"durationSeconds":600,"notes":"Wrong session."},
         {"id":"chosen","itemId":"paper","task":"Draft the paper","startedAt":1765015200000,"durationSeconds":900,"notes":"Check the first citation."}]}
         """
         let app = launch(backup: backup)
-        app.open(URL(string: "deepfocus://continue?entry=chosen")!)
+        app.tabBars.buttons["History"].tap()
+        let seed = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Check the first citation.")).firstMatch
+        XCTAssertTrue(seed.waitForExistence(timeout: 5))
+        // Send the URL through the system to the journal already open on this iPhone.
+        XCUIDevice.shared.press(.home)
+        let opened = await UIApplication.shared.open(URL(string: "deepfocus://continue?entry=chosen")!)
+        XCTAssertTrue(opened)
         XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 8))
         XCTAssertEqual(app.buttons["session.pickup"].value as? String, "Check the first citation.")
         app.buttons["Pause"].tap()
-        app.open(URL(string: "deepfocus://continue?entry=older")!)
+        XCUIDevice.shared.press(.home)
+        let openedStale = await UIApplication.shared.open(URL(string: "deepfocus://continue?entry=older")!)
+        XCTAssertTrue(openedStale)
         XCTAssertTrue(app.buttons["Resume"].waitForExistence(timeout: 8))
         XCTAssertEqual(app.buttons["session.pickup"].value as? String, "Check the first citation.")
     }

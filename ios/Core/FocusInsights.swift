@@ -48,9 +48,18 @@ struct FocusInsights {
     let bucketUnit: Calendar.Component
     let buckets: [Bucket]
     let hourly: [Int]
+    let hoursByWeekday: [[Int]]
+    let typicalStart: Int?
+    let typicalEnd: Int?
     let weekdayAverages: [Int]
     let tasks: [Group]
     let subjects: [Group]
+
+    var peakHour: Int? {
+        guard entries.count >= 5, activeDays >= 3, let maximum = hourly.max(),
+              let peak = hourly.firstIndex(of: maximum), hourly.lastIndex(of: maximum) == peak else { return nil }
+        return peak
+    }
 
     var averageBlock: Int { entries.isEmpty ? 0 : Int((Double(seconds) / Double(entries.count)).rounded()) }
     var perActiveDay: Int { activeDays == 0 ? 0 : Int((Double(seconds) / Double(activeDays)).rounded()) }
@@ -106,12 +115,29 @@ struct FocusInsights {
         }
         buckets = timeline
 
+        var firstMinutes: [Int] = []
+        var lastMinutes: [Int] = []
+        var grid = Array(repeating: Array(repeating: 0, count: 24), count: 7)
+        if selected.count >= 5 && byDay.count >= 3 {
+            func minute(_ date: Date) -> Int {
+                calendar.component(.hour, from: date) * 60 + calendar.component(.minute, from: date)
+            }
+            for blocks in byDay.values {
+                if let first = blocks.map(\.startedAt).min(), let dayStart = calendar.dateInterval(of: .day, for: first)?.start {
+                    firstMinutes.append(minute(first))
+                    let last = blocks.map { $0.startedAt.addingTimeInterval(Self.wallTime($0)) }.max() ?? first
+                    let daysLater = calendar.dateComponents([.day], from: dayStart, to: calendar.startOfDay(for: last)).day ?? 0
+                    lastMinutes.append(daysLater * 1440 + minute(last))
+                }
+            }
+        }
+        typicalStart = Self.median(firstMinutes)
+        typicalEnd = Self.median(lastMinutes)
         var hours = Array(repeating: 0, count: 24)
         var weekdays = Array(repeating: 0, count: 7)
         for entry in selected {
             let start = entry.startedAt
-            let wallTime = entry.endedAt.timeIntervalSince(start)
-            let span = wallTime > 0 && wallTime <= 86_400 ? wallTime : Double(entry.seconds)
+            let span = Self.wallTime(entry)
             let end = start.addingTimeInterval(span)
             var at = start
             var credited = 0
@@ -120,13 +146,17 @@ struct FocusInsights {
                 let next = min(hour.end, end)
                 let through = Int((next.timeIntervalSince(start) / span * Double(entry.seconds)).rounded())
                 let share = through - credited
-                hours[calendar.component(.hour, from: at)] += share
-                weekdays[calendar.component(.weekday, from: at) - 1] += share
+                let hourIndex = calendar.component(.hour, from: at)
+                let weekday = calendar.component(.weekday, from: at) - 1
+                hours[hourIndex] += share
+                weekdays[weekday] += share
+                grid[weekday][hourIndex] += share
                 credited = through
                 at = next
             }
         }
         hourly = hours
+        hoursByWeekday = grid
         let firstWeekday = calendar.component(.weekday, from: bounds.start) - 1
         weekdayAverages = weekdays.enumerated().map { index, value in
             let days = count / 7 + ((index - firstWeekday + 7) % 7 < count % 7 ? 1 : 0)
@@ -139,6 +169,17 @@ struct FocusInsights {
         subjects = selected.contains { $0.subject != nil }
             ? Self.groups(selected, key: { $0.subject.map { "subject:" + $0.lowercased() } ?? "none" },
                           name: { $0.subject ?? "No subject" }) : []
+    }
+
+    private static func wallTime(_ entry: FocusEntry) -> TimeInterval {
+        let span = entry.endedAt.timeIntervalSince(entry.startedAt)
+        return span > 0 && span <= 86_400 ? span : Double(entry.seconds)
+    }
+
+    private static func median(_ values: [Int]) -> Int? {
+        let sorted = values.sorted()
+        guard !sorted.isEmpty else { return nil }
+        return (sorted[(sorted.count - 1) / 2] + sorted[sorted.count / 2]) / 2
     }
 
     private static func groups(_ entries: [FocusEntry], key: (FocusEntry) -> String,
