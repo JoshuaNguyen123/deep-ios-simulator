@@ -1,4 +1,4 @@
-name: Explore ten thousand saved sessions on iPhone SE
+name: Trace recorded timer stretches through a ten-thousand-session iPhone journal
 on:
   push:
     branches: [deep/qa-interrupted-session]
@@ -16,16 +16,28 @@ jobs:
           device=$(xcrun simctl list devices available -j | jq -er '[.devices | to_entries[] | select(.key | contains("iOS-18-")) | .value[] | select(.name == "iPhone SE (3rd generation)")][0].udid')
           xcrun simctl bootstatus "$device" -b > "$RUNNER_TEMP/boot.log" 2>&1 &
           boot_pid=$!
-          xcodebuild -quiet build-for-testing -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$device" -derivedDataPath "$RUNNER_TEMP/Pickup" ONLY_ACTIVE_ARCH=YES
+          xcodebuild -quiet build-for-testing -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$device" -derivedDataPath "$RUNNER_TEMP/Pickup" ONLY_ACTIVE_ARCH=NO
           wait "$boot_pid"
           xcrun simctl ui "$device" appearance dark
           bash .github/scripts/check-focus-bundle.sh "$RUNNER_TEMP/Pickup" Debug
           app="$RUNNER_TEMP/Pickup/Build/Products/Debug-iphonesimulator/Deep.app"
           xcrun simctl install "$device" "$app"
           echo "DEVICE=$device" >> "$GITHUB_ENV"
-      - name: Explore hour contributions and exact notes on iPhone SE
+      - name: Package the universal app built for this simulator
         run: |
-          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/Pickup" -parallel-testing-enabled NO -only-testing:DeepUITests/FirstSessionTests/testHourOpensTheSessionsAndShowsOnlyThePortionInThatHour -only-testing:DeepUITests/FirstSessionTests/testInsightsRangesPatternsAndTaskDrillDown -resultBundlePath "$RUNNER_TEMP/Dates.xcresult"
+          app="$RUNNER_TEMP/Pickup/Build/Products/Debug-iphonesimulator/Deep.app"
+          ditto -c -k --keepParent "$app" "$RUNNER_TEMP/Deep-Simulator.zip"
+          for executable in "$app/Deep" "$app/PlugIns/DeepLockScreen.appex/DeepLockScreen" "$app/PlugIns/DeepFocusMonitor.appex/DeepFocusMonitor"; do
+            xcrun lipo -verify_arch arm64 x86_64 "$executable"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Deep-universal-iOS-simulator
+          path: ${{ runner.temp }}/Deep-Simulator.zip
+          if-no-files-found: error
+      - name: Explore hour contributions, saved notes and subject-filtered daily totals on iPhone SE
+        run: |
+          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/Pickup" -parallel-testing-enabled NO -only-testing:DeepUITests/FirstSessionTests/testHistoryFindsPickupNotesAndFiltersTheTotal -only-testing:DeepUITests/FirstSessionTests/testResumeFromInsightsKeepsTheOlderSelectedPickup -only-testing:DeepUITests/FirstSessionTests/testHourOpensTheSessionsAndShowsOnlyThePortionInThatHour -only-testing:DeepUITests/FirstSessionTests/testInsightsRangesPatternsAndTaskDrillDown -resultBundlePath "$RUNNER_TEMP/Dates.xcresult"
       - name: Open an installed journal with 10,000 sessions, inspect its total and find one old note
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
@@ -41,6 +53,9 @@ jobs:
                    "startedAt":t, "endedAt":t+2100, "seconds":1500, "targetSeconds":1500}
               if n % 5:
                   s["runs"] = [{"start":t, "end":t+600},{"start":t+1200,"end":t+2100}]
+              if n == 1:
+                  s["runs"] = [{"start":t,"end":t+60},{"start":t+660,"end":t+2100}]
+                  s["note"] = "Resume the long stretch."
               if n == 8031:
                   s["note"] = "Keep the sundial annotation."
               sessions.append(s)

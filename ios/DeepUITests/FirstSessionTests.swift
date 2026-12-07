@@ -156,6 +156,8 @@ final class FirstSessionTests: XCTestCase {
         dates.tap()
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "insights.session.")).firstMatch.waitForExistence(timeout: 5))
         app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.buttons["insights.clearDate"].tap()
+        XCTAssertEqual(dates.label, "View dates")
         app.buttons["insights.period"].tap()
         app.buttons["Last 30 days"].tap()
         let updated = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", duration(10500)), object: total)
@@ -329,6 +331,27 @@ final class FirstSessionTests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 45), .completed)
         print("DEEP TIMING All time, 10,000 sessions", ProcessInfo.processInfo.systemUptime - switchTime)
         photograph(app, "Ten thousand saved sessions")
+        let details = app.buttons["Session details"]
+        for _ in 0..<6 where !details.isHittable { app.swipeUp() }
+        details.tap()
+        let longest = app.buttons["insights.longestStretch"]
+        for _ in 0..<6 where !longest.isHittable { app.swipeUp() }
+        XCTAssertTrue(longest.waitForExistence(timeout: 8))
+        let count = app.descendants(matching: .any).matching(identifier: "insights.singleStretch").firstMatch
+        XCTAssertTrue(count.label.replacingOccurrences(of: ",", with: "").contains("0 of 8000"), count.label)
+        XCTAssertTrue(longest.label.contains("24 min"), longest.label)
+        photograph(app, "Recorded timer stretches")
+        longest.tap()
+        let source = app.descendants(matching: .any).matching(identifier: "history.note").firstMatch
+        XCTAssertTrue(source.waitForExistence(timeout: 8))
+        XCTAssertEqual(source.value as? String, "Resume the long stretch.")
+        let intervals = app.buttons["Timer intervals"]
+        for _ in 0..<5 where !intervals.isHittable { app.swipeUp() }
+        intervals.tap()
+        let lastInterval = app.descendants(matching: .any).matching(identifier: "history.interval.1").firstMatch
+        for _ in 0..<4 where !lastInterval.isHittable { app.swipeUp() }
+        XCTAssertTrue(lastInterval.label.contains("24 min"), lastInterval.label)
+        app.navigationBars.buttons.element(boundBy: 0).tap()
         app.navigationBars["Insights"].buttons["Done"].tap()
         let search = app.searchFields.firstMatch
         if !search.isHittable { app.swipeDown() }
@@ -376,14 +399,18 @@ final class FirstSessionTests: XCTestCase {
     func testHistoryFindsPickupNotesAndFiltersTheTotal() {
         let backup = """
         {"version":3,"dailyItems":[],"sessions":[
-        {"id":"a","task":"Revise the introduction","startedAt":1765011600000,"durationSeconds":1500,"notes":"Check the archive."},
+        {"id":"a","task":"Revise the introduction","subject":"Research","startedAt":1765011600000,"durationSeconds":1500,"notes":"Check the archive."},
         {"id":"b","task":"Sort archive sources","startedAt":1765015200000,"durationSeconds":600}]}
         """
         let app = launch(backup: backup)
         app.tabBars.buttons["History"].tap()
+        let day = app.descendants(matching: .any).matching(identifier: "history.dayTotal").firstMatch
+        XCTAssertTrue(day.waitForExistence(timeout: 5))
+        XCTAssertTrue(day.label.contains("35 min"))
         app.buttons["Only sessions with notes"].tap()
         let results = app.descendants(matching: .any).matching(identifier: "history.entry")
         XCTAssertEqual(results.count, 1)
+        XCTAssertTrue(day.label.contains("25 min"))
         let search = app.searchFields.firstMatch
         search.tap()
         search.typeText("archive\n")
@@ -392,6 +419,11 @@ final class FirstSessionTests: XCTestCase {
         XCTAssertEqual(results.count, 1)
         XCTAssertTrue(results.firstMatch.label.contains("Revise the introduction"))
         photograph(app, "Search pickup notes")
+        search.tap()
+        search.buttons["Clear text"].tap()
+        search.typeText("research\n")
+        XCTAssertEqual(results.count, 1)
+        XCTAssertTrue(results.firstMatch.label.contains("Research"))
     }
 
     func testSavedPickupNoteCanBeAddedFromHistoryAndReopened() throws {
@@ -478,6 +510,31 @@ final class FirstSessionTests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons["Resume"].waitForExistence(timeout: 8))
         XCTAssertEqual(pickup.value as? String, "Check the first citation.")
+    }
+
+    func testResumeFromInsightsKeepsTheOlderSelectedPickup() {
+        let recent = Int(Date().addingTimeInterval(-86400).timeIntervalSince1970 * 1000)
+        let older = recent - 86400000
+        let backup = """
+        {"version":3,"dailyItems":[],"later":[{"id":"paper","title":"Writing — Revise the draft"}],"sessions":[
+        {"id":"older","itemId":"paper","task":"Writing — Revise the draft","startedAt":\(older),"durationSeconds":600,"notes":"Check the first citation."},
+        {"id":"newer","itemId":"paper","task":"Writing — Revise the draft","startedAt":\(recent),"durationSeconds":900,"notes":"Read the new abstract."}]}
+        """
+        let app = launch(backup: backup)
+        app.tabBars.buttons["History"].tap()
+        app.buttons["history.insights"].tap()
+        let groups = app.buttons["insights.work"]
+        for _ in 0..<3 where !groups.isHittable { app.swipeUp() }
+        groups.tap()
+        app.buttons["insights.group.id:paper"].tap()
+        app.buttons["insights.session.older"].tap()
+        let resume = app.buttons["Move to Today and resume"]
+        for _ in 0..<3 where !resume.isHittable { app.swipeUp() }
+        resume.tap()
+        let pickup = app.buttons["session.pickup"]
+        XCTAssertTrue(pickup.waitForExistence(timeout: 8))
+        XCTAssertEqual(pickup.value as? String, "Check the first citation.")
+        XCTAssertTrue(app.buttons["Pause"].exists)
     }
 
     func testScreenTimeCalculatesTheActualFocusDeadline() throws {

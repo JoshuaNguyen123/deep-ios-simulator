@@ -76,6 +76,11 @@ struct FocusRun: Codable, Equatable {
     var duration: TimeInterval { end.timeIntervalSince(start) }
 }
 
+struct FocusStretch: Equatable {
+    let interval: FocusRun
+    let seconds: Int
+}
+
 struct FocusEntry: Codable, Identifiable, Equatable {
     var id: String
     var taskID: String?
@@ -100,6 +105,30 @@ struct FocusEntry: Codable, Identifiable, Equatable {
         }
         // Saved seconds are whole, while the timer records fractions of a second.
         return abs(duration - Double(seconds)) < 1.001 ? runs : nil
+    }
+
+    var recordedStretches: [FocusStretch]? {
+        guard let runs = verifiedRuns, let first = runs.first else { return nil }
+        if runs.count == 1 { return [FocusStretch(interval: first, seconds: seconds)] }
+        var intervals = [first]
+        for run in runs.dropFirst() {
+            if let last = intervals.last, last.end == run.start {
+                intervals[intervals.count - 1] = FocusRun(start: last.start, end: run.end)
+            } else {
+                intervals.append(run)
+            }
+        }
+        // The timer saves whole seconds. Assign them cumulatively so the displayed stretches add up.
+        let duration = intervals.reduce(0) { $0 + $1.duration }
+        var elapsed: TimeInterval = 0
+        var credited = 0
+        return intervals.map { interval in
+            elapsed += interval.duration
+            let through = Int((elapsed / duration * Double(seconds)).rounded())
+            let stretch = FocusStretch(interval: interval, seconds: through - credited)
+            credited = through
+            return stretch
+        }
     }
 
     // Desktop Deep recognizes a subject before the first spaced dash in a task name.
