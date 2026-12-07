@@ -28,7 +28,8 @@ jobs:
           python3 - "$HOME/Library/Developer/CoreSimulator/Devices/$DEVICE/data" "$RUNNER_TEMP/Deep-Focus-Card.png" <<'PYTHON'
           import shutil, struct, sys
           from pathlib import Path
-          files = list(Path(sys.argv[1]).rglob("Deep-????-??-??-????-??-??*.png"))
+          files = [f for f in Path(sys.argv[1]).rglob("Deep-????-??-??-????-??-??*.png") if "File Provider Storage" in f.parts or "Mobile Documents" in f.parts]
+          print("Files document:", *files)
           if not files:
               raise SystemExit("The simulator did not save the dated focus card")
           png = files[0].read_bytes()
@@ -38,10 +39,13 @@ jobs:
           shutil.copyfile(files[0], sys.argv[2])
           print(files[0].name, width, height)
           PYTHON
+      - name: Select dates and subjects in the compact dashboard
+        run: |
+          xcodebuild -quiet test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/Pickup" -parallel-testing-enabled NO -only-testing:DeepUITests/FirstSessionTests/testInsightsRangesPatternsAndTaskDrillDown -resultBundlePath "$RUNNER_TEMP/Dates.xcresult"
       - name: Export the native screenshots
         if: always()
         run: |
-          for name in Permission Pickup Insights; do
+          for name in Dates Insights; do
             if [[ -d "$RUNNER_TEMP/$name.xcresult" ]]; then
               xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$name.xcresult" --output-path "$RUNNER_TEMP/$name-screenshots"
             fi
@@ -52,6 +56,8 @@ jobs:
           name: Deep-Insights-evidence
           path: |
             ${{ runner.temp }}/Deep-Focus-Card.png
+            ${{ runner.temp }}/Dates-screenshots
+            ${{ runner.temp }}/Dates.xcresult
             ${{ runner.temp }}/Pickup-screenshots
             ${{ runner.temp }}/Permission-screenshots
             ${{ runner.temp }}/Pickup.xcresult
