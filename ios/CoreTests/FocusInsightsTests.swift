@@ -76,6 +76,91 @@ final class FocusInsightsTests: XCTestCase {
         XCTAssertEqual(mixed.tasks.map(\.taskContext), [.lastSession(revision.startedAt), .lastSession(study.startedAt)])
     }
 
+    func testTaskPaceUsesFinishedPlansTheirOwnSessionsAndInclusiveTargetBoundaries() throws {
+        let now = at("2026-04-03T14:00:00Z")
+        let start = "2026-04-02T13:00:00Z"
+        let durations = [300, 540, 600, 660, 1200, 1500]
+        var tasks = durations.indices.map { index in
+            FocusTask(id: "t\(index)", title: index < 2 ? "Revision" : "Task \(index)", day: "2026-04-02",
+                      minutes: 10, steps: [], done: true)
+        }
+        var sessions = durations.enumerated().map { index, seconds in
+            var session = entry("s\(index)", start, index == 0 ? 100 : seconds)
+            session.taskID = "t\(index)"
+            session.subject = [0, 2, 3].contains(index) ? "Writing" : "Research"
+            return session
+        }
+        var earlier = entry("source", "2026-03-13T12:00:00Z", 200)
+        earlier.taskID = "t0"
+        earlier.subject = "Writing"
+        earlier.note = "Recheck the first page."
+        sessions.append(earlier)
+        for id in ["open", "short", "routine", "earlier", "later", "unlinked"] {
+            var task = FocusTask(id: id, title: "Revision", day: "2026-04-02", minutes: 10, steps: [], done: id != "open")
+            if id == "routine" { task.routineID = "weekly" }
+            if id == "earlier" { task.day = "2026-03-11" }
+            if id == "later" { task.day = nil }
+            tasks.append(task)
+            var record = entry(id, start, id == "short" ? 299 : 1800)
+            record.taskID = id == "unlinked" ? nil : id
+            sessions.append(record)
+        }
+        var future = entry("future", "2026-04-03T17:00:00Z", 2400)
+        future.taskID = "t0"
+        sessions.append(future)
+        let report = FocusInsights(entries: sessions, tasks: tasks, period: .week, now: now, calendar: calendar)
+        let pace = try XCTUnwrap(report.taskPace)
+        XCTAssertEqual(pace.samples.count, 6)
+        XCTAssertEqual(pace.medianRatio, 1.05, accuracy: 0.00001)
+        XCTAssertEqual([pace.underTarget, pace.nearTarget, pace.overTarget], [1, 3, 2])
+        XCTAssertEqual(pace.subjects.map(\.name), ["Research", "Writing"])
+        XCTAssertEqual(pace.subjects.map(\.medianRatio), [2, 1])
+        XCTAssertEqual(pace.subjects.map { $0.samples.count }, [3, 3])
+        let writing = try XCTUnwrap(pace.samples.first { $0.id == "t0" })
+        XCTAssertEqual(writing.group.seconds, 300)
+        XCTAssertEqual(writing.group.taskContext, .subject("Writing"))
+        XCTAssertEqual(writing.group.entries.map(\.id), ["s0", "source"])
+        XCTAssertEqual(writing.group.entries.last?.note, "Recheck the first page.")
+        XCTAssertFalse(report.entries.contains { $0.id == "source" })
+        XCTAssertNil(FocusInsights(entries: sessions, tasks: Array(tasks.prefix(4)), period: .week, now: now, calendar: calendar).taskPace)
+        let five = FocusInsights(entries: sessions, tasks: Array(tasks.prefix(5)), period: .week, now: now, calendar: calendar)
+        XCTAssertEqual(five.taskPace?.medianRatio, 1)
+        XCTAssertEqual(five.taskPace?.subjects.count, 0)
+    }
+
+    func testRoutineMetadataOnReimportKeepsEditsAndAnInvalidBackupIsAtomic() throws {
+        var journal = Journal()
+        journal.tasks = [FocusTask(id: "ritual", title: "My revised title", day: "2026-04-01", minutes: 25,
+                                   steps: [], done: true)]
+        func backup(_ routine: String, sessions: String = "[]") -> Data {
+            Data("""
+            {"version":3,"dailyItems":[{"id":"ritual","title":"Previous name","day":"2026-04-01","routineId":\(routine)}],"sessions":\(sessions)}
+            """.utf8)
+        }
+        XCTAssertThrowsError(try journal.importDesktop(backup(#""weekly""#, sessions: #"[{"id":"","task":"Bad","startedAt":1000,"durationSeconds":900}]"#)))
+        XCTAssertNil(journal.tasks[0].routineID)
+        XCTAssertFalse(try journal.importDesktop(backup("27")).hasChanges)
+        let change = try journal.importDesktop(backup(#""weekly""#))
+        XCTAssertEqual(change.updatedTasks, 1)
+        XCTAssertEqual(change.message, "Updated desktop details for 1 saved task.")
+        XCTAssertEqual(journal.tasks[0].title, "My revised title")
+        XCTAssertEqual(journal.tasks[0].routineID, "weekly")
+        XCTAssertFalse(try journal.importDesktop(backup(#""weekly""#)).hasChanges)
+        XCTAssertEqual(try JSONDecoder().decode(Journal.self, from: JSONEncoder().encode(journal)), journal)
+    }
+
+    func testAllTimePaceIncludesTasksPlannedBeforeTheFirstFocusSession() {
+        let now = at("2026-04-03T14:00:00Z")
+        let tasks = (0..<5).map { i in
+            FocusTask(id: "\(i)", title: "Project \(i)", day: "2026-02-01", minutes: 10, steps: [], done: true)
+        }
+        let entries = tasks.map { entry($0.id, "2026-04-01T12:00:00Z", 600) }
+        XCTAssertNil(FocusInsights(entries: entries, tasks: tasks, period: .week, now: now, calendar: calendar).taskPace)
+        let all = FocusInsights(entries: entries, tasks: tasks, period: .all, now: now, calendar: calendar)
+        XCTAssertEqual(all.taskPace?.samples.count, 5)
+        XCTAssertEqual(all.taskPace?.medianRatio, 1)
+    }
+
     func testQuietPeriodCanLeadBackToTheLastRecordedSessionAcrossYears() {
         let now = at("2026-04-01T13:00:00Z")
         let prior = entry("prior", "2024-12-31T17:00:00Z", 1020)
@@ -361,6 +446,10 @@ final class FocusInsightsTests: XCTestCase {
         XCTAssertNil(FocusEntry.subject(in: "Line-edit a chapter"))
         XCTAssertNil(FocusEntry.subject(in: String(repeating: "a", count: 49) + " — Task"))
         XCTAssertEqual(FocusEntry.subject(in: "Graph theory – Trees - Notes"), "Graph theory")
+        XCTAssertEqual(FocusEntry.subject(in: "\u{FEFF}Văn học\u{00A0}—\u{00A0}Bản thảo"), "Văn học")
+        XCTAssertNil(FocusEntry.subject(in: "Research\u{0085}—\u{0085}Notes"))
+        XCTAssertEqual(FocusEntry.subject(in: "研究\u{200B} — 資料"), "研究\u{200B}")
+        XCTAssertEqual(FocusEntry.subject(in: "Writing — \u{0301}First"), "Writing")
         XCTAssertTrue(FocusInsights(entries: [untagged], period: .week, now: now, calendar: calendar).subjects.isEmpty)
     }
 

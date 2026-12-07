@@ -21,6 +21,7 @@ private enum InsightDateDestination: Hashable {
 
 struct FocusInsightsView: View {
     let entries: [FocusEntry]
+    let tasks: [FocusTask]
     let calendar: Calendar
     let openFocus: () -> Void
     @Environment(\.dismiss) private var dismiss
@@ -36,6 +37,7 @@ struct FocusInsightsView: View {
 
     private struct ReportKey: Equatable {
         let entries: [FocusEntry]
+        let tasks: [FocusTask]
         let period: InsightPeriod
         let day: Date
         let calendar: Calendar
@@ -44,7 +46,7 @@ struct FocusInsightsView: View {
     var body: some View {
         NavigationStack {
             TimelineView(.periodic(from: .now, by: 60)) { timeline in
-                let key = ReportKey(entries: entries, period: period,
+                let key = ReportKey(entries: entries, tasks: tasks, period: period,
                                     day: calendar.startOfDay(for: timeline.date), calendar: calendar)
                 Group {
                     if let report, loadedPeriod == period {
@@ -56,7 +58,7 @@ struct FocusInsightsView: View {
                 .task(id: key) {
                     let now = timeline.date
                     let work = Task.detached(priority: .userInitiated) {
-                        FocusInsights(entries: key.entries, period: key.period, now: now, calendar: key.calendar)
+                        FocusInsights(entries: key.entries, tasks: key.tasks, period: key.period, now: now, calendar: key.calendar)
                     }
                     let next = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
                     guard !Task.isCancelled else { return }
@@ -197,6 +199,15 @@ struct FocusInsightsView: View {
                             LabeledContent("Ran to target", value: "\(report.reachedTarget.formatted()) of \(report.knownTargets.formatted())")
                                 .accessibilityHint("Uses sessions with a recorded target, within 30 seconds of the planned duration.")
                         }
+                        if let pace = report.taskPace {
+                            NavigationLink {
+                                InsightTaskPace(pace: pace, openFocus: openFocus)
+                            } label: {
+                                MetadataRow(value: pace.medianRatio.formatted(.percent)) { Text("Task pace") }
+                            }
+                            .accessibilityHint("Compare focus time with the targets of finished tasks")
+                            .accessibilityIdentifier("insights.pace")
+                        }
                         if let stretches = report.timerStretches {
                             LabeledContent("In one stretch", value: "\(stretches.singleStretch.formatted()) of \(stretches.sessions.formatted())")
                                 .accessibilityIdentifier("insights.singleStretch")
@@ -313,6 +324,12 @@ private struct InsightTimeline: View {
                     .foregroundStyle(index == highlighted ? FocusStyle.metal : FocusStyle.slate)
                     .accessibilityLabel(label(bucket.date, compact: false))
                     .accessibilityValue(durationLabel(bucket.seconds))
+                if index == highlighted {
+                    RuleMark(x: .value("Period", String(index)))
+                        .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
+                        .foregroundStyle(FocusStyle.supportingText)
+                        .accessibilityHidden(true)
+                }
             }
             .chartXScale(domain: buckets.indices.map { String($0) })
             .chartXAxis {
@@ -533,6 +550,57 @@ private struct InsightDateList: View {
     }
 }
 
+private struct InsightTaskPace: View {
+    let pace: TaskPace
+    let openFocus: () -> Void
+
+    var body: some View {
+        List {
+            Section {
+                MetadataRow(value: pace.medianRatio.formatted(.percent)) { Text("Median time against target") }
+                LabeledContent("Under by more than 10%", value: pace.underTarget.formatted())
+                LabeledContent("Within 10% of target", value: pace.nearTarget.formatted())
+                LabeledContent("Over by more than 10%", value: pace.overTarget.formatted())
+            } footer: {
+                Text("Uses finished tasks scheduled in this period with at least five minutes of linked focus. Earlier sessions on the same task count toward its total.")
+            }
+            if !pace.subjects.isEmpty {
+                Section {
+                    DisclosureGroup("By subject") {
+                        ForEach(pace.subjects) { subject in
+                            NavigationLink {
+                                List(subject.samples) { sample in taskLink(sample) }
+                                    .navigationTitle(subject.name)
+                            } label: {
+                                MetadataRow(value: subject.medianRatio.formatted(.percent)) { Text(subject.name) }
+                            }
+                            .accessibilityIdentifier("insights.pace.subject.\(subject.id)")
+                        }
+                    }
+                }
+            }
+            Section("Finished tasks") {
+                ForEach(pace.samples) { sample in taskLink(sample) }
+            }
+        }
+        .navigationTitle("Task pace")
+    }
+
+    private func taskLink(_ sample: TaskPace.Sample) -> some View {
+        NavigationLink {
+            InsightSessionList(title: sample.task.title, entries: sample.group.entries, openFocus: openFocus)
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(sample.task.title).font(.headline)
+                if let context = sample.group.taskContext { TaskContextLabel(context: context) }
+                Text("\(durationLabel(sample.group.seconds)) focused · \(durationLabel(sample.task.minutes * 60)) target")
+                    .font(.subheadline).foregroundStyle(FocusStyle.supportingText)
+            }
+        }
+        .accessibilityIdentifier("insights.pace.\(sample.id)")
+    }
+}
+
 private struct InsightGroups: View {
     let report: FocusInsights
     let openFocus: () -> Void
@@ -567,21 +635,27 @@ private struct InsightGroups: View {
         } label: {
             VStack(alignment: .leading, spacing: 6) {
                 LabeledContent(group.name, value: durationLabel(group.seconds))
-                if let context = group.taskContext {
-                    Group {
-                        switch context {
-                        case let .subject(subject): Text(subject)
-                        case let .lastSession(date): Text("Last session \(date.formatted(date: .abbreviated, time: .shortened))")
-                        }
-                    }
-                    .font(.footnote)
-                    .foregroundStyle(FocusStyle.supportingText)
-                }
+                if let context = group.taskContext { TaskContextLabel(context: context) }
                 ProgressView(value: Double(group.seconds), total: Double(report.seconds))
                     .tint(FocusStyle.slate).accessibilityHidden(true)
             }.padding(.vertical, 3)
         }
         .accessibilityIdentifier("insights.group.\(group.id)")
+    }
+}
+
+private struct TaskContextLabel: View {
+    let context: FocusInsights.Group.TaskContext
+
+    var body: some View {
+        Group {
+            switch context {
+            case let .subject(subject): Text(subject)
+            case let .lastSession(date): Text("Last session \(date.formatted(date: .abbreviated, time: .shortened))")
+            }
+        }
+        .font(.footnote)
+        .foregroundStyle(FocusStyle.supportingText)
     }
 }
 

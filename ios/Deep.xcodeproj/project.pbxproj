@@ -9,6 +9,7 @@
 		588EFCF172FF47C189194D55 /* FocusShareCard.swift in Deep */ = { isa = PBXBuildFile; fileRef = AF4CD21B4D0348FB96D61981; };
 		57A81CA6CAE24C6DAB880C26 /* FocusInsightsView.swift in Deep */ = { isa = PBXBuildFile; fileRef = 30B83BFA7C3B4EABA2113263; };
 		6B82D69109D34DF1BB19FB0C /* FocusInsights.swift in Deep */ = { isa = PBXBuildFile; fileRef = 16E0964A0A52450497CA2DC7; };
+		B41C09CB961B42D79949A964 /* TaskPace.swift in Deep */ = { isa = PBXBuildFile; fileRef = F8AFC616D9A040E5818B596B; };
 		15EB620F6ADC46C7BA25FAC8 /* PickupWidgetState.swift in Deep */ = { isa = PBXBuildFile; fileRef = A78481B1F53D4C79AC9985F1; };
 		2E4BD2F1A09D45C4853FBAFA /* PickupWidgetState.swift in widget */ = { isa = PBXBuildFile; fileRef = A78481B1F53D4C79AC9985F1; };
 		07F99B9C2A7A92E4CAC14B85 /* appDeep/DeepApp.swift */ = {
@@ -211,6 +212,7 @@
 		AF4CD21B4D0348FB96D61981 /* FocusShareCard.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusShareCard.swift; sourceTree = "<group>"; };
 		30B83BFA7C3B4EABA2113263 /* FocusInsightsView.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusInsightsView.swift; sourceTree = "<group>"; };
 		16E0964A0A52450497CA2DC7 /* FocusInsights.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusInsights.swift; sourceTree = "<group>"; };
+		F8AFC616D9A040E5818B596B /* TaskPace.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskPace.swift; sourceTree = "<group>"; };
 		A78481B1F53D4C79AC9985F1 /* PickupWidgetState.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PickupWidgetState.swift; sourceTree = "<group>"; };
 		9079919D3338480B9BB5EE89 /* PickupWidget.entitlements */ = { isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = PickupWidget.entitlements; sourceTree = "<group>"; };
 		7D9AC54C02EDA6954CA2325E /* Deep/Assets.xcassets */ = {
@@ -471,6 +473,7 @@
 				816A9FB1F105749EB2294F78,
 				8A341B798D7D591B01B42805,
 				16E0964A0A52450497CA2DC7,
+				F8AFC616D9A040E5818B596B,
 				A78481B1F53D4C79AC9985F1,
 				2B70ECAD85EFC90123781234,
 				E760D98BD54601D1A3775500,
@@ -730,6 +733,7 @@
 				588EFCF172FF47C189194D55,
 				57A81CA6CAE24C6DAB880C26,
 				6B82D69109D34DF1BB19FB0C,
+				B41C09CB961B42D79949A964,
 				15EB620F6ADC46C7BA25FAC8,
 				7834CBEF2390ACC12278E336,
 				622E51ACC05077AAB519824A,
