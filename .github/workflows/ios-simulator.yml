@@ -1,4 +1,4 @@
-name: Verify repeat imports from Files and dark-mode accessibility on a compact iPhone
+name: Watch the installed Home Screen widget during focus, pause and real expiry
 on:
   push:
     branches: [deep/qa-interrupted-session]
@@ -13,12 +13,12 @@ jobs:
       - name: Build the iPhone app and its WidgetKit extension
         id: build
         run: |
-          device=$(xcrun simctl list devices available -j | jq -er '[.devices | to_entries[] | select(.key | contains("iOS-18-")) | .value[] | select(.name == "iPhone SE (3rd generation)")][0].udid')
+          device=$(xcrun simctl list devices available -j | jq -er '[.devices | to_entries[] | select(.key | contains("iOS-18-")) | .value[] | select(.name == "iPhone 16")][0].udid')
           xcrun simctl bootstatus "$device" -b > "$RUNNER_TEMP/boot.log" 2>&1 &
           boot_pid=$!
           xcodebuild -quiet build-for-testing -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$device" -derivedDataPath "$RUNNER_TEMP/Pickup" ONLY_ACTIVE_ARCH=NO
           wait "$boot_pid"
-          xcrun simctl ui "$device" appearance dark
+          xcrun simctl ui "$device" appearance light
           bash .github/scripts/check-focus-bundle.sh "$RUNNER_TEMP/Pickup" Debug
           app="$RUNNER_TEMP/Pickup/Build/Products/Debug-iphonesimulator/Deep.app"
           xcrun simctl install "$device" "$app"
@@ -36,73 +36,36 @@ jobs:
           name: Deep-universal-iOS-simulator
           path: ${{ runner.temp }}/Deep-Simulator.zip
           if-no-files-found: error
-      - name: Import forty thousand sessions with a running timer and concurrent saved note edits
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+      - name: Prepare a four-minute focus task and the two real saved pickup entries
         run: |
-          xcodebuild test -project ios/Deep.xcodeproj -scheme DeepMonitorTests -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/Hosted" -parallel-testing-enabled NO -only-testing:DeepMonitorTests/DesktopJournalImportTests/testLargeImportPreservesLiveEditsAndTheRunningTimer -resultBundlePath "$RUNNER_TEMP/LargeImport.xcresult"
-          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/LargeImport.xcresult" | jq -e '.passedTests==1 and .skippedTests==0'
-      - name: Choose two actual desktop JSON files in the iOS Files picker
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: |
-          xcrun simctl launch "$DEVICE" com.apple.DocumentsApp || true
-          python3 - "$HOME/Library/Developer/CoreSimulator/Devices/$DEVICE/data/Containers/Shared/AppGroup" <<'PYFILES'
-          from pathlib import Path
-          import base64,json,plistlib,sys,time
-          root=Path(sys.argv[1])
-          domain=None
-          for attempt in range(30):
-              for container in root.iterdir():
-                  meta=container/".com.apple.mobile_container_manager.metadata.plist"
-                  try: ident=plistlib.loads(meta.read_bytes()).get("MCMMetadataIdentifier","")
-                  except Exception: continue
-                  if "fileprovider.localstorage" in ident.lower():
-                      domain=container/"File Provider Storage"
-                      break
-              if domain: break
-              time.sleep(1)
-          if domain is None:
-              choices=list(root.glob("*/File Provider Storage"))
-              assert len(choices)==1,choices
-              domain=choices[0]
-          folder=domain/"Deep transfer samples"
-          folder.mkdir(parents=True,exist_ok=True)
-          full=base64.b64decode("ewogICJ2ZXJzaW9uIjogMywKICAiZXhwb3J0ZWRBdCI6ICIyMDI2LTEyLTA3VDEwOjIyOjE0LjU1MloiLAogICJzZXNzaW9ucyI6IFsKICAgIHsKICAgICAgImlkIjogImRlc2stMCIsCiAgICAgICJpdGVtSWQiOiAiY2hhcHRlciIsCiAgICAgICJzdGFydGVkQXQiOiAxNzk1NjA4MDAwMDAwLAogICAgICAiZW5kZWRBdCI6IDE3OTU2MDg0MDAwMDAsCiAgICAgICJkdXJhdGlvblNlY29uZHMiOiAzMDAsCiAgICAgICJzdWJqZWN0IjogIldyaXRpbmciLAogICAgICAidGFzayI6ICJXcml0aW5nIOKAlCBQcml2YXRlIGZpZWxkIHN0dWR5IiwKICAgICAgInNlc3Npb25UeXBlIjogImZvY3VzIiwKICAgICAgImNvbXBsZXRlZCI6IHRydWUsCiAgICAgICJub3RlcyI6IG51bGwsCiAgICAgICJ0YXJnZXRTZWNvbmRzIjogMTgwMCwKICAgICAgImludGVycnVwdGlvbnMiOiAwLAogICAgICAibW9vZCI6IDcKICAgIH0sCiAgICB7CiAgICAgICJpZCI6ICJkZXNrLTEiLAogICAgICAiaXRlbUlkIjogImNoYXB0ZXIiLAogICAgICAic3RhcnRlZEF0IjogMTc5NTY5NDQwMDAwMCwKICAgICAgImVuZGVkQXQiOiAxNzk1Njk1MTAwMDAwLAogICAgICAiZHVyYXRpb25TZWNvbmRzIjogNjAwLAogICAgICAic3ViamVjdCI6ICJXcml0aW5nIiwKICAgICAgInRhc2siOiAiV3JpdGluZyDigJQgUHJpdmF0ZSBmaWVsZCBzdHVkeSIsCiAgICAgICJzZXNzaW9uVHlwZSI6ICJmb2N1cyIsCiAgICAgICJjb21wbGV0ZWQiOiB0cnVlLAogICAgICAibm90ZXMiOiBudWxsLAogICAgICAidGFyZ2V0U2Vjb25kcyI6IDE4MDAsCiAgICAgICJpbnRlcnJ1cHRpb25zIjogMSwKICAgICAgIm1vb2QiOiA4CiAgICB9LAogICAgewogICAgICAiaWQiOiAiZGVzay0yIiwKICAgICAgIml0ZW1JZCI6ICJjaGFwdGVyIiwKICAgICAgInN0YXJ0ZWRBdCI6IDE3OTU3ODA4MDAwMDAsCiAgICAgICJlbmRlZEF0IjogMTc5NTc4MTgwMDAwMCwKICAgICAgImR1cmF0aW9uU2Vjb25kcyI6IDkwMCwKICAgICAgInN1YmplY3QiOiAiV3JpdGluZyIsCiAgICAgICJ0YXNrIjogIldyaXRpbmcg4oCUIFByaXZhdGUgZmllbGQgc3R1ZHkiLAogICAgICAic2Vzc2lvblR5cGUiOiAiZm9jdXMiLAogICAgICAiY29tcGxldGVkIjogdHJ1ZSwKICAgICAgIm5vdGVzIjogbnVsbCwKICAgICAgInRhcmdldFNlY29uZHMiOiAxODAwLAogICAgICAiaW50ZXJydXB0aW9ucyI6IDIsCiAgICAgICJtb29kIjogNgogICAgfSwKICAgIHsKICAgICAgImlkIjogImRlc2stMyIsCiAgICAgICJpdGVtSWQiOiAiY2hhcHRlciIsCiAgICAgICJzdGFydGVkQXQiOiAxNzk1ODY3MjAwMDAwLAogICAgICAiZW5kZWRBdCI6IDE3OTU4Njg1MDAwMDAsCiAgICAgICJkdXJhdGlvblNlY29uZHMiOiAxMjAwLAogICAgICAic3ViamVjdCI6ICJXcml0aW5nIiwKICAgICAgInRhc2siOiAiV3JpdGluZyDigJQgUHJpdmF0ZSBmaWVsZCBzdHVkeSIsCiAgICAgICJzZXNzaW9uVHlwZSI6ICJmb2N1cyIsCiAgICAgICJjb21wbGV0ZWQiOiB0cnVlLAogICAgICAibm90ZXMiOiAiVXNlIHRoZSBzZWNvbmQgZXhhbXBsZS4iLAogICAgICAidGFyZ2V0U2Vjb25kcyI6IDE4MDAsCiAgICAgICJpbnRlcnJ1cHRpb25zIjogMCwKICAgICAgIm1vb2QiOiA5CiAgICB9LAogICAgewogICAgICAiaWQiOiAiZGVzay00IiwKICAgICAgIml0ZW1JZCI6ICJjaGFwdGVyIiwKICAgICAgInN0YXJ0ZWRBdCI6IDE3OTU5NTM2MDAwMDAsCiAgICAgICJlbmRlZEF0IjogMTc5NTk1NTIwMDAwMCwKICAgICAgImR1cmF0aW9uU2Vjb25kcyI6IDE1MDAsCiAgICAgICJzdWJqZWN0IjogIldyaXRpbmciLAogICAgICAidGFzayI6ICJXcml0aW5nIOKAlCBQcml2YXRlIGZpZWxkIHN0dWR5IiwKICAgICAgInNlc3Npb25UeXBlIjogImZvY3VzIiwKICAgICAgImNvbXBsZXRlZCI6IHRydWUsCiAgICAgICJub3RlcyI6IG51bGwsCiAgICAgICJ0YXJnZXRTZWNvbmRzIjogMTgwMCwKICAgICAgImludGVycnVwdGlvbnMiOiAxLAogICAgICAibW9vZCI6IDgKICAgIH0sCiAgICB7CiAgICAgICJpZCI6ICJkZXNrLTUiLAogICAgICAiaXRlbUlkIjogImNoYXB0ZXIiLAogICAgICAic3RhcnRlZEF0IjogMTc5NjA0MDAwMDAwMCwKICAgICAgImVuZGVkQXQiOiAxNzk2MDQxOTAwMDAwLAogICAgICAiZHVyYXRpb25TZWNvbmRzIjogMTgwMCwKICAgICAgInN1YmplY3QiOiAiV3JpdGluZyIsCiAgICAgICJ0YXNrIjogIldyaXRpbmcg4oCUIFByaXZhdGUgZmllbGQgc3R1ZHkiLAogICAgICAic2Vzc2lvblR5cGUiOiAiZm9jdXMiLAogICAgICAiY29tcGxldGVkIjogdHJ1ZSwKICAgICAgIm5vdGVzIjogbnVsbCwKICAgICAgInRhcmdldFNlY29uZHMiOiAxODAwLAogICAgICAiaW50ZXJydXB0aW9ucyI6IDIsCiAgICAgICJtb29kIjogbnVsbAogICAgfSwKICAgIHsKICAgICAgImlkIjogImRlc2stNiIsCiAgICAgICJpdGVtSWQiOiAiY2hhcHRlciIsCiAgICAgICJzdGFydGVkQXQiOiAxNzk2MTI2NDAwMDAwLAogICAgICAiZW5kZWRBdCI6IDE3OTYxMjg2MDAwMDAsCiAgICAgICJkdXJhdGlvblNlY29uZHMiOiAyMTAwLAogICAgICAic3ViamVjdCI6ICJXcml0aW5nIiwKICAgICAgInRhc2siOiAiV3JpdGluZyDigJQgUHJpdmF0ZSBmaWVsZCBzdHVkeSIsCiAgICAgICJzZXNzaW9uVHlwZSI6ICJmb2N1cyIsCiAgICAgICJjb21wbGV0ZWQiOiB0cnVlLAogICAgICAibm90ZXMiOiBudWxsLAogICAgICAidGFyZ2V0U2Vjb25kcyI6IDE4MDAsCiAgICAgICJpbnRlcnJ1cHRpb25zIjogMCwKICAgICAgIm1vb2QiOiA1CiAgICB9LAogICAgewogICAgICAiaWQiOiAiZGVzay03IiwKICAgICAgIml0ZW1JZCI6ICJjaGFwdGVyIiwKICAgICAgInN0YXJ0ZWRBdCI6IDE3OTYyMTI4MDAwMDAsCiAgICAgICJlbmRlZEF0IjogMTc5NjIxNTMwMDAwMCwKICAgICAgImR1cmF0aW9uU2Vjb25kcyI6IDI0MDAsCiAgICAgICJzdWJqZWN0IjogIldyaXRpbmciLAogICAgICAidGFzayI6ICJXcml0aW5nIOKAlCBQcml2YXRlIGZpZWxkIHN0dWR5IiwKICAgICAgInNlc3Npb25UeXBlIjogImZvY3VzIiwKICAgICAgImNvbXBsZXRlZCI6IHRydWUsCiAgICAgICJub3RlcyI6IG51bGwsCiAgICAgICJ0YXJnZXRTZWNvbmRzIjogMTgwMCwKICAgICAgImludGVycnVwdGlvbnMiOiAxLAogICAgICAibW9vZCI6IDcKICAgIH0KICBdLAogICJkYWlseUl0ZW1zIjogW10sCiAgImNhbGVuZGFyRXZlbnRzIjogW10sCiAgImdvYWxzIjogW10sCiAgInJvdXRpbmVzIjogW10sCiAgImxhdGVyIjogW10sCiAgInNldHRpbmdzIjoge30KfQ==")
-          source=json.loads(full)
-          (folder/"Deep research archive.json").write_bytes(full)
-          saved=source["sessions"][0]
-          starter={k:saved[k] for k in ("id","task","startedAt","endedAt","durationSeconds","sessionType","completed")}
-          (folder/"Deep starter.json").write_text(json.dumps({"version":1,"dailyItems":[],"sessions":[starter]}))
-          print("Synthetic test backups prepared in the local Files provider",folder)
-          PYFILES
-          xcrun simctl terminate "$DEVICE" com.apple.DocumentsApp || true
-          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/Pickup" -parallel-testing-enabled NO -only-testing:DeepUITests/FirstSessionTests/testImportDesktopJSONViaFilesThenEnrichExistingNotes -resultBundlePath "$RUNNER_TEMP/Files.xcresult"
+          xcrun simctl terminate "$DEVICE" com.example.DeepFocus 2>/dev/null || true
           container=$(xcrun simctl get_app_container "$DEVICE" com.example.DeepFocus data)
-          python3 - "$container/tmp" <<'PYREAD'
+          python3 - "$container" <<'PY'
+          import json, os, sys, time
           from pathlib import Path
-          import sys,json
-          journals=[json.loads(f.read_text()) for f in Path(sys.argv[1]).glob("*/Deep/journal.json")]
-          actual=[j for j in journals if len(j["sessions"])==8 and j["sessions"][0]["id"]=="desk-0"]
-          assert len(actual)==1
-          first=actual[0]["sessions"][0]
-          assert first["desktopContext"]=={"mood":7,"interruptions":0} and first["note"]=="Carry the margin note."
-          print("Files import and repeat enrichment preserved all eight records and the edited pickup note")
-          PYREAD
-      - name: Audit the dark first-use, return and reporting screens
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+          now = time.time() - 978307200
+          item = dict(id="paper", title="Revise the introduction", minutes=4, steps=[], done=False)
+          def entry(id, note, offset):
+              return dict(id=id, taskID="paper", title=item["title"], startedAt=now+offset-300, endedAt=now+offset, seconds=300, note=note)
+          first = entry("pickup-original", "Trace the first citation.", -3600)
+          book = dict(version=1, tasks=[item], sessions=[first, entry("more-recent", "Read the second source.", -600)], lastUnfinishedEntryID=first["id"])
+          path = Path(sys.argv[1]) / "Library/Application Support/Deep/journal.json"
+          path.parent.mkdir(parents=True, exist_ok=True)
+          path.write_text(json.dumps(book))
+          PY
+      - name: Install the actual widget, observe its state and return from its scheduled deadline
         run: |
-          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/Pickup" -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 360 -only-testing:DeepUITests/FirstSessionTests/testAuditEverydayWritingAndReturningScreens -only-testing:DeepUITests/FirstSessionTests/testAuditInsightsAndShareWithSystemAccessibilityChecks -only-testing:DeepUITests/FirstSessionTests/testVerticalScrollOverTheChartAndHorizontalScrubbing -resultBundlePath "$RUNNER_TEMP/Contrast.xcresult"
-      - name: Export the observed Files screens
+          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/Pickup" -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 720 -maximum-test-execution-time-allowance 720 -only-testing:DeepUITests/FirstSessionTests/testInstalledWidgetUpdatesThroughPauseAndExpiryWithDeepTerminated -resultBundlePath "$RUNNER_TEMP/Widget.xcresult"
+          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Widget.xcresult" | jq -e '.passedTests==1 and .skippedTests==0'
+      - name: Export the actual Home Screen observations
         if: always()
         run: |
-          for suite in Files Contrast; do if [[ -d "$RUNNER_TEMP/$suite.xcresult" ]]; then xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$suite.xcresult" --output-path "$RUNNER_TEMP/$suite-screenshots"; fi; done
+          if [[ -d "$RUNNER_TEMP/Widget.xcresult" ]]; then xcrun xcresulttool export attachments --path "$RUNNER_TEMP/Widget.xcresult" --output-path "$RUNNER_TEMP/Widget-screenshots"; fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Deep-system-file-import
+          name: Deep-live-widget-surfaces
           path: |
-            ${{ runner.temp }}/Files-screenshots
-            ${{ runner.temp }}/Files.xcresult
-            ${{ runner.temp }}/LargeImport.xcresult
-            ${{ runner.temp }}/Contrast-screenshots
-            ${{ runner.temp }}/Contrast.xcresult
+            ${{ runner.temp }}/Widget.xcresult
+            ${{ runner.temp }}/Widget-screenshots
           if-no-files-found: ignore

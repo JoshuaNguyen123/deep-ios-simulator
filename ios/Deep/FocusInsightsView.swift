@@ -138,9 +138,30 @@ struct FocusInsightsView: View {
                 .padding(.vertical, 6)
             }
             if report.entries.isEmpty {
-                ContentUnavailableView("No focus time in this period", systemImage: "chart.bar",
-                                       description: Text("Choose another period to see earlier work."))
-                    .listRowBackground(Color.clear)
+                if let date = report.latestSessionDate, let year = calendar.dateInterval(of: .year, for: date) {
+                    Section {
+                        Button { period = .year(year.start) } label: {
+                            HStack(spacing: 10) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("View \(InsightPeriod.yearTitle(containing: date, calendar: calendar))")
+                                        .font(.body.weight(.medium))
+                                    Text("Last session on \(date, format: .dateTime.month(.wide).day().year())")
+                                        .font(.subheadline).foregroundStyle(FocusStyle.supportingText)
+                                }
+                                .fixedSize(horizontal: false, vertical: true)
+                                Spacer(minLength: 0)
+                                Image(systemName: "chevron.forward").font(.footnote.weight(.semibold))
+                                    .accessibilityHidden(true)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .accessibilityIdentifier("insights.lastActiveYear")
+                    }
+                } else {
+                    ContentUnavailableView("No focus time yet", systemImage: "chart.bar",
+                                           description: Text("Save a session with recorded time to see your report."))
+                        .listRowBackground(Color.clear)
+                }
             } else {
                 Section {
                     if typeSize.isAccessibilitySize {
