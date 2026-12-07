@@ -39,6 +39,44 @@ struct FocusInsights {
         let seconds: Int
     }
 
+    struct YearCalendar {
+        struct Month {
+            let column: Int
+            let date: Date
+        }
+
+        let firstRow: Int
+        let columns: Int
+        let months: [Month]
+        let secondsByDay: [Int]
+
+        init?(start: Date, end: Date, entriesByDay: [Date: [FocusEntry]], calendar: Calendar) {
+            guard let year = calendar.dateInterval(of: .year, for: start),
+                  let dayCount = calendar.dateComponents([.day], from: start, to: year.end).day,
+                  dayCount > 0 else { return nil }
+            let offset = (calendar.component(.weekday, from: start) - calendar.firstWeekday + 7) % 7
+            firstRow = offset
+            columns = (offset + dayCount + 6) / 7
+
+            var months: [Month] = []
+            var days: [Int] = []
+            var date = start
+            for index in 0..<dayCount {
+                if calendar.component(.day, from: date) == 1 {
+                    months.append(Month(column: (offset + index) / 7, date: date))
+                }
+                if date < end {
+                    days.append(entriesByDay[date]?.reduce(0) { $0 + $1.seconds } ?? 0)
+                }
+                guard let next = calendar.date(byAdding: .day, value: 1, to: date) else { break }
+                date = next
+            }
+            self.months = months
+            secondsByDay = days
+        }
+    }
+
+    let yearCalendar: YearCalendar?
     let firstDay: Date
     let lastDay: Date
     let entries: [FocusEntry]
@@ -84,6 +122,11 @@ struct FocusInsights {
         }
         let byDay = Dictionary(grouping: selected) { calendar.startOfDay(for: $0.startedAt) }
         activeDays = byDay.count
+        if case .year = period, byDay.count >= 5 {
+            yearCalendar = YearCalendar(start: bounds.start, end: bounds.end, entriesByDay: byDay, calendar: calendar)
+        } else {
+            yearCalendar = nil
+        }
         let count = calendar.dateComponents([.day], from: bounds.start, to: bounds.end).day ?? 0
         dayCount = count
         let targets = selected.compactMap { entry -> Bool? in
@@ -117,7 +160,7 @@ struct FocusInsights {
             } else {
                 while date < bounds.end {
                     let sum = sums[date] ?? (seconds: 0, sessions: 0)
-                timeline.append(Bucket(date: date, seconds: sum.seconds, sessionCount: sum.sessions))
+                    timeline.append(Bucket(date: date, seconds: sum.seconds, sessionCount: sum.sessions))
                     guard let next = calendar.date(byAdding: unit, value: 1, to: date), next > date else { break }
                     date = next
                 }
@@ -149,9 +192,12 @@ struct FocusInsights {
             var credited = 0
             for run in runs {
                 var at = run.start
+                var transition = calendar.timeZone.nextDaylightSavingTimeTransition(after: at)
                 while at < run.end {
                     guard let hour = calendar.dateInterval(of: .hour, for: at), hour.end > at else { break }
-                    let next = min(hour.end, run.end)
+                    // Some regions change their offset partway through a local clock hour.
+                    let next = min(hour.end, transition ?? run.end, run.end)
+                    if next == transition { transition = calendar.timeZone.nextDaylightSavingTimeTransition(after: next) }
                     let through = Int(((elapsed + next.timeIntervalSince(run.start)) / duration * Double(entry.seconds)).rounded())
                     let share = through - credited
                     let index = calendar.component(.hour, from: at)
@@ -226,6 +272,8 @@ struct FocusShareReport: Identifiable {
     let fileName: String
     let firstLabel: String
     let lastLabel: String
+    let yearCalendar: FocusInsights.YearCalendar?
+    let monthLabels: [String]
     let chartTitle: String
     let totals: [Int]
     let seconds: Int
@@ -236,10 +284,13 @@ struct FocusShareReport: Identifiable {
     let summary: String
 
     init(_ report: FocusInsights, calendar: Calendar, formatDuration: (Int) -> String) {
+        yearCalendar = report.yearCalendar
         let dates = DateFormatter()
         dates.locale = calendar.locale ?? .current
         dates.calendar = calendar
         dates.timeZone = calendar.timeZone
+        dates.setLocalizedDateFormatFromTemplate("MMM")
+        monthLabels = report.yearCalendar?.months.map { dates.string(from: $0.date) } ?? []
         dates.setLocalizedDateFormatFromTemplate("yMMMd")
         let start = dates.string(from: report.firstDay)
         let end = dates.string(from: report.lastDay)
@@ -282,6 +333,9 @@ struct FocusShareReport: Identifiable {
             "Per active day · \(formatDuration(report.perActiveDay))"
         ]
         if report.knownTargets > 0 { lines.append("Ran to target · \(report.reachedTarget) of \(report.knownTargets)") }
+        if let peak = report.yearCalendar?.secondsByDay.max() {
+            lines.append("Most in a day · \(formatDuration(peak))")
+        }
         summary = lines.joined(separator: "\n")
     }
 }

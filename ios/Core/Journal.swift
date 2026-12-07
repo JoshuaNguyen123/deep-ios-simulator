@@ -14,6 +14,41 @@ enum TaskDestination: String, CaseIterable {
     }
 }
 
+/// Reads a time target at the end of a newly typed title, using Deep's desktop notation.
+struct TaskDraft {
+    let title: String
+    let minutes: Int?
+
+    private static let target = try! NSRegularExpression(
+        pattern: #"\s+(?:(\d{1,2})\s?h(?:rs?|ours?)?(?:\s?(\d{1,2})(?:\s?m(?:ins?|inutes?)?)?)?|(\d{1,3})\s?m(?:ins?|inutes?)?)$"#,
+        options: .caseInsensitive)
+
+    init(_ input: String) {
+        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        let range = NSRange(text.startIndex..., in: text)
+        if let match = Self.target.firstMatch(in: text, range: range), let suffix = Range(match.range, in: text) {
+            func number(_ index: Int) -> Int {
+                Range(match.range(at: index), in: text).flatMap { Int(text[$0]) } ?? 0
+            }
+            let total = number(1) * 60 + number(2) + number(3)
+            if total > 0 {
+                title = Self.unquoted(String(text[..<suffix.lowerBound]))
+                minutes = min(total, 720)
+                return
+            }
+        }
+        title = Self.unquoted(text)
+        minutes = nil
+    }
+
+    private static func unquoted(_ text: String) -> String {
+        guard text.count > 2, (text.first == "\"" && text.last == "\"") || (text.first == "“" && text.last == "”")
+        else { return text }
+        let inside = text.dropFirst().dropLast().trimmingCharacters(in: .whitespacesAndNewlines)
+        return inside.isEmpty ? text : inside
+    }
+}
+
 struct TaskStep: Codable, Equatable {
     var text: String
     var done: Bool
@@ -368,7 +403,8 @@ struct Journal: Codable, Equatable {
         return sessions.filter { entry in
             let note = (entry.note ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             return (!notesOnly || !note.isEmpty) &&
-                (text.isEmpty || entry.title.localizedCaseInsensitiveContains(text) || note.localizedCaseInsensitiveContains(text))
+                (text.isEmpty || entry.title.localizedCaseInsensitiveContains(text) || note.localizedCaseInsensitiveContains(text) ||
+                 entry.subject?.localizedCaseInsensitiveContains(text) == true)
         }
     }
 

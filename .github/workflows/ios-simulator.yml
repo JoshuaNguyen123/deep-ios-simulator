@@ -39,9 +39,9 @@ jobs:
           shutil.copyfile(files[0], sys.argv[2])
           print(files[0].name, width, height)
           PYTHON
-      - name: Select dates and subjects in the compact dashboard
+      - name: Verify the chart, saved intervals, and annual report on compact iPhone
         run: |
-          xcodebuild -quiet test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/Pickup" -parallel-testing-enabled NO -only-testing:DeepUITests/FirstSessionTests/testInsightsRangesPatternsAndTaskDrillDown -resultBundlePath "$RUNNER_TEMP/Dates.xcresult"
+          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/Pickup" -parallel-testing-enabled NO -only-testing:DeepUITests/FirstSessionTests/testStartPauseReopenAndSave -only-testing:DeepUITests/FirstSessionTests/testAnnualFocusCardShowsTheSelectedYearsDailyRecord -only-testing:DeepUITests/FirstSessionTests/testInsightsRangesPatternsAndTaskDrillDown -resultBundlePath "$RUNNER_TEMP/Dates.xcresult"
       - name: Export the native screenshots
         if: always()
         run: |

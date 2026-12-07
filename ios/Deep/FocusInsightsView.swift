@@ -13,10 +13,14 @@ private extension InsightPeriod {
     }
 }
 
+private enum InsightDateDestination: Hashable {
+    case allDates, bucket(Date)
+}
+
 struct FocusInsightsView: View {
     let entries: [FocusEntry]
     let calendar: Calendar
-    let openEntry: (String) -> Void
+    let openFocus: () -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var period: InsightPeriod = .week
@@ -25,6 +29,7 @@ struct FocusInsightsView: View {
     @State private var showingMeasures = false
     @State private var report: FocusInsights?
     @State private var loadedPeriod: InsightPeriod?
+    @State private var dateDestination: InsightDateDestination?
 
     private struct ReportKey: Equatable {
         let entries: [FocusEntry]
@@ -56,6 +61,11 @@ struct FocusInsightsView: View {
                     loadedPeriod = key.period
                 }
             }
+            .navigationDestination(item: $dateDestination) { destination in
+                if let report {
+                    InsightDateList(report: report, calendar: calendar, destination: destination, openFocus: openFocus)
+                }
+            }
             .navigationTitle("Insights")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -71,6 +81,7 @@ struct FocusInsightsView: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
         }
+        .tint(FocusStyle.slate)
         .sheet(isPresented: $choosingPeriod) { periodPicker }
         .sheet(item: $shareReport) { FocusShareView(report: $0) }
     }
@@ -83,7 +94,7 @@ struct FocusInsightsView: View {
             Section {
                 VStack(alignment: .leading, spacing: 9) {
                     heading {
-                        Text("Focus time").font(.subheadline).foregroundStyle(.secondary)
+                        Text("Focus time").font(.subheadline).foregroundStyle(FocusStyle.supportingText)
                         if !typeSize.isAccessibilitySize { Spacer() }
                         Button { choosingPeriod = true } label: {
                             HStack(spacing: 5) {
@@ -99,16 +110,17 @@ struct FocusInsightsView: View {
                         .accessibilityIdentifier("insights.period")
                     }
                     Text(durationLabel(report.seconds))
+                        .fixedSize(horizontal: false, vertical: true)
                         .font(.system(.largeTitle, design: .serif, weight: .medium))
                         .accessibilityLabel("Focused time, \(durationLabel(report.seconds))")
                         .accessibilityIdentifier("insights.total")
                     if let previous = report.previousSeconds, previous > 0 {
                         let delta = report.seconds - previous
-                        Text(comparison(delta)).font(.footnote).foregroundStyle(.secondary)
+                        Text(comparison(delta)).font(.footnote).foregroundStyle(FocusStyle.supportingText)
                             .accessibilityIdentifier("insights.comparison")
                     }
                     if !report.entries.isEmpty {
-                        InsightTimeline(report: report, calendar: calendar, openEntry: openEntry).id(period)
+                        InsightTimeline(report: report, calendar: calendar) { dateDestination = $0 }.id(period)
                             .padding(.top, 5)
                     }
                 }
@@ -137,7 +149,7 @@ struct FocusInsightsView: View {
                             Text("Session details")
                             Spacer()
                             Image(systemName: showingMeasures ? "chevron.down" : "chevron.forward")
-                                .font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                                .font(.footnote.weight(.semibold)).foregroundStyle(FocusStyle.supportingText)
                                 .accessibilityHidden(true)
                         }
                         .contentShape(Rectangle())
@@ -158,10 +170,10 @@ struct FocusInsightsView: View {
                 Section {
                     NavigationLink {
                         InsightPatterns(report: report, calendar: calendar)
-                    } label: { Label("Focus patterns", systemImage: "clock") }
+                    } label: { Label { Text("Focus patterns").fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "clock") } }
                     NavigationLink {
-                        InsightGroups(report: report, openEntry: openEntry)
-                    } label: { Label("Tasks and subjects", systemImage: "list.bullet") }
+                        InsightGroups(report: report, openFocus: openFocus)
+                    } label: { Label { Text("Tasks and subjects").fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "list.bullet") } }
                     .accessibilityIdentifier("insights.work")
                 }
             }
@@ -219,7 +231,7 @@ struct FocusInsightsView: View {
 
     private func measure(_ title: String, value: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.subheadline).foregroundStyle(.secondary)
+            Text(title).font(.subheadline).foregroundStyle(FocusStyle.supportingText)
             Text(value).font(.title3.weight(.medium)).monospacedDigit()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -231,7 +243,7 @@ private struct InsightTimeline: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     let report: FocusInsights
     let calendar: Calendar
-    let openEntry: (String) -> Void
+    let showDates: (InsightDateDestination) -> Void
     @State private var selection: String?
     private var selectedIndex: Int? {
         guard let selection, let index = Int(selection) else { return nil }
@@ -267,33 +279,28 @@ private struct InsightTimeline: View {
             }
             .chartYAxis { AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) }
             .chartXSelection(value: $selection)
+            .chartGesture { proxy in
+                SpatialTapGesture().onEnded { proxy.selectXValue(at: $0.location.x) }
+                    .simultaneously(with: DragGesture(minimumDistance: 12).onChanged { drag in
+                        if abs(drag.translation.width) > abs(drag.translation.height) {
+                            proxy.selectXValue(at: drag.location.x)
+                        }
+                    })
+            }
             .frame(height: typeSize.isAccessibilitySize ? 156 : 126)
             .accessibilityLabel("Focused time by \(unitName)")
             .accessibilityIdentifier("insights.timeline")
             let selected = selectedIndex.map { buckets[$0] }
-            NavigationLink {
-                if let selected, selected.sessionCount > 0 {
-                    sessionsView(selected)
-                } else {
-                    List(buckets.reversed().filter { $0.sessionCount > 0 }) { bucket in
-                        NavigationLink {
-                            sessionsView(bucket)
-                        } label: {
-                            MetadataRow(value: durationLabel(bucket.seconds)) {
-                                Text(label(bucket.date, compact: false))
-                            }
-                        }
-                        .accessibilityIdentifier("insights.date." + Journal.dayKey(bucket.date, zone: calendar.timeZone))
-                    }
-                    .navigationTitle("Focus by date")
-                }
+            Button {
+                if let selected, selected.sessionCount > 0 { showDates(.bucket(selected.date)) }
+                else { showDates(.allDates) }
             } label: {
                 let layout = typeSize.isAccessibilitySize
                     ? AnyLayout(VStackLayout(alignment: .leading, spacing: 3)) : AnyLayout(HStackLayout(spacing: 6))
                 layout {
                     Text(selected.map { label($0.date, compact: false) + " · " + durationLabel($0.seconds) }
                          ?? "\(unit) per \(unitName)")
-                        .font(.footnote).foregroundStyle(.secondary)
+                        .font(.footnote).foregroundStyle(FocusStyle.supportingText)
                     if !typeSize.isAccessibilitySize { Spacer(minLength: 6) }
                     HStack(spacing: 4) {
                         Text((selected?.sessionCount ?? 0) > 0 ? "View sessions" : "View dates")
@@ -304,13 +311,10 @@ private struct InsightTimeline: View {
                 .frame(minHeight: 44).contentShape(Rectangle())
             }
             .buttonStyle(.borderless)
+            .accessibilityLabel((selected?.sessionCount ?? 0) > 0 ? "View sessions" : "View dates")
+            .accessibilityValue(selected.map { label($0.date, compact: false) + ", " + durationLabel($0.seconds) } ?? "")
             .accessibilityIdentifier("insights.dates")
         }
-    }
-
-    private func sessionsView(_ bucket: FocusInsights.Bucket) -> some View {
-        InsightSessionList(title: label(bucket.date, compact: false), entries: report.sessions(in: bucket, calendar: calendar),
-                           openEntry: openEntry)
     }
 
     private var unitName: String {
@@ -318,25 +322,63 @@ private struct InsightTimeline: View {
     }
 
     private func label(_ date: Date, compact: Bool) -> String {
+        report.dateLabel(date, compact: compact, calendar: calendar)
+    }
+
+}
+
+private extension FocusInsights {
+    func dateLabel(_ date: Date, compact: Bool = false, calendar: Calendar) -> String {
         var format: Date.FormatStyle
-        switch report.bucketUnit {
+        switch bucketUnit {
         case .year: format = .dateTime.year()
         case .month: format = compact ? .dateTime.month(.abbreviated) : .dateTime.month(.wide).year()
         case .weekOfYear: format = .dateTime.month().day()
         default:
-            if compact, report.buckets.count == 7 { format = .dateTime.weekday(.abbreviated) }
+            if compact, buckets.count == 7 { format = .dateTime.weekday(.abbreviated) }
             else { format = compact ? .dateTime.month().day() : .dateTime.weekday(.abbreviated).month().day() }
         }
         format.calendar = calendar
         format.timeZone = calendar.timeZone
         let text = date.formatted(format)
-        return !compact && report.bucketUnit == .weekOfYear ? "Week of \(text)" : text
+        return !compact && bucketUnit == .weekOfYear ? "Week of \(text)" : text
+    }
+}
+
+private struct InsightDateList: View {
+    let report: FocusInsights
+    let calendar: Calendar
+    let destination: InsightDateDestination
+    let openFocus: () -> Void
+
+    var body: some View {
+        switch destination {
+        case let .bucket(date):
+            if let bucket = report.buckets.first(where: { $0.date == date }) { sessions(bucket) }
+        case .allDates:
+            List(report.buckets.reversed().filter { $0.sessionCount > 0 }) { bucket in
+                NavigationLink {
+                    sessions(bucket)
+                } label: {
+                    MetadataRow(value: durationLabel(bucket.seconds)) {
+                        Text(report.dateLabel(bucket.date, calendar: calendar))
+                    }
+                }
+                .accessibilityIdentifier("insights.date." + Journal.dayKey(bucket.date, zone: calendar.timeZone))
+            }
+            .navigationTitle("Focus by date")
+        }
+    }
+
+    private func sessions(_ bucket: FocusInsights.Bucket) -> some View {
+        InsightSessionList(title: report.dateLabel(bucket.date, calendar: calendar),
+                           entries: report.sessions(in: bucket, calendar: calendar), openFocus: openFocus)
     }
 }
 
 private struct InsightGroups: View {
     let report: FocusInsights
-    let openEntry: (String) -> Void
+    let openFocus: () -> Void
     @State private var bySubject = false
 
     var body: some View {
@@ -364,7 +406,7 @@ private struct InsightGroups: View {
 
     private func groupLink(_ group: FocusInsights.Group) -> some View {
         NavigationLink {
-            InsightSessionList(title: group.name, entries: group.entries, openEntry: openEntry)
+            InsightSessionList(title: group.name, entries: group.entries, openFocus: openFocus)
         } label: {
             VStack(alignment: .leading, spacing: 6) {
                 LabeledContent(group.name, value: durationLabel(group.seconds))
@@ -379,15 +421,17 @@ private struct InsightGroups: View {
 private struct InsightSessionList: View {
     let title: String
     let entries: [FocusEntry]
-    let openEntry: (String) -> Void
+    let openFocus: () -> Void
 
     var body: some View {
         List(entries) { entry in
-            Button { openEntry(entry.id) } label: {
+            NavigationLink {
+                SessionNoteEditor(entry: entry, openFocus: openFocus).id(entry.id)
+            } label: {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(entry.title).font(.headline)
                     Text("\(entry.startedAt.formatted(date: .abbreviated, time: .shortened)) · \(durationLabel(entry.seconds))")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                        .font(.subheadline).foregroundStyle(FocusStyle.supportingText)
                 }
             }
             .foregroundStyle(.primary)
@@ -451,7 +495,7 @@ private struct InsightPatterns: View {
                 }
             }
             Section(byHour ? "Focus by hour" : "Average by weekday") {
-                if ranked.isEmpty { Text("No focus time").foregroundStyle(.secondary) }
+                if ranked.isEmpty { Text("No focus time").foregroundStyle(FocusStyle.supportingText) }
                 ForEach(ranked, id: \.self) { index in
                     if byHour {
                         LabeledContent(label(index), value: durationLabel(values[index]))
