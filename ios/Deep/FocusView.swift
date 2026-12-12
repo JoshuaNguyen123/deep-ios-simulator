@@ -7,6 +7,7 @@ struct FocusView: View {
     @Binding var tab: AppTab
     @Binding var alertsEnabled: Bool
     @AppStorage("deep.showClockFace") private var showClockFace = false
+    @AppStorage("deep.showHorizon") private var showHorizon = true
     @State private var sheet: SessionSheet?
     @State private var requestingAlerts = false
     @State private var elapsedFocus: ActiveFocus?
@@ -27,7 +28,7 @@ struct FocusView: View {
                         }
                         TimelineView(.periodic(from: focus.startedAt, by: 1)) { tick in
                             SessionTimer(focus: focus, date: tick.date, showClockFace: showClockFace,
-                                         pickup: pickup, openDetails: { sheet = .details }) {
+                                         showHorizon: showHorizon, pickup: pickup, openDetails: { sheet = .details }) {
                                 store.change { $0.pauseOrResume(at: .now) }
                             }
                             .onChange(of: focus.endDate(at: tick.date), initial: true) { _, end in
@@ -78,6 +79,8 @@ struct FocusView: View {
                                     }
                                     Divider()
                                     Button("App blocking", systemImage: "shield") { sheet = .blocking }
+                                    Toggle("Mountain view", isOn: $showHorizon)
+                                        .menuActionDismissBehavior(.enabled)
                                     Toggle("Clock face", isOn: $showClockFace)
                                         .menuActionDismissBehavior(.enabled)
                                     Toggle("Notify when finished", isOn: Binding(get: { alertsEnabled }, set: setAlerts))
@@ -149,7 +152,9 @@ private struct SessionTimer: View {
     @ScaledMetric(relativeTo: .largeTitle) private var digits: CGFloat = 80
     let focus: ActiveFocus
     let date: Date
+    @Environment(\.dynamicTypeSize) private var typeSize
     let showClockFace: Bool
+    let showHorizon: Bool
     let pickup: String?
     let openDetails: () -> Void
     let toggle: () -> Void
@@ -162,58 +167,184 @@ private struct SessionTimer: View {
     var body: some View {
         let remaining = focus.remaining(at: date)
         let seconds = Int(ceil(remaining))
+        let progress = focus.completedFraction(at: date)
         GeometryReader { viewport in
+            let landscape = viewport.size.width > viewport.size.height
+            let artHeight = showHorizon && !landscape && !typeSize.isAccessibilitySize
+                ? min(viewport.size.height * 0.39, viewport.size.width * 0.84) : 0
             let diameter = min(max(0, viewport.size.width - 48), min(digits * 3, 350))
             ScrollView {
                 VStack(spacing: 0) {
-                    Text(focus.title).font(.headline).multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
-                    Text(clockDigits(seconds))
-                        .font(.system(size: digits, weight: .light, design: .rounded)).monospacedDigit()
-                        .lineLimit(1).minimumScaleFactor(showClockFace ? 0.25 : 0.4)
-                        .padding(.horizontal, showClockFace ? 22 : 0)
-                        .frame(width: showClockFace ? diameter : nil, height: showClockFace ? diameter : nil)
-                        .background {
-                            if showClockFace {
-                                ClockFace(remainingFraction: remaining / Double(max(1, focus.targetSeconds)))
-                                    .accessibilityHidden(true)
-                            }
-                        }
-                        .padding(.top, showClockFace ? 20 : 6)
-                        .accessibilityIdentifier(showClockFace ? "session.clockFace" : "session.countdown")
-                        .accessibilityLabel(paused ? "Paused, time remaining" : "Time remaining")
-                        .accessibilityValue(Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide)))
-                    Button(action: toggle) {
-                        Label(paused ? "Resume" : "Pause", systemImage: paused ? "play.fill" : "pause.fill")
-                            .font(.headline).foregroundStyle(.primary)
-                            .padding(.horizontal, 4).frame(minHeight: 34)
-                    }
-                    .nativeActionStyle().buttonBorderShape(.capsule).controlSize(.large)
-                    .accessibilityLabel(paused ? "Resume" : "Pause")
-                    .sensoryFeedback(.selection, trigger: paused)
-                    .padding(.top, 28)
-                    if let pickup {
-                        Button(action: openDetails) {
-                            HStack(spacing: 8) {
-                                Image(systemName: "text.alignleft").accessibilityHidden(true)
-                                Text(pickup).lineLimit(2).multilineTextAlignment(.leading)
-                                Image(systemName: "chevron.forward").font(.caption).accessibilityHidden(true)
-                            }
-                            .font(.subheadline).foregroundStyle(.secondary)
-                            .frame(minHeight: 44).contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("session.pickup")
-                        .accessibilityLabel("Where to pick up")
-                        .accessibilityValue(pickup)
-                        .accessibilityHint("Opens task details")
-                        .padding(.top, 12)
+                    controls(seconds: seconds, progress: progress, diameter: diameter)
+                        .frame(maxWidth: .infinity, minHeight: viewport.size.height - artHeight)
+                    if artHeight > 0 {
+                        FocusHorizon(progress: progress, paused: paused)
+                            .frame(height: artHeight)
                     }
                 }
-                .padding(.horizontal, 24).padding(.vertical, 24)
-                .frame(maxWidth: .infinity, minHeight: viewport.size.height)
             }
             .scrollBounceBehavior(.basedOnSize)
+        }
+    }
+
+    private func controls(seconds: Int, progress: Double, diameter: CGFloat) -> some View {
+        VStack(spacing: 0) {
+            Text(focus.title).font(.system(.title2, design: .serif, weight: .semibold))
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+            Text(clockDigits(seconds))
+                .font(.system(size: digits, weight: .light, design: .rounded)).monospacedDigit()
+                .lineLimit(1).minimumScaleFactor(showClockFace ? 0.25 : 0.4)
+                .padding(.horizontal, showClockFace ? 22 : 0)
+                .frame(width: showClockFace ? diameter : nil, height: showClockFace ? diameter : nil)
+                .background {
+                    if showClockFace {
+                        ClockFace(remainingFraction: 1 - progress)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .padding(.top, showClockFace ? 20 : 6)
+                .accessibilityIdentifier(showClockFace ? "session.clockFace" : "session.countdown")
+                .accessibilityLabel(paused ? "Paused, time remaining" : "Time remaining")
+                .accessibilityValue(Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide)))
+            SessionTiming(focus: focus, date: date)
+                .foregroundStyle(FocusStyle.supportingText)
+                .padding(.top, showClockFace ? 16 : 4)
+            Button(action: toggle) {
+                Label(paused ? "Resume" : "Pause", systemImage: paused ? "play.fill" : "pause.fill")
+                    .font(.headline).foregroundStyle(paused ? FocusStyle.night : Color.white)
+                    .padding(.horizontal, 12).frame(minHeight: 34)
+            }
+            .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large)
+            .tint(paused ? FocusStyle.sunlight : FocusStyle.filledSlate)
+            .accessibilityLabel(paused ? "Resume" : "Pause")
+            .sensoryFeedback(.selection, trigger: paused)
+            .padding(.top, 28)
+            if let pickup {
+                Button(action: openDetails) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "text.alignleft").accessibilityHidden(true)
+                        Text(pickup).lineLimit(2).multilineTextAlignment(.leading)
+                        Image(systemName: "chevron.forward").font(.caption).accessibilityHidden(true)
+                    }
+                    .font(.subheadline).foregroundStyle(.secondary)
+                    .frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("session.pickup")
+                .accessibilityLabel("Where to pick up")
+                .accessibilityValue(pickup)
+                .accessibilityHint("Opens task details")
+                .padding(.top, 12)
+            }
+        }
+        .padding(.horizontal, 24).padding(.vertical, 24)
+    }
+}
+
+struct SessionTiming: View {
+    let focus: ActiveFocus
+    let date: Date
+
+    var body: some View {
+        let percent = Int(focus.completedFraction(at: date) * 100)
+        Group {
+            if focus.endDate(at: date) != nil {
+                Text("Ready to review")
+            } else if case let .running(until) = focus.clock {
+                Text("\(percent)% · Ends \(until, style: .time)")
+            } else {
+                Text("\(percent)% · Paused")
+            }
+        }
+        .font(.subheadline.weight(.medium).monospacedDigit())
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityIdentifier("session.timing")
+    }
+}
+
+/// The sun follows elapsed focus, including pauses, relaunches and extensions.
+/// The session's existing timeline is the only clock.
+private struct FocusHorizon: View {
+    @Environment(\.colorScheme) private var scheme
+    let progress: Double
+    let paused: Bool
+
+    var body: some View {
+        GeometryReader { proxy in
+            let size = proxy.size
+            let dark = scheme == .dark
+            ZStack(alignment: .bottom) {
+                LinearGradient(stops: [
+                    .init(color: Color(uiColor: .systemBackground), location: 0),
+                    .init(color: dark ? Color(red: 0.12, green: 0.19, blue: 0.33)
+                                      : Color(red: 0.84, green: 0.88, blue: 0.96), location: 0.25),
+                    .init(color: paused ? FocusStyle.slate : FocusStyle.sunlight, location: 0.54)
+                ], startPoint: .top, endPoint: .bottom)
+                Image(decorative: "BlueHour").resizable().scaledToFill()
+                    .frame(width: size.width, height: size.height * 0.72, alignment: .top)
+                    .clipped()
+                    .saturation(paused ? 0.35 : 1.18)
+                    .overlay(FocusStyle.night.opacity(dark ? 0.36 : 0))
+                    .mask(LinearGradient(stops: [
+                        .init(color: .clear, location: 0),
+                        .init(color: .black, location: 0.19)
+                    ], startPoint: .top, endPoint: .bottom))
+                SunPath(progress: CGFloat(progress), paused: paused, dark: dark)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+private struct SunPath: View {
+    let progress: CGFloat
+    let paused: Bool
+    let dark: Bool
+
+    var body: some View {
+        Canvas { context, size in
+            let track = dark ? Color.white : FocusStyle.night
+            let ink = paused ? track : (dark ? FocusStyle.sunlight : FocusStyle.metal)
+            let radius = min(15, size.height * 0.054)
+            let start = CGPoint(x: size.width * 0.1, y: size.height * 0.35)
+            let span = size.width * 0.8
+            let rise = size.height * 0.21
+
+            func point(_ t: CGFloat) -> CGPoint {
+                CGPoint(x: start.x + span * t, y: start.y - 4 * rise * t * (1 - t))
+            }
+            func arc(to t: CGFloat) -> Path {
+                var line = Path()
+                line.move(to: start)
+                let control = CGPoint(x: start.x + span * t / 2, y: start.y - 2 * rise * t)
+                line.addQuadCurve(to: point(t), control: control)
+                return line
+            }
+            func disc(at center: CGPoint, radius r: CGFloat) -> Path {
+                Path(ellipseIn: CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2))
+            }
+
+            context.stroke(arc(to: 1), with: .color(track.opacity(0.42)),
+                           style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [1, 5]))
+            context.stroke(arc(to: progress), with: .color(ink), lineWidth: 1.6)
+            for mark in 0...4 {
+                let t = CGFloat(mark) / 4
+                context.fill(disc(at: point(t), radius: 2.8), with: .color(t <= progress ? ink : track.opacity(0.55)))
+            }
+
+            let center = point(progress)
+            let glow = paused ? Color.white : Color.orange
+            context.fill(disc(at: center, radius: radius * 4),
+                         with: .radialGradient(Gradient(colors: [glow.opacity(0.62), glow.opacity(0)]),
+                                               center: center, startRadius: 0, endRadius: radius * 4))
+            let orb = disc(at: center, radius: radius)
+            context.fill(orb, with: .linearGradient(Gradient(colors: paused ? [.white, .gray] : [.yellow, .orange]),
+                                                    startPoint: CGPoint(x: center.x, y: center.y - radius),
+                                                    endPoint: CGPoint(x: center.x, y: center.y + radius)))
+            context.stroke(orb, with: .color(.white.opacity(0.85)), lineWidth: 1.5)
         }
     }
 }
@@ -226,7 +357,7 @@ private struct ClockFace: View {
             Circle().strokeBorder(.quaternary, lineWidth: 2)
             Circle().inset(by: 1)
                 .trim(from: 0, to: CGFloat(min(1, max(0, remainingFraction))))
-                .stroke(.secondary, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                .stroke(FocusStyle.metal, style: StrokeStyle(lineWidth: 3, lineCap: .round))
                 .rotationEffect(.degrees(-90))
             ForEach(0..<4) { quarter in
                 Capsule().fill(.tertiary).frame(width: 1.5, height: 5)

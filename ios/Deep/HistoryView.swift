@@ -12,6 +12,7 @@ struct HistoryView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.scenePhase) private var scenePhase
     @State private var choosingFile = false
+    @State private var selection: [DesktopBackupInput] = []
     @State private var query = ""
     @State private var notesOnly = false
     @State private var showingInsights = false
@@ -90,15 +91,15 @@ struct HistoryView: View {
                 }
             }
         }
-        .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.json], allowsMultipleSelection: true) { result in
-            switch result {
-            case let .success(urls):
-                Task { await store.importBackups(urls) }
-            case let .failure(error):
-                let failure = error as NSError
-                if failure.domain != NSCocoaErrorDomain || failure.code != NSUserCancelledError {
-                    store.message = error.localizedDescription
-                }
+        .sheet(isPresented: $choosingFile, onDismiss: {
+            // Present the receipt only after Files has left the screen.
+            let inputs = selection
+            selection = []
+            Task { await store.importBackups(inputs) }
+        }) {
+            BackupPicker { inputs in
+                selection = inputs
+                choosingFile = false
             }
         }
     }
@@ -249,8 +250,9 @@ private struct SessionNoteEditor: View {
     @EnvironmentObject private var store: JournalStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
-    @AppStorage(InterruptedHistoryEdit.entryKey) private var editingID: String?
-    @AppStorage private var draft: String?
+    // The editor owns the live text. Defaults is a recovery copy, never a
+    // competing source of text while the keyboard is delivering keystrokes.
+    @State private var draft: String?
     let entry: FocusEntry
 
     let openFocus: () -> Void
@@ -261,7 +263,7 @@ private struct SessionNoteEditor: View {
         self.entry = entry
         self.openFocus = openFocus
         self.discardsOnDisappear = discardsOnDisappear
-        _draft = AppStorage(InterruptedHistoryEdit.textKey(entry.id))
+        _draft = State(initialValue: UserDefaults.standard.string(forKey: InterruptedHistoryEdit.textKey(entry.id)))
     }
 
     private var note: String { draft ?? entry.note ?? "" }
@@ -269,10 +271,15 @@ private struct SessionNoteEditor: View {
     private var editingNote: Binding<String> {
         Binding(get: { note }, set: { text in
             if text == (entry.note ?? "") {
+                draft = nil
                 clearDraft()
             } else {
                 draft = text
-                if editingID != entry.id { editingID = entry.id }
+                let defaults = UserDefaults.standard
+                defaults.set(text, forKey: InterruptedHistoryEdit.textKey(entry.id))
+                if defaults.string(forKey: InterruptedHistoryEdit.entryKey) != entry.id {
+                    defaults.set(entry.id, forKey: InterruptedHistoryEdit.entryKey)
+                }
             }
         })
     }
@@ -557,5 +564,36 @@ private struct WeekHistorySummary: View {
         .chartYScale(domain: 0...max(1, Double(days.map(\.seconds).max() ?? 0) / 60))
         .frame(height: plotHeight)
         .accessibilityLabel("Daily focus time")
+    }
+}
+
+private struct BackupPicker: UIViewControllerRepresentable {
+    let completion: ([DesktopBackupInput]) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(completion) }
+
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.json], asCopy: true)
+        picker.allowsMultipleSelection = true
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ picker: UIDocumentPickerViewController, context: Context) {}
+
+    @MainActor final class Coordinator: NSObject, UIDocumentPickerDelegate {
+        let completion: ([DesktopBackupInput]) -> Void
+
+        init(_ completion: @escaping ([DesktopBackupInput]) -> Void) {
+            self.completion = completion
+        }
+
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            completion(urls.map(DesktopBackupInput.pickedCopy))
+        }
+
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+            completion([])
+        }
     }
 }

@@ -32,7 +32,7 @@ struct TodayView: View {
                 List {
                     Section {
                         if let live {
-                            TodayFeature(title: live.title, actionTitle: "Return to focus", symbol: "timer",
+                            TodayFeature(title: live.title, live: live, actionTitle: "Return to focus", symbol: "timer",
                                          calendarEvents: $calendarEvents, date: timeline.date,
                                          headingFocus: $headingFocused) { _, _ in tab = .focus }
                         } else if let task = selected ?? continuation {
@@ -163,6 +163,7 @@ private struct TodayFeature: View {
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.verticalSizeClass) private var verticalSize
     let title: String
+    var live: ActiveFocus? = nil
     var note: String? = nil
     var draft: Binding<String>? = nil
     let actionTitle: String
@@ -184,6 +185,10 @@ private struct TodayFeature: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader).accessibilityFocused(headingFocus)
                 .accessibilityIdentifier("today.heading")
+            if let live {
+                SessionTiming(focus: live, date: date)
+                    .foregroundStyle(FocusStyle.sunlight).padding(.top, 6)
+            }
             if let draft {
                 TextField("Task name", text: draft, prompt: Text(typeSize.isAccessibilitySize ? "Task" : "e.g. Draft 25m").foregroundColor(.white.opacity(0.85)))
                     .font(.body).tint(.white)
@@ -215,7 +220,9 @@ private struct TodayFeature: View {
                     .font(.headline)
                     .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : nil)
                 }
-                .nativeActionStyle().buttonBorderShape(.capsule).controlSize(.large)
+                .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large)
+                .tint(FocusStyle.sunlight)
+                .foregroundStyle(canStart ? FocusStyle.night : .white)
                 .disabled(!canStart)
                 .environment(\.colorScheme, .dark)
                 .accessibilityLabel(duration.map { "\(actionTitle), \(spokenMinutes($0))" } ?? actionTitle)

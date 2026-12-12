@@ -103,6 +103,20 @@ final class FocusTests: XCTestCase {
         return book
     }
 
+    func testHorizonFollowsFocusedTimeThroughPauseExtensionAndRelaunch() throws {
+        var focus = try XCTUnwrap(makeJournal().active)
+        XCTAssertEqual(focus.completedFraction(at: start.addingTimeInterval(-60)), 0)
+        focus.pauseOrResume(at: start.addingTimeInterval(750))
+        let resume = start.addingTimeInterval(2000)
+        XCTAssertEqual(focus.completedFraction(at: resume), 0.5)
+        focus.extendFiveMinutes(at: resume)
+        focus = try JSONDecoder().decode(ActiveFocus.self, from: JSONEncoder().encode(focus))
+        XCTAssertEqual(focus.completedFraction(at: resume), 750.0 / 1800, accuracy: 0.0001)
+        focus.pauseOrResume(at: resume)
+        XCTAssertEqual(focus.completedFraction(at: resume.addingTimeInterval(150)), 0.5)
+        XCTAssertEqual(focus.completedFraction(at: resume.addingTimeInterval(1200)), 1)
+    }
+
     func testSessionLengthAppliesToOneBlockAndSurvivesReload() throws {
         var book = Journal()
         book.addTask(title: "Read", minutes: 25, steps: [], now: start)
@@ -397,6 +411,52 @@ final class FocusTests: XCTestCase {
             _ = try book.importDesktop(Data(json.utf8))
             XCTAssertEqual(book.tasks.first?.steps, [])
             XCTAssertEqual(book.tasks.first?.minutes, 45)
+        }
+    }
+
+    func testPickedCopiesSurvivePickerCleanupAndPreserveEditsAcrossOverlap() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let starter = directory.appendingPathComponent("starter.json")
+        let archive = directory.appendingPathComponent("archive.json")
+        let first = #"{"version":1,"dailyItems":[],"sessions":[{"id":"a","task":"Draft","startedAt":1000,"durationSeconds":600}]}"#
+        let full = #"{"version":3,"dailyItems":[],"sessions":[{"id":"a","task":"Draft","startedAt":1000,"durationSeconds":600,"mood":8},{"id":"b","task":"Revise","startedAt":900000,"durationSeconds":120}]}"#
+        try Data(first.utf8).write(to: starter)
+        try Data(full.utf8).write(to: archive)
+        var journal = makeJournal()
+        let timer = journal.active
+        let single = DesktopBackupInput.pickedCopy(starter)
+        XCTAssertEqual(try journal.importDesktop(single.read()).sessions, 1)
+        journal.updateSessionNote(id: "a", note: "Check the appendix.")
+
+        let selection = [archive, starter].map(DesktopBackupInput.pickedCopy)
+        try FileManager.default.removeItem(at: archive)
+        try FileManager.default.removeItem(at: starter)
+        var receipt = DesktopImportResult()
+        for input in selection {
+            receipt.include(try journal.importDesktop(input.read()))
+        }
+        XCTAssertEqual(receipt.message, "Added 1 focus session. Updated desktop details for 1 saved session.")
+        let reloaded = try JSONDecoder().decode(Journal.self, from: JSONEncoder().encode(journal))
+        XCTAssertEqual(reloaded.sessions.count, 2)
+        XCTAssertEqual(reloaded.active, timer)
+        let entry = try XCTUnwrap(reloaded.sessions.first { $0.id == "a" })
+        XCTAssertEqual(entry.note, "Check the appendix.")
+        XCTAssertEqual(entry.desktopContext?.mood, 8)
+    }
+
+    func testPickedCopiesSurfaceMissingAndOversizeFilesSeparately() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let missing = DesktopBackupInput.pickedCopy(url)
+        try Data().write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let writer = try FileHandle(forWritingTo: url)
+        try writer.truncate(atOffset: UInt64(DesktopBackupInput.byteLimit + 1))
+        try writer.close()
+        XCTAssertThrowsError(try missing.read()) { XCTAssertFalse($0 is BackupError) }
+        XCTAssertThrowsError(try DesktopBackupInput.pickedCopy(url).read()) {
+            XCTAssertEqual($0 as? BackupError, .tooLarge)
         }
     }
 

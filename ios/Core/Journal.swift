@@ -249,6 +249,11 @@ struct ActiveFocus: Codable, Equatable, Identifiable {
         return min(Double(targetSeconds), max(0, value))
     }
 
+    func completedFraction(at now: Date) -> Double {
+        guard targetSeconds > 0 else { return 0 }
+        return (Double(targetSeconds) - remaining(at: now)) / Double(targetSeconds)
+    }
+
     func endDate(at now: Date) -> Date? {
         switch clock {
         case let .running(until) where until <= now: return until

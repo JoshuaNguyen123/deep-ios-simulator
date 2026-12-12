@@ -1,5 +1,25 @@
 import Foundation
 
+/// A queued import. Read once, off the main thread.
+struct DesktopBackupInput: Sendable {
+    static let byteLimit = 32 * 1024 * 1024
+    let name: String
+    let read: @Sendable () throws -> Data
+
+    // Files owns the lifetime of picker copies. Open every file in the delegate
+    // callback so even the last selection survives removal of its temporary path.
+    static func pickedCopy(_ url: URL) -> Self {
+        let opened = Result { try FileHandle(forReadingFrom: url) }
+        return Self(name: url.lastPathComponent) {
+            let file = try opened.get()
+            defer { try? file.close() }
+            guard try file.seekToEnd() <= UInt64(byteLimit) else { throw BackupError.tooLarge }
+            try file.seek(toOffset: 0)
+            return try file.readToEnd() ?? Data()
+        }
+    }
+}
+
 private struct DesktopBackup: Decodable {
     let version: Int
     let dailyItems: [Item]
@@ -126,7 +146,7 @@ extension Journal {
     // the running timer on a repeat import. Nothing is applied until decoding
     // and validating the entire import succeeds.
     mutating func importDesktop(_ data: Data) throws -> DesktopImportResult {
-        guard data.count <= 32 * 1024 * 1024 else { throw BackupError.tooLarge }
+        guard data.count <= DesktopBackupInput.byteLimit else { throw BackupError.tooLarge }
         let backup = try JSONDecoder().decode(DesktopBackup.self, from: data)
         guard (1...3).contains(backup.version) else { throw BackupError.unsupported }
         let existingTasks = Dictionary(tasks.indices.map { (tasks[$0].id, $0) }, uniquingKeysWith: { first, _ in first })

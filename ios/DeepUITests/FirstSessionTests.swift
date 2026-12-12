@@ -48,6 +48,13 @@ final class FirstSessionTests: XCTestCase {
         return app
     }
 
+    private func waitForText(_ text: String, in field: XCUIElement) {
+        // The accessibility tree can still expose a prefix immediately after typeText.
+        let complete = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", text), object: field)
+        XCTAssertEqual(XCTWaiter.wait(for: [complete], timeout: 8), .completed)
+        XCTAssertEqual(field.value as? String, text)
+    }
+
     private func addTask(_ title: String, in app: XCUIApplication, step: String? = nil) {
         app.buttons["Add a task"].tap()
         let field = app.textFields["What will you work on?"]
@@ -71,6 +78,78 @@ final class FirstSessionTests: XCTestCase {
         settings.activate()
         XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 10))
         return settings
+    }
+
+    func testImportFromFilesThenReopenOverlappingCopies() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["DEEP_PICKER_FIXTURES"] == "1")
+        let app = launch()
+        let history = app.tabBars.buttons["History"]
+        history.tap()
+
+        func choose(_ first: String, both: Bool = false, receipt: String) {
+            app.buttons["Import Deep backup"].tap()
+            let picker = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"]
+            XCTAssertTrue(picker.waitForExistence(timeout: 40))
+            func cell(_ name: String) -> XCUIElement {
+                app.cells.matching(NSPredicate(format: "label BEGINSWITH[c] %@", name)).firstMatch
+            }
+            let location = app.cells["DOC.sidebar.item.On My iPhone"]
+            let folder = cell("Deep samples")
+            let file = cell(first)
+            for _ in 0..<8 {
+                if file.exists && file.isHittable && cell("Deep archive").exists && cell("Deep starter").exists { break }
+                if folder.exists && folder.isHittable { folder.tap() }
+                else if location.exists && location.isHittable { location.tap() }
+                else if picker.buttons["On My iPhone"].exists { picker.buttons["On My iPhone"].tap() }
+                else if picker.buttons["Browse"].exists { picker.buttons["Browse"].tap() }
+                else if app.tabBars.buttons["Browse"].exists { app.tabBars.buttons["Browse"].tap() }
+                _ = file.waitForExistence(timeout: 2)
+            }
+            XCTAssertTrue(file.waitForExistence(timeout: 10))
+            // On compact devices Select All appears only after the first selection.
+            // Choose the named files individually, even if Files opens in Recents.
+            func select(_ name: String) {
+                let title = cell(name).staticTexts.matching(NSPredicate(format: "label BEGINSWITH[c] %@", name)).firstMatch
+                XCTAssertTrue(title.waitForExistence(timeout: 6))
+                title.tap()
+            }
+            select(first)
+            let open = picker.buttons["Open"]
+            XCTAssertTrue(open.waitForExistence(timeout: 10))
+            if both { select("Deep archive") }
+            open.tap()
+            let alert = app.alerts["Deep"]
+            XCTAssertTrue(alert.waitForExistence(timeout: 25))
+            XCTAssertTrue(alert.staticTexts[receipt].exists, alert.debugDescription)
+            alert.buttons["OK"].tap()
+        }
+
+        choose("Deep archive", receipt: "Added 2 focus sessions.")
+        app.terminate()
+        app.launch()
+        history.tap()
+        choose("Deep archive", receipt: "Your journal is up to date with this backup.")
+
+        app.terminate()
+        app.launchEnvironment["DEEP_UI_TEST_JOURNAL"] = UUID().uuidString
+        app.launch()
+        history.tap()
+        choose("Deep starter", receipt: "Added 1 focus session.")
+        let row = app.buttons.matching(identifier: "history.entry").firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 8))
+        row.tap()
+        let note = app.textViews["history.note"]
+        note.tap()
+        note.typeText("Check the appendix.")
+        waitForText("Check the appendix.", in: note)
+        app.navigationBars["Session note"].buttons["Save"].tap()
+        choose("Deep starter", both: true, receipt: "Added 1 focus session. Updated desktop details for 1 saved session.")
+        app.terminate()
+        app.launch()
+        history.tap()
+        choose("Deep starter", both: true, receipt: "Your journal is up to date with these backups.")
+        XCTAssertTrue(row.waitForExistence(timeout: 8))
+        XCTAssertTrue(row.label.contains("Check the appendix."))
     }
 
     func testJotToLaterDuringFocusAndPlanForTomorrow() {
@@ -207,7 +286,7 @@ final class FirstSessionTests: XCTestCase {
         note.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 8))
         note.typeText("Check the appendix.")
-        XCTAssertEqual(note.value as? String, "Check the appendix.", "The full note should be visible before saving.")
+        waitForText("Check the appendix.", in: note)
         app.navigationBars["Session note"].buttons["Save"].tap()
         XCTAssertTrue(otherSession.waitForExistence(timeout: 5))
         otherSession.tap()
@@ -997,6 +1076,9 @@ final class FirstSessionTests: XCTestCase {
         let digital = app.descendants(matching: .any)["session.countdown"]
         let dial = app.descendants(matching: .any)["session.clockFace"]
         XCTAssertTrue(digital.waitForExistence(timeout: 5))
+        let timing = app.staticTexts["session.timing"]
+        XCTAssertTrue(timing.waitForExistence(timeout: 6))
+        XCTAssertTrue(timing.label.contains("Ends"))
         photograph(app, "Digital clock")
 
         func toggleFace() {
@@ -1012,6 +1094,7 @@ final class FirstSessionTests: XCTestCase {
         photograph(app, "Clock face")
         app.buttons["Pause"].tap()
         XCTAssertTrue(app.buttons["Resume"].waitForExistence(timeout: 5))
+        XCTAssertTrue(timing.label.contains("Paused"))
         let remaining = dial.value as? String
         XCTAssertNotNil(remaining)
         toggleFace()

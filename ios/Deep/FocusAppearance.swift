@@ -8,6 +8,7 @@ enum FocusStyle {
     static let slate = adaptive(light: 0x526E82, dark: 0x96ACBD)
     static let filledSlate = adaptive(light: 0x526E82, dark: 0x526E82,
                                       highLight: 0x3F586B, highDark: 0x4B6579)
+    static let sunlight = Color(red: 1, green: 0.78, blue: 0.5)
     static let night = Color(red: 0.045, green: 0.095, blue: 0.148)
 
     private static func adaptive(light: Int, dark: Int, highLight: Int? = nil, highDark: Int? = nil) -> Color {

@@ -46,7 +46,7 @@ jobs:
     concurrency:
       group: ios-simulator-${{ github.event.pull_request.number || github.run_id }}-${{ matrix.appearance }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-    timeout-minutes: 60
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - name: Test the journal and countdown
@@ -117,6 +117,16 @@ jobs:
             -test-timeouts-enabled YES -default-test-execution-time-allowance 300 -maximum-test-execution-time-allowance 360 \
             -parallel-testing-enabled NO -only-testing:DeepUITests/FirstSessionTests -skip-testing:DeepUITests/FirstSessionTests/testWidgetLinkContinuesExactSavedEntryAndProtectsRunningSession \
             -resultBundlePath "$RUNNER_TEMP/Deep.xcresult"
+      - name: Open single and overlapping desktop backups in Files
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.appearance == 'light' && !inputs.full_length_background && !inputs.monitor_callbacks }}
+        run: |
+          bash .github/scripts/install-backup-fixtures.sh "$DEEP_TEST_DEVICE"
+          TEST_RUNNER_DEEP_PICKER_FIXTURES=1 xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep \
+            -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" \
+            -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 600 \
+            -only-testing:DeepUITests/FirstSessionTests/testImportFromFilesThenReopenOverlappingCopies \
+            -resultBundlePath "$RUNNER_TEMP/Picker.xcresult"
+          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Picker.xcresult" | jq -e '.passedTests == 1 and .skippedTests == 0'
       - name: Verify the Apple planning round trip
         if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.full_length_background && !inputs.monitor_callbacks }}
         run: |
@@ -217,7 +227,7 @@ jobs:
       - name: Export screenshot attachments
         if: ${{ !cancelled() }}
         run: |
-          for suite in Deep WidgetLinks Planning Release Monitor ScreenTime; do
+          for suite in Deep Picker WidgetLinks Planning Release Monitor ScreenTime; do
             if [[ -d "$RUNNER_TEMP/$suite.xcresult" ]]; then
               xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$suite.xcresult" \
                 --output-path "$RUNNER_TEMP/$suite-screenshots"
@@ -231,6 +241,8 @@ jobs:
           path: |
             ${{ runner.temp }}/Deep.xcresult
             ${{ runner.temp }}/Deep-screenshots
+            ${{ runner.temp }}/Picker.xcresult
+            ${{ runner.temp }}/Picker-screenshots
             ${{ runner.temp }}/WidgetLinks.xcresult
             ${{ runner.temp }}/WidgetLinks-screenshots
             ${{ runner.temp }}/Planning.xcresult

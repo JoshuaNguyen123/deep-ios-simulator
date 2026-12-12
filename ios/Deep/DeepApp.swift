@@ -10,7 +10,7 @@ final class JournalStore: ObservableObject {
     @Published private(set) var loadFailed = false
     @Published private(set) var importing = false
     @Published var message: String?
-    private var pendingBackups: [URL] = []
+    private var pendingBackups: [DesktopBackupInput] = []
     private let file: JournalFile
 
     init() {
@@ -73,9 +73,14 @@ final class JournalStore: ObservableObject {
         }
     }
 
-    func importBackups(_ urls: [URL]) async {
-        guard !loadFailed, !urls.isEmpty else { return }
-        pendingBackups.append(contentsOf: urls)
+    func importExternalBackup(_ url: URL) async {
+        let input = DesktopBackupInput(name: url.lastPathComponent) { try Self.readBackup(url) }
+        await importBackups([input])
+    }
+
+    func importBackups(_ inputs: [DesktopBackupInput]) async {
+        guard !loadFailed, !inputs.isEmpty else { return }
+        pendingBackups.append(contentsOf: inputs)
         guard !importing else { return }
         importing = true
         defer { importing = false }
@@ -84,14 +89,14 @@ final class JournalStore: ObservableObject {
         var succeeded = 0
         var failures: [(name: String, reason: String)] = []
         while !pendingBackups.isEmpty {
-            let url = pendingBackups.removeFirst()
+            let input = pendingBackups.removeFirst()
             do {
-                let result = try await mergeBackup(url)
+                let result = try await mergeBackup(input)
                 merged.include(result)
                 succeeded += 1
             } catch {
                 let reason = error is DecodingError ? "Choose a JSON backup exported from Deep on your computer." : error.localizedDescription
-                failures.append((url.lastPathComponent, reason))
+                failures.append((input.name, reason))
             }
         }
         if succeeded + failures.count == 1 {
@@ -104,8 +109,8 @@ final class JournalStore: ObservableObject {
         }
     }
 
-    private func mergeBackup(_ url: URL) async throws -> DesktopImportResult {
-        let data = try await Task.detached(priority: .userInitiated) { try Self.readBackup(url) }.value
+    private func mergeBackup(_ input: DesktopBackupInput) async throws -> DesktopImportResult {
+        let data = try await Task.detached(priority: .userInitiated) { try input.read() }.value
         while !loadFailed {
             let original = journal
             let prepared = try await Task.detached(priority: .userInitiated) { try original.preparingDesktopImport(data) }.value
@@ -126,7 +131,7 @@ final class JournalStore: ObservableObject {
         NSFileCoordinator(filePresenter: nil).coordinate(readingItemAt: url, options: [], error: &error) { file in
             result = Result {
                 let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-                guard size <= 32 * 1024 * 1024 else { throw BackupError.tooLarge }
+                guard size <= DesktopBackupInput.byteLimit else { throw BackupError.tooLarge }
                 return try Data(contentsOf: file)
             }
         }
@@ -338,7 +343,7 @@ struct RootView: View {
         if url.isFileURL {
             linkedTask = nil
             tab = .history
-            Task { await store.importBackups([url]) }
+            Task { await store.importExternalBackup(url) }
             return
         }
         if url == FocusActivity.openFocus {
