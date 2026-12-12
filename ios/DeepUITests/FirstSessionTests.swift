@@ -1616,17 +1616,31 @@ final class FocusAnalyticsTests: XCTestCase {
         ]
         for (name, layout, width, height, margin) in layouts {
             for (phase, state) in states {
+                let banner = layout == .lockScreen || layout == .fullScreen
                 let preview = FocusDisplay(state: state, layout: layout)
                     .padding(margin)
-                    .frame(width: width, height: height)
+                    .frame(width: width, height: banner ? nil : height)
                     .background(layout == .tile ? Color.black : FocusDisplay.sky)
                     .environment(\.colorScheme, .dark)
                     .environment(\.locale, Locale(identifier: "en_US"))
-                let renderer = ImageRenderer(content: preview)
-                renderer.scale = 3
-                let image = try XCTUnwrap(renderer.uiImage)
+                // ImageRenderer substitutes a warning glyph for UIKit-backed
+                // progress bars. Host the complete hierarchy for these previews.
+                let host = UIHostingController(rootView: preview)
+                host.safeAreaRegions = []
+                host.overrideUserInterfaceStyle = .dark
+                let proposal = CGSize(width: width, height: height)
+                let size = banner ? host.sizeThatFits(in: proposal) : proposal
+                XCTAssertGreaterThan(size.height, 44)
+                XCTAssertLessThanOrEqual(size.height, 160)
+                host.view.frame = CGRect(origin: .zero, size: size)
+                host.view.layoutIfNeeded()
+                let format = UIGraphicsImageRendererFormat()
+                format.scale = 3
+                let image = UIGraphicsImageRenderer(size: size, format: format).image { canvas in
+                    host.view.layer.render(in: canvas.cgContext)
+                }
                 XCTAssertEqual(image.size.width, width, accuracy: 1)
-                XCTAssertEqual(image.size.height, height, accuracy: 1)
+                XCTAssertEqual(image.size.height, size.height, accuracy: 1)
                 let capture = XCTAttachment(image: image)
                 capture.name = name + " " + phase
                 capture.lifetime = .keepAlways
