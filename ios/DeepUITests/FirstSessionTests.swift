@@ -82,6 +82,18 @@ final class FirstSessionTests: XCTestCase {
 
     func testImportFromFilesThenReopenOverlappingCopies() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["DEEP_PICKER_FIXTURES"] == "1")
+        // Use Files' own local storage and export dialog. Documents in a
+        // terminated fixture app can remain listed after becoming unavailable.
+        let exporter = XCUIApplication(bundleIdentifier: "org.example.DeepFixtures")
+        exporter.launch()
+        exporter.buttons["Export samples"].tap()
+        let save = exporter.navigationBars["FullDocumentManagerViewControllerNavigationBar"].buttons["Save"]
+        XCTAssertTrue(save.waitForExistence(timeout: 45), exporter.debugDescription)
+        save.tap()
+        let saved = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: save)
+        XCTAssertEqual(XCTWaiter.wait(for: [saved], timeout: 30), .completed, exporter.debugDescription)
+        exporter.terminate()
+
         let app = launch()
         let history = app.tabBars.buttons["History"]
         history.tap()
@@ -94,18 +106,18 @@ final class FirstSessionTests: XCTestCase {
                 app.cells.matching(NSPredicate(format: "label BEGINSWITH[c] %@", name)).firstMatch
             }
             let location = app.cells["DOC.sidebar.item.On My iPhone"]
-            let folder = cell("Deep samples")
+            let downloads = cell("Downloads")
             let file = cell(first)
             for _ in 0..<8 {
                 if file.exists && file.isHittable && cell("Deep archive").exists && cell("Deep starter").exists { break }
-                if folder.exists && folder.isHittable { folder.tap() }
-                else if location.exists && location.isHittable { location.tap() }
+                if location.exists && location.isHittable { location.tap() }
+                else if downloads.exists && downloads.isHittable { downloads.tap() }
                 else if picker.buttons["On My iPhone"].exists { picker.buttons["On My iPhone"].tap() }
                 else if picker.buttons["Browse"].exists { picker.buttons["Browse"].tap() }
                 else if app.tabBars.buttons["Browse"].exists { app.tabBars.buttons["Browse"].tap() }
                 _ = file.waitForExistence(timeout: 2)
             }
-            XCTAssertTrue(file.waitForExistence(timeout: 10))
+            XCTAssertTrue(file.waitForExistence(timeout: 10), app.debugDescription)
             // On compact devices Select All appears only after the first selection.
             // Choose the named files individually, even if Files opens in Recents.
             func select(_ name: String) {

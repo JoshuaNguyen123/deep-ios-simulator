@@ -8,19 +8,28 @@ bundle="$dir/Fixtures.app"
 mkdir -p "$bundle"
 cat > "$dir/Fixtures.swift" <<'SWIFT'
 import SwiftUI
+
+struct ExportPicker: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        let files = ["Deep starter", "Deep archive"].map { name in
+            Bundle.main.url(forResource: name, withExtension: "json")!
+        }
+        return UIDocumentPickerViewController(forExporting: files, asCopy: true)
+    }
+
+    func updateUIViewController(_ controller: UIDocumentPickerViewController, context: Context) {}
+}
+
 @main struct Fixtures: App {
+    @State private var saving = false
     var body: some Scene {
         WindowGroup {
-            Text("Deep import samples").task {
-                for name in ["Deep starter", "Deep archive"] {
-                    let file = Bundle.main.url(forResource: name, withExtension: "json")!
-                    let target = URL.documentsDirectory.appending(path: file.lastPathComponent)
-                    try! Data(contentsOf: file).write(to: target, options: .atomic)
-                }
-            }
+            Button("Export samples") { saving = true }
+                .sheet(isPresented: $saving) { ExportPicker() }
         }
     }
 }
+
 SWIFT
 xcrun swiftc -parse-as-library -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" \
   -target "$(uname -m)-apple-ios17.0-simulator" "$dir/Fixtures.swift" -o "$bundle/Fixtures"
@@ -31,20 +40,9 @@ import plistlib, sys
 info = dict(CFBundleIdentifier="org.example.DeepFixtures", CFBundleExecutable="Fixtures",
             CFBundleName="Deep samples", CFBundleDisplayName="Deep samples", CFBundleVersion="1",
             CFBundlePackageType="APPL", CFBundleShortVersionString="1.0", MinimumOSVersion="17.0",
-            CFBundleSupportedPlatforms=["iPhoneSimulator"], UIDeviceFamily=[1, 2], UILaunchScreen={},
-            UIFileSharingEnabled=True, LSSupportsOpeningDocumentsInPlace=True)
+            CFBundleSupportedPlatforms=["iPhoneSimulator"], UIDeviceFamily=[1, 2], UILaunchScreen={})
 with open(sys.argv[1], "wb") as out:
     plistlib.dump(info, out)
 PY
 codesign --force --sign - "$bundle"
 xcrun simctl install "$device" "$bundle"
-xcrun simctl launch "$device" org.example.DeepFixtures
-data=$(xcrun simctl get_app_container "$device" org.example.DeepFixtures data)
-for i in {1..30}; do
-    [[ -f "$data/Documents/Deep archive.json" ]] && break
-    sleep 1
-done
-for name in "Deep starter" "Deep archive"; do
-    cmp "$bundle/$name.json" "$data/Documents/$name.json"
-done
-xcrun simctl terminate "$device" org.example.DeepFixtures
