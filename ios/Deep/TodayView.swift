@@ -8,6 +8,7 @@ struct TodayView: View {
     @Binding var tab: AppTab
     @State private var configuringBlocking = false
     @State private var adding = false
+    @State private var rhythm: FocusRhythm?
     @SceneStorage("deep.dismissedPickup") private var dismissedPickup = ""
     @State private var earlierExpanded = false
     @State private var calendarEvents: [AgendaEvent] = []
@@ -90,6 +91,12 @@ struct TodayView: View {
                         }
                     }
 
+                    if live == nil, let rhythm, rhythm.suggestedHour != nil || store.journal.windowTrial != nil {
+                        Section {
+                            WindowInvitation(rhythm: rhythm, period: "Last 30 days") { tab = .focus }
+                        }.listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+                    }
+
                     if !choices.isEmpty {
                         Section(live == nil ? "Other tasks" : "Next focus") {
                             ForEach(choices) { task in
@@ -128,6 +135,7 @@ struct TodayView: View {
                     }
                 }
                 .listStyle(.insetGrouped)
+                .modifier(TodayRhythmLoader(date: timeline.date, rhythm: $rhythm))
                 .task(id: store.journal.calendarEnabled == true ? day : nil) { reloadCalendar() }
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {

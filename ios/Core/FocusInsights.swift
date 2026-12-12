@@ -171,6 +171,8 @@ struct FocusInsights {
     let desktopPatterns: DesktopPatterns?
     let phoneQuality: FocusQuality?
     let moodTrend: MoodTrend?
+    let rhythm: FocusRhythm
+    let previousWeek: [Int]?
     let taskPace: TaskPace?
     let hourly: [Int]
     let hoursByWeekday: [[Int]]
@@ -237,6 +239,17 @@ struct FocusInsights {
         desktopPatterns = DesktopPatterns(selected, previous: prior ?? [], calendar: calendar)
         phoneQuality = FocusQuality(source: .phone, selected: selected, previous: prior ?? [], calendar: calendar)
         moodTrend = MoodTrend(selected, calendar: calendar)
+        rhythm = FocusRhythm(entries: selected, calendar: calendar)
+        if period == .week, let prior, let start = bounds.previous?.start, !prior.isEmpty {
+            var days = Array(repeating: 0, count: 7)
+            for entry in prior {
+                if let day = calendar.dateComponents([.day], from: start, to: calendar.startOfDay(for: entry.startedAt)).day,
+                   days.indices.contains(day) { days[day] += entry.seconds }
+            }
+            previousWeek = days
+        } else {
+            previousWeek = nil
+        }
         seconds = selected.reduce(0) { $0 + $1.seconds }
         previousSeconds = prior?.reduce(0) { $0 + $1.seconds }
         let byDay = Dictionary(grouping: selected) { calendar.startOfDay(for: $0.startedAt) }

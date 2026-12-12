@@ -312,6 +312,7 @@ struct Journal: Codable, Equatable {
     var lastUnfinishedEntryID: String?
     var reminders: ReminderSettings?
     var calendarEnabled: Bool?
+    var windowTrial: WindowTrial?
     var active: ActiveFocus?
 
     static func dayKey(_ date: Date, zone: TimeZone = .current) -> String {

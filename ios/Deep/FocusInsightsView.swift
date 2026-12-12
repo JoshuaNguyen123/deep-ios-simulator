@@ -227,6 +227,10 @@ struct FocusInsightsView: View {
                     }
                 }
                 Section {
+                    WindowInvitation(rhythm: report.rhythm, period: period.title(calendar: calendar), openFocus: openFocus)
+                        .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+                }
+                Section {
                     NavigationLink {
                         InsightPatterns(report: report, calendar: calendar, openFocus: openFocus)
                     } label: { InsightActionLabel("Focus patterns", symbol: "clock") }
@@ -329,15 +333,26 @@ private struct InsightTimeline: View {
         let highlighted = selectedIndex
         let last = max(0, buckets.count - 1)
         let ticks = Array(Set(typeSize.isAccessibilitySize ? [0, last] : [0, last / 3, 2 * last / 3, last])).sorted()
-        let inHours = (buckets.map(\.seconds).max() ?? 0) >= 7200
+        let inHours = max(buckets.map(\.seconds).max() ?? 0, report.previousWeek?.max() ?? 0) >= 7200
         let unit = inHours ? "Hours" : "Minutes"
         VStack(alignment: .leading, spacing: 6) {
             Chart(Array(buckets.enumerated()), id: \.element.id) { index, bucket in
+                if let prior = report.previousWeek, prior.indices.contains(index) {
+                    BarMark(x: .value("Period", String(index)),
+                            yStart: .value(unit, 0.0),
+                            yEnd: .value(unit, Double(prior[index]) / (inHours ? 3600 : 60)),
+                            width: .ratio(0.86))
+                        .cornerRadius(4)
+                        .foregroundStyle(Color.secondary.opacity(0.20))
+                        .accessibilityHidden(true)
+                }
                 BarMark(x: .value("Period", String(index)),
-                        y: .value(unit, Double(bucket.seconds) / (inHours ? 3600 : 60)),
+                        yStart: .value(unit, 0.0),
+                        yEnd: .value(unit, Double(bucket.seconds) / (inHours ? 3600 : 60)),
                         width: .ratio(0.68))
-                    .cornerRadius(2)
-                    .foregroundStyle(index == highlighted ? Color.primary : Color.blue)
+                    .cornerRadius(4)
+                    .foregroundStyle(LinearGradient(colors: index == highlighted ? [.orange, .orange.opacity(0.75)] :
+                        [.cyan, .blue], startPoint: .top, endPoint: .bottom))
                     .accessibilityLabel(label(bucket.date, compact: false))
                     .accessibilityValue(durationLabel(bucket.seconds))
                 if index == highlighted {
@@ -381,6 +396,10 @@ private struct InsightTimeline: View {
             .accessibilityChartDescriptor(FocusTimeChartDescriptor(report: report, calendar: calendar))
             .accessibilityIdentifier("insights.timeline")
             let selected = highlighted.map { buckets[$0] }
+            if let highlighted, let prior = report.previousWeek, prior.indices.contains(highlighted) {
+                Text("Same day last week · " + durationLabel(prior[highlighted]))
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
             let layout = typeSize.isAccessibilitySize
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 6))
             layout {
@@ -398,7 +417,12 @@ private struct InsightTimeline: View {
                     .accessibilityValue(value)
                     .accessibilityIdentifier("insights.clearDate")
                 } else {
-                    Text("\(unit) per \(unitName)").font(.footnote).foregroundStyle(FocusStyle.supportingText)
+                    if report.previousWeek != nil {
+                        Label("Prior week", systemImage: "square.fill")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    } else {
+                        Text("\(unit) per \(unitName)").font(.footnote).foregroundStyle(FocusStyle.supportingText)
+                    }
                 }
                 if !typeSize.isAccessibilitySize { Spacer(minLength: 6) }
                 Button {
@@ -499,7 +523,7 @@ struct FocusTimeChartDescriptor: AXChartDescriptorRepresentable {
     func makeChartDescriptor() -> AXChartDescriptor {
         let categories = report.buckets.map { fullDate($0.date) }
         let dates = AXCategoricalDataAxisDescriptor(title: "Date", categoryOrder: categories)
-        let last = max(1, report.buckets.map(\.seconds).max() ?? 0)
+        let last = max(1, report.buckets.map(\.seconds).max() ?? 0, report.previousWeek?.max() ?? 0)
         let time = AXNumericDataAxisDescriptor(title: "Focused time", range: 0...Double(last), gridlinePositions: []) {
             Duration.seconds(Int($0.rounded())).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide, maximumUnitCount: 2))
         }
@@ -508,10 +532,16 @@ struct FocusTimeChartDescriptor: AXChartDescriptorRepresentable {
             let label = count == 1 ? "1 session" : "\(count.formatted()) sessions"
             return AXDataPoint(x: date, y: Double(bucket.seconds), label: label)
         }
-        let series = AXDataSeriesDescriptor(name: "Focused time", isContinuous: false, dataPoints: points)
+        var series = [AXDataSeriesDescriptor(name: "Focused time", isContinuous: false, dataPoints: points)]
+        if let prior = report.previousWeek {
+            let comparison = zip(categories, prior).map { date, value in
+                AXDataPoint(x: date, y: Double(value), label: "Same day last week")
+            }
+            series.append(AXDataSeriesDescriptor(name: "Previous week", isContinuous: false, dataPoints: comparison))
+        }
         let days = report.activeDays == 1 ? "1 active day" : "\(report.activeDays.formatted()) active days"
         let summary = time.valueDescriptionProvider(Double(report.seconds)) + " across " + days + "."
-        return AXChartDescriptor(title: "Focused time", summary: summary, xAxis: dates, yAxis: time, series: [series])
+        return AXChartDescriptor(title: "Focused time", summary: summary, xAxis: dates, yAxis: time, series: series)
     }
 
     func updateChartDescriptor(_ descriptor: AXChartDescriptor) {

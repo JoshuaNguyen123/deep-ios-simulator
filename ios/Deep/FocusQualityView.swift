@@ -151,7 +151,8 @@ private struct QualitySection: View {
                 ZStack {
                     Circle().stroke(Color.secondary.opacity(0.14), lineWidth: 8)
                     Circle().trim(from: 0, to: fraction)
-                        .stroke(Color.blue, style: StrokeStyle(lineWidth: 8, lineCap: .round))
+                        .stroke(AngularGradient(colors: [.cyan, .blue, .indigo], center: .center),
+                                style: StrokeStyle(lineWidth: 8, lineCap: .round))
                         .rotationEffect(.degrees(-90))
                     Text(fraction.formatted(.percent.precision(.fractionLength(0))))
                         .font(.headline).dynamicTypeSize(...DynamicTypeSize.xLarge)
@@ -334,9 +335,15 @@ struct MoodTrendView: View {
                 }
             }
             ForEach(trend.days) { item in
+                AreaMark(x: .value("Day", item.id, unit: .day, calendar: calendar),
+                         yStart: .value("Baseline", 1.0), yEnd: .value("7-day average", item.average))
+                    .foregroundStyle(LinearGradient(colors: [.indigo.opacity(0.22), .indigo.opacity(0.01)],
+                                                    startPoint: .top, endPoint: .bottom))
+                    .accessibilityHidden(true)
                 LineMark(x: .value("Day", item.id, unit: .day, calendar: calendar),
                          y: .value("7-day average", item.average))
                     .foregroundStyle(.indigo)
+                    .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
             }
             if let day {
                 RuleMark(x: .value("Day", day.id, unit: .day, calendar: calendar))
@@ -424,6 +431,7 @@ struct FocusHeatmap: View {
             }
         }
         .tint(.blue)
+        .sensoryFeedback(.selection, trigger: weekday * 24 + hour)
         .navigationTitle("Focus heatmap")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -436,7 +444,13 @@ struct FocusHeatmap: View {
     }
 
     private func color(_ level: Int) -> Color {
-        level == 0 ? Color(uiColor: .tertiarySystemFill) : Color.blue.opacity(Double(level) * 0.25)
+        switch level {
+        case 1: return .cyan.opacity(0.42)
+        case 2: return .cyan.opacity(0.82)
+        case 3: return .blue
+        case 4: return .indigo
+        default: return Color(uiColor: .tertiarySystemFill)
+        }
     }
 
     private func grid(maximum: Int) -> some View {

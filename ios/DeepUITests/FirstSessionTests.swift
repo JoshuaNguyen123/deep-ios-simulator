@@ -1580,6 +1580,84 @@ final class FirstSessionTests: XCTestCase {
 }
 
 final class FocusAnalyticsTests: XCTestCase {
+    func testFocusWindowComparisonAndTrialSurviveRelaunch() throws {
+        continueAfterFailure = false
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: .now)
+        var sessions: [[String: Any]] = []
+        for day in 1...13 {
+            let start = try XCTUnwrap(calendar.date(byAdding: .day, value: -day, to: today))
+            let times = day <= 6 ? [540 + day * 18, 780 + day * 45, 1130 + day * 25] : [500 + day * 10, 930 + day * 10]
+            for (i, minute) in times.enumerated() {
+                let date = try XCTUnwrap(calendar.date(bySettingHour: minute / 60, minute: minute % 60, second: 0, of: start))
+                let duration = i == 0 ? 3000 : (day % 3 + 1) * 900
+                sessions.append(["id": "window-\(i)-\(day)", "task": i == 0 ? "Write a chapter" : "Review notes",
+                                 "startedAt": Int(date.timeIntervalSince1970 * 1000), "durationSeconds": duration,
+                                 "targetSeconds": 2700, "interruptions": i, "mood": i == 0 ? 8 : 6])
+            }
+        }
+        let data = try JSONSerialization.data(withJSONObject: ["version": 3, "dailyItems": [], "sessions": sessions] as [String: Any])
+        let app = XCUIApplication()
+        app.launchEnvironment["DEEP_UI_TEST_JOURNAL"] = UUID().uuidString
+        app.launchEnvironment["DEEP_UI_TEST_BACKUP"] = try XCTUnwrap(String(data: data, encoding: .utf8))
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        func capture(_ title: String) {
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = title
+            shot.lifetime = .keepAlways
+            add(shot)
+        }
+        app.launch()
+        let invitation = app.buttons["rhythm.open"]
+        XCTAssertTrue(invitation.waitForExistence(timeout: 10))
+        capture("Your window on Today")
+        app.tabBars.buttons["History"].tap()
+        app.buttons["history.insights"].tap()
+        XCTAssertTrue(app.navigationBars["Insights"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["insights.dates"].waitForExistence(timeout: 8))
+        capture("Insights with previous week")
+        for _ in 0..<3 where !invitation.isHittable { app.swipeUp() }
+        invitation.tap()
+        let later = app.buttons["Later window"]
+        XCTAssertTrue(later.waitForExistence(timeout: 8))
+        capture("Focus window dial")
+        let time = app.staticTexts["rhythm.time"]
+        let original = time.label
+        later.tap()
+        XCTAssertNotEqual(time.label, original)
+        app.buttons["Earlier window"].tap()
+        XCTAssertEqual(time.label, original)
+        let median = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Median session")).firstMatch
+        for _ in 0..<5 where !median.isHittable {
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.83, dy: 0.8))
+            let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.83, dy: 0.46))
+            from.press(forDuration: 0.1, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.15)
+        }
+        XCTAssertTrue(median.exists)
+        capture("Compare focus windows")
+        let start = app.buttons["rhythm.try"]
+        for _ in 0..<3 where !start.isHittable { app.swipeDown() }
+        start.tap()
+        let end = app.buttons["rhythm.end"]
+        for _ in 0..<3 where !end.isHittable { app.swipeUp() }
+        XCTAssertTrue(end.exists)
+        capture("Seven day experiment")
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(invitation.waitForExistence(timeout: 10))
+        XCTAssertTrue(invitation.label.contains("experiment"), invitation.label)
+        capture("Experiment on Today")
+        invitation.tap()
+        XCTAssertTrue(later.waitForExistence(timeout: 6))
+        for _ in 0..<3 where !end.isHittable { app.swipeUp() }
+        end.tap()
+        let confirmation = app.buttons["Remove experiment"].firstMatch
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 6))
+        confirmation.tap()
+        for _ in 0..<3 where !start.isHittable { app.swipeDown() }
+        XCTAssertTrue(start.waitForExistence(timeout: 6))
+    }
+
     func testChooseTrackingWithoutChangingTimerOrRequestingPermission() throws {
         guard #available(iOS 17.4, *) else { throw XCTSkip("Tracking needs iOS 17.4") }
         continueAfterFailure = false
