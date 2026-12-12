@@ -80,6 +80,48 @@ final class FirstSessionTests: XCTestCase {
         return settings
     }
 
+    func testPasteDesktopBackupsThenRepeatAfterRelaunch() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["DEEP_PICKER_FIXTURES"] == "1")
+        let app = launch()
+        let exporter = XCUIApplication(bundleIdentifier: "org.example.DeepFixtures")
+        exporter.launch()
+        app.activate()
+        let history = app.tabBars.buttons["History"]
+        history.tap()
+        func paste(_ action: String, receipt: String) {
+            exporter.activate()
+            exporter.buttons[action].tap()
+            app.activate()
+            let button = app.buttons.matching(NSPredicate(format: "identifier == %@ OR label CONTAINS[c] %@",
+                                                           "history.paste", "Paste")).firstMatch
+            let enabled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                button.exists && button.isHittable && button.isEnabled
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 12), .completed, app.debugDescription)
+            button.tap()
+            let alert = app.alerts["Deep"]
+            XCTAssertTrue(alert.waitForExistence(timeout: 20), app.debugDescription)
+            XCTAssertTrue(alert.staticTexts[receipt].exists, alert.debugDescription)
+            alert.buttons["OK"].tap()
+        }
+        paste("Copy starter text", receipt: "Added 1 focus session.")
+        let row = app.buttons.matching(identifier: "history.entry").firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 8))
+        row.tap()
+        let field = app.textViews["history.note"]
+        field.tap()
+        field.typeText("Verify the source.")
+        waitForText("Verify the source.", in: field)
+        app.navigationBars["Session note"].buttons["Save"].tap()
+        paste("Copy both backups", receipt: "Added 1 focus session. Updated desktop details for 1 saved session.")
+        app.terminate()
+        app.launch()
+        history.tap()
+        paste("Copy both backups", receipt: "Your journal is up to date with these backups.")
+        XCTAssertTrue(row.waitForExistence(timeout: 8))
+        XCTAssertTrue(row.label.contains("Verify the source."))
+    }
+
     func testImportFromFilesThenReopenOverlappingCopies() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["DEEP_PICKER_FIXTURES"] == "1")
         // Use Files' own local storage and export dialog. Documents in a
@@ -109,7 +151,7 @@ final class FirstSessionTests: XCTestCase {
             let downloads = cell("Downloads")
             let file = cell(first)
             for _ in 0..<8 {
-                if file.exists && file.isHittable && cell("Deep archive").exists && cell("Deep starter").exists { break }
+                if file.exists && file.isHittable && cell("Deep-archive").exists && cell("Deep-starter").exists { break }
                 if location.exists && location.isHittable { location.tap() }
                 else if downloads.exists && downloads.isHittable { downloads.tap() }
                 else if picker.buttons["On My iPhone"].exists { picker.buttons["On My iPhone"].tap() }
@@ -130,7 +172,7 @@ final class FirstSessionTests: XCTestCase {
                 XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 8), .completed)
             }
             select(first)
-            if both { select("Deep archive") }
+            if both { select("Deep-archive") }
             let open = picker.buttons["Open"]
             let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
                 open.exists && open.isEnabled && open.isHittable
@@ -151,17 +193,17 @@ final class FirstSessionTests: XCTestCase {
             alert.buttons["OK"].tap()
         }
 
-        choose("Deep archive", receipt: "Added 2 focus sessions.")
+        choose("Deep-archive", receipt: "Added 2 focus sessions.")
         app.terminate()
         app.launch()
         history.tap()
-        choose("Deep archive", receipt: "Your journal is up to date with this backup.")
+        choose("Deep-archive", receipt: "Your journal is up to date with this backup.")
 
         app.terminate()
         app.launchEnvironment["DEEP_UI_TEST_JOURNAL"] = UUID().uuidString
         app.launch()
         history.tap()
-        choose("Deep starter", receipt: "Added 1 focus session.")
+        choose("Deep-starter", receipt: "Added 1 focus session.")
         let row = app.buttons.matching(identifier: "history.entry").firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 8))
         row.tap()
@@ -170,11 +212,11 @@ final class FirstSessionTests: XCTestCase {
         note.typeText("Check the appendix.")
         waitForText("Check the appendix.", in: note)
         app.navigationBars["Session note"].buttons["Save"].tap()
-        choose("Deep starter", both: true, receipt: "Added 1 focus session. Updated desktop details for 1 saved session.")
+        choose("Deep-starter", both: true, receipt: "Added 1 focus session. Updated desktop details for 1 saved session.")
         app.terminate()
         app.launch()
         history.tap()
-        choose("Deep starter", both: true, receipt: "Your journal is up to date with these backups.")
+        choose("Deep-starter", both: true, receipt: "Your journal is up to date with these backups.")
         XCTAssertTrue(row.waitForExistence(timeout: 8))
         XCTAssertTrue(row.label.contains("Check the appendix."))
     }

@@ -101,29 +101,30 @@ jobs:
             -derivedDataPath "$derived" -parallel-testing-enabled NO -test-timeouts-enabled YES \
             -default-test-execution-time-allowance 240 -only-testing:DeepUITests/ScreenTimePickerTests \
             -resultBundlePath "$RUNNER_TEMP/ScreenTime.xcresult"
-      - name: Open single and overlapping desktop backups in Files
+      - name: Import single and overlapping backups from Files and Paste
         id: picker
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.appearance == 'light' && !inputs.full_length_background && !inputs.monitor_callbacks }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.full_length_background && !inputs.monitor_callbacks }}
         run: |
           bash .github/scripts/install-backup-fixtures.sh "$DEEP_TEST_DEVICE"
           set -o pipefail
           function record_picker_failure() {
-            xcrun simctl spawn "$DEEP_TEST_DEVICE" log show --last 10m --style compact \
-              --predicate '(process == "fileproviderd" OR process == "com.apple.DocumentManagerUICore.Service" OR process == "Deep" OR subsystem BEGINSWITH "com.apple.FileProvider") AND (messageType == error OR messageType == fault OR eventMessage CONTAINS "Deep starter" OR eventMessage CONTAINS "Deep archive")' \
-              | tail -150 >> "$RUNNER_TEMP/picker.log"
+            xcrun simctl spawn "$DEEP_TEST_DEVICE" log show --last 15m --style compact \
+              --predicate '(process == "fileproviderd" OR subsystem BEGINSWITH "com.apple.DocumentManager") AND (messageType == error OR messageType == fault)' \
+              | tail -60 >> "$RUNNER_TEMP/picker.log"
           }
           trap record_picker_failure ERR
           TEST_RUNNER_DEEP_PICKER_FIXTURES=1 xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep \
             -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" \
             -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 600 \
             -only-testing:DeepUITests/FirstSessionTests/testImportFromFilesThenReopenOverlappingCopies \
+            -only-testing:DeepUITests/FirstSessionTests/testPasteDesktopBackupsThenRepeatAfterRelaunch \
             -resultBundlePath "$RUNNER_TEMP/Picker.xcresult" 2>&1 | tee "$RUNNER_TEMP/picker.log"
-          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Picker.xcresult" | jq -e '.passedTests == 1 and .skippedTests == 0'
+          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Picker.xcresult" | jq -e '.passedTests == 2 and .skippedTests == 0'
       - name: Keep the document picker failure log
         if: failure() && steps.picker.outcome == 'failure'
         uses: actions/upload-artifact@v4
         with:
-          name: picker-failure
+          name: picker-failure-${{ matrix.appearance }}
           path: ${{ runner.temp }}/picker.log
       - name: Exercise the monitor in Deep's simulator App Group
         if: ${{ !cancelled() && steps.build.outcome == 'success' && (inputs.monitor_callbacks || (github.event_name == 'pull_request' && matrix.appearance == 'light')) }}

@@ -11,7 +11,7 @@ import SwiftUI
 
 struct ExportPicker: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
-        let files = ["Deep starter", "Deep archive"].map { name in
+        let files = ["Deep-starter", "Deep-archive"].map { name in
             Bundle.main.url(forResource: name, withExtension: "json")!
         }
         return UIDocumentPickerViewController(forExporting: files, asCopy: true)
@@ -24,8 +24,18 @@ struct ExportPicker: UIViewControllerRepresentable {
     @State private var saving = false
     var body: some Scene {
         WindowGroup {
-            Button("Export samples") { saving = true }
-                .sheet(isPresented: $saving) { ExportPicker() }
+            VStack(spacing: 24) {
+                Button("Export samples") { saving = true }
+                Button("Copy starter text") {
+                    UIPasteboard.general.string = try! String(contentsOf: Bundle.main.url(forResource: "Deep-starter", withExtension: "json")!, encoding: .utf8)
+                }
+                Button("Copy both backups") {
+                    UIPasteboard.general.items = ["Deep-starter", "Deep-archive"].map { name in
+                        ["public.json": try! Data(contentsOf: Bundle.main.url(forResource: name, withExtension: "json")!)]
+                    }
+                }
+            }
+            .sheet(isPresented: $saving) { ExportPicker() }
         }
     }
 }
@@ -33,8 +43,8 @@ struct ExportPicker: UIViewControllerRepresentable {
 SWIFT
 xcrun swiftc -parse-as-library -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" \
   -target "$(uname -m)-apple-ios17.0-simulator" "$dir/Fixtures.swift" -o "$bundle/Fixtures"
-echo '{"version":1,"dailyItems":[],"sessions":[{"id":"p","task":"Writing","startedAt":1765015200000,"durationSeconds":300}]}' > "$bundle/Deep starter.json"
-echo '{"version":3,"dailyItems":[],"sessions":[{"id":"p","task":"Writing","startedAt":1765015200000,"durationSeconds":300,"mood":8},{"id":"q","task":"Reading","startedAt":1765011600000,"durationSeconds":900}]}' > "$bundle/Deep archive.json"
+echo '{"version":1,"dailyItems":[],"sessions":[{"id":"p","task":"Writing","startedAt":1765015200000,"durationSeconds":300}]}' > "$bundle/Deep-starter.json"
+echo '{"version":3,"dailyItems":[],"sessions":[{"id":"p","task":"Writing","startedAt":1765015200000,"durationSeconds":300,"mood":8},{"id":"q","task":"Reading","startedAt":1765011600000,"durationSeconds":900}]}' > "$bundle/Deep-archive.json"
 python3 - "$bundle/Info.plist" <<'PY'
 import plistlib, sys
 info = dict(CFBundleIdentifier="org.example.DeepFixtures", CFBundleExecutable="Fixtures",

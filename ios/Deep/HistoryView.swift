@@ -79,10 +79,11 @@ struct HistoryView: View {
                         .accessibilityIdentifier("history.notesOnly")
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItemGroup(placement: .topBarTrailing) {
                     if store.importing {
                         ProgressView().accessibilityLabel("Importing desktop backup")
                     } else {
+                        PasteBackups()
                         Button { choosingFile = true } label: { Image(systemName: "square.and.arrow.down") }
                             .accessibilityLabel("Import Deep backup")
                             .accessibilityHint("Choose desktop JSON backups in Files. Existing journal edits are kept.")
@@ -564,13 +565,43 @@ private struct WeekHistorySummary: View {
     }
 }
 
+private struct PasteBackups: View {
+    @EnvironmentObject private var store: JournalStore
+
+    var body: some View {
+        // The system delivers data only after the user presses Paste.
+        PasteButton(supportedContentTypes: [.json, .utf8PlainText]) { providers in
+            let inputs = providers.enumerated().map { index, provider in
+                DesktopBackupInput(name: "Pasted backup \(index + 1)") {
+                    let type: UTType = provider.hasItemConformingToTypeIdentifier(UTType.json.identifier)
+                        ? .json : .utf8PlainText
+                    return try await withCheckedThrowingContinuation { continuation in
+                        provider.loadDataRepresentation(forTypeIdentifier: type.identifier) { data, error in
+                            if let data {
+                                continuation.resume(returning: data)
+                            } else {
+                                continuation.resume(throwing: error ?? CocoaError(.fileReadUnknown))
+                            }
+                        }
+                    }
+                }
+            }
+            Task { await store.importBackups(inputs) }
+        }
+        .labelStyle(.iconOnly)
+        .accessibilityLabel("Paste Deep backups")
+        .accessibilityHint("Imports copied JSON backups or the text of a desktop export.")
+        .accessibilityIdentifier("history.paste")
+    }
+}
+
 private struct BackupPicker: UIViewControllerRepresentable {
     let completion: ([DesktopBackupInput]) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(completion) }
 
     func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.json], asCopy: false)
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.json], asCopy: true)
         picker.allowsMultipleSelection = true
         picker.delegate = context.coordinator
         return picker
@@ -586,7 +617,7 @@ private struct BackupPicker: UIViewControllerRepresentable {
         }
 
         func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-            completion(urls.map(DesktopBackupInput.document))
+            completion(urls.map(DesktopBackupInput.pickedCopy))
         }
 
         func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
