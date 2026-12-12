@@ -570,7 +570,7 @@ private struct BackupPicker: UIViewControllerRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(completion) }
 
     func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.json], asCopy: true)
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.json], asCopy: false)
         picker.allowsMultipleSelection = true
         picker.delegate = context.coordinator
         return picker
@@ -586,7 +586,7 @@ private struct BackupPicker: UIViewControllerRepresentable {
         }
 
         func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-            completion(urls.map(DesktopBackupInput.pickedCopy))
+            completion(urls.map(DesktopBackupInput.document))
         }
 
         func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {

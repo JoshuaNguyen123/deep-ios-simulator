@@ -73,11 +73,6 @@ final class JournalStore: ObservableObject {
         }
     }
 
-    func importExternalBackup(_ url: URL) async {
-        let input = DesktopBackupInput(name: url.lastPathComponent) { try Self.readBackup(url) }
-        await importBackups([input])
-    }
-
     func importBackups(_ inputs: [DesktopBackupInput]) async {
         guard !loadFailed, !inputs.isEmpty else { return }
         pendingBackups.append(contentsOf: inputs)
@@ -122,10 +117,21 @@ final class JournalStore: ObservableObject {
         }
         throw CocoaError(.fileReadUnknown)
     }
+}
 
-    private nonisolated static func readBackup(_ url: URL) throws -> Data {
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+// Keep access to each provider URL until its queued read finishes. Files may
+// also hand off a local copy, including through Open In from another app.
+private final class BackupAccess: Sendable {
+    let url: URL
+
+    init?(_ url: URL) {
+        guard url.startAccessingSecurityScopedResource() else { return nil }
+        self.url = url
+    }
+
+    deinit { url.stopAccessingSecurityScopedResource() }
+
+    func read() throws -> Data {
         var error: NSError?
         var result: Result<Data, Error>?
         NSFileCoordinator(filePresenter: nil).coordinate(readingItemAt: url, options: [], error: &error) { file in
@@ -138,6 +144,13 @@ final class JournalStore: ObservableObject {
         if let error { throw error }
         guard let result else { throw CocoaError(.fileReadUnknown) }
         return try result.get()
+    }
+}
+
+extension DesktopBackupInput {
+    static func document(_ url: URL) -> Self {
+        guard let access = BackupAccess(url) else { return pickedCopy(url) }
+        return Self(name: url.lastPathComponent) { try access.read() }
     }
 }
 
@@ -343,7 +356,8 @@ struct RootView: View {
         if url.isFileURL {
             linkedTask = nil
             tab = .history
-            Task { await store.importExternalBackup(url) }
+            let input = DesktopBackupInput.document(url)
+            Task { await store.importBackups([input]) }
             return
         }
         if url == FocusActivity.openFocus {
