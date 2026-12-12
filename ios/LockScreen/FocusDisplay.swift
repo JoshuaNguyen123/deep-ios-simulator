@@ -8,6 +8,8 @@ struct FocusDisplay: View {
 
     let state: PickupWidgetState
     let layout: Layout
+    // A still preview freezes both the timer and the progress track at one instant.
+    var snapshotDate: Date? = nil
 
     static let sky = Color(red: 0.105, green: 0.108, blue: 0.10)
     static let sun = Color(red: 1, green: 0.79, blue: 0.53)
@@ -44,7 +46,7 @@ struct FocusDisplay: View {
 
     @ViewBuilder private var readout: some View {
         if let interval {
-            Text(timerInterval: interval, countsDown: true)
+            Text(timerInterval: interval, pauseTime: snapshotDate, countsDown: true)
         } else if case let .paused(_, seconds, _) = state, let seconds {
             let format: Duration.TimeFormatStyle.Pattern = seconds >= 3600 ? .hourMinuteSecond : .minuteSecond
             Text(Duration.seconds(seconds).formatted(.time(pattern: format)))
@@ -57,21 +59,35 @@ struct FocusDisplay: View {
         }
     }
 
+    private func fixedProgress(_ fraction: Double) -> some View {
+        GeometryReader { track in
+            Capsule().fill(.primary.opacity(0.18))
+                .overlay(alignment: .leading) {
+                    Capsule().fill(Self.sun)
+                        .frame(width: track.size.width * CGFloat(min(1, max(0, fraction))))
+                }
+        }
+        .frame(height: 4)
+        .accessibilityHidden(true)
+    }
+
     @ViewBuilder private var progress: some View {
-        Group {
-            if case .running(_, _, .some) = state, let interval {
+        if case let .running(_, end, target?) = state, let interval {
+            if let snapshotDate {
+                fixedProgress(1 - end.timeIntervalSince(snapshotDate) / Double(max(1, target)))
+            } else {
                 ProgressView(timerInterval: interval, countsDown: false) {
                     EmptyView()
                 } currentValueLabel: {
                     EmptyView()
                 }
-            } else if case let .paused(_, seconds?, target?) = state, target > 0 {
-                ProgressView(value: min(1, max(0, 1 - Double(seconds) / Double(target))))
-            } else if case .review = state {
-                ProgressView(value: 1.0)
+                .progressViewStyle(.linear).tint(Self.sun).accessibilityHidden(true)
             }
+        } else if case let .paused(_, seconds?, target?) = state, target > 0 {
+            fixedProgress(1 - Double(seconds) / Double(target))
+        } else if case .review = state {
+            fixedProgress(1)
         }
-        .progressViewStyle(.linear).tint(Self.sun).accessibilityHidden(true)
     }
 
     private var heading: some View {

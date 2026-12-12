@@ -1599,9 +1599,10 @@ final class FocusAnalyticsTests: XCTestCase {
     /// layout previews, not screenshots of a paired Watch or of system chrome.
     @MainActor
     func testTimerDisplayLayouts() throws {
+        let now = Date()
         let task = "Review field notes"
         let states: [(String, PickupWidgetState)] = [
-            ("Running", .running(title: task, until: Date().addingTimeInterval(1065), targetSeconds: 1500)),
+            ("Running", .running(title: task, until: now.addingTimeInterval(1065), targetSeconds: 1500)),
             ("Paused", .paused(title: task, seconds: 1065, targetSeconds: 1500)),
             ("Finished", .review(title: task)),
             ("Long", .paused(title: "Compare the field notes and revise the introduction",
@@ -1617,30 +1618,33 @@ final class FocusAnalyticsTests: XCTestCase {
         for (name, layout, width, height, margin) in layouts {
             for (phase, state) in states {
                 let banner = layout == .lockScreen || layout == .fullScreen
-                let preview = FocusDisplay(state: state, layout: layout)
+                let preview = FocusDisplay(state: state, layout: layout, snapshotDate: now)
                     .padding(margin)
                     .frame(width: width, height: banner ? nil : height)
                     .background(layout == .tile ? Color.black : FocusDisplay.sky)
                     .environment(\.colorScheme, .dark)
                     .environment(\.locale, Locale(identifier: "en_US"))
-                // ImageRenderer substitutes a warning glyph for UIKit-backed
-                // progress bars. Host the complete hierarchy for these previews.
-                let host = UIHostingController(rootView: preview)
-                host.safeAreaRegions = []
-                host.overrideUserInterfaceStyle = .dark
-                let proposal = CGSize(width: width, height: height)
-                let size = banner ? host.sizeThatFits(in: proposal) : proposal
-                XCTAssertGreaterThan(size.height, 44)
-                XCTAssertLessThanOrEqual(size.height, 160)
-                host.view.frame = CGRect(origin: .zero, size: size)
-                host.view.layoutIfNeeded()
-                let format = UIGraphicsImageRendererFormat()
-                format.scale = 3
-                let image = UIGraphicsImageRenderer(size: size, format: format).image { canvas in
-                    host.view.layer.render(in: canvas.cgContext)
-                }
+                // A detached hosting controller can have a correctly sized but
+                // empty layer tree. Render the frozen SwiftUI view directly.
+                let renderer = ImageRenderer(content: preview)
+                renderer.scale = 3
+                let image = try XCTUnwrap(renderer.uiImage)
                 XCTAssertEqual(image.size.width, width, accuracy: 1)
-                XCTAssertEqual(image.size.height, size.height, accuracy: 1)
+                XCTAssertGreaterThan(image.size.height, 44)
+                XCTAssertLessThanOrEqual(image.size.height, 160)
+                if !banner { XCTAssertEqual(image.size.height, height, accuracy: 1) }
+
+                let bitmap = try XCTUnwrap(image.cgImage)
+                let sample = try XCTUnwrap(CGContext(
+                    data: nil, width: 128, height: 64, bitsPerComponent: 8, bytesPerRow: 128,
+                    space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue
+                ))
+                sample.clear(CGRect(x: 0, y: 0, width: 128, height: 64))
+                sample.draw(bitmap, in: CGRect(x: 0, y: 0, width: 128, height: 64))
+                let pixels = try XCTUnwrap(sample.data).assumingMemoryBound(to: UInt8.self)
+                let tones = UnsafeBufferPointer(start: pixels, count: 128 * 64)
+                XCTAssertTrue(tones.contains { $0 > 160 } && tones.contains { $0 < 80 },
+                              "Blank timer preview: \(name) \(phase)")
                 let capture = XCTAttachment(image: image)
                 capture.name = name + " " + phase
                 capture.lifetime = .keepAlways
