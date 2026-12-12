@@ -538,7 +538,16 @@ private struct WeekHistorySummary: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityLabel("Total focused time")
                 .accessibilityValue(durationLabel(seconds))
-            plot.padding(.top, 6)
+            if let peak = days.max(by: { $0.seconds < $1.seconds }), peak.seconds > 0 {
+                let active = days.filter { $0.seconds > 0 }.count
+                let count = active == 1 ? "1 active day" : "\(active) active days"
+                let day = peak.day.formatted(.dateTime.weekday(.wide))
+                Text(count + " · " + day + " led with " + durationLabel(peak.seconds))
+                    .font(.subheadline).foregroundStyle(FocusStyle.supportingText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("history.weekPeak")
+            }
+            plot.padding(.top, 8)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("history.week")
@@ -550,8 +559,8 @@ private struct WeekHistorySummary: View {
             let y = PlottableValue.value("Focused minutes", Double(item.seconds) / 60)
             AreaMark(x: x, y: y)
                 .interpolationMethod(.monotone)
-                .foregroundStyle(LinearGradient(colors: [FocusStyle.slate.opacity(0.22),
-                                                         FocusStyle.slate.opacity(0.03)],
+                .foregroundStyle(LinearGradient(colors: [FocusStyle.slate.opacity(0.36),
+                                                         FocusStyle.slate.opacity(0.04)],
                                                 startPoint: .top, endPoint: .bottom))
                 .accessibilityHidden(true)
             LineMark(x: x, y: y)

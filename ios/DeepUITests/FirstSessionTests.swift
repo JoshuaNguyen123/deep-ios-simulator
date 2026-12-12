@@ -1123,10 +1123,10 @@ final class FirstSessionTests: XCTestCase {
 
     func testFirstLaunchStartsDirectlyFromToday() {
         let app = launch()
-        let start = app.buttons["Start focus, 25 minutes"]
+        let start = app.buttons["Free focus, 25 minutes"]
         let title = app.textFields["today.quickTitle"]
         XCTAssertTrue(start.waitForExistence(timeout: 5))
-        XCTAssertFalse(start.isEnabled)
+        XCTAssertTrue(start.isEnabled)
         photograph(app, "First session setup")
         title.tap()
         title.typeText("Revise the introduction 45m")
@@ -1580,6 +1580,82 @@ final class FirstSessionTests: XCTestCase {
 }
 
 final class FocusAnalyticsTests: XCTestCase {
+    func testStartWithoutTypingAndFinishTask() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["DEEP_UI_TEST_JOURNAL"] = UUID().uuidString
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let start = app.buttons["Free focus, 25 minutes"]
+        XCTAssertTrue(start.waitForExistence(timeout: 8))
+        captureScreen("One tap start", in: app)
+        let ready = ProcessInfo.processInfo.systemUptime
+        start.tap()
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 8))
+        print("Deep ready-to-timer seconds", ProcessInfo.processInfo.systemUptime - ready)
+        app.buttons["Session options"].tap()
+        app.buttons["Finish session"].tap()
+        let finish = app.buttons["Finish task"]
+        if !finish.isHittable { app.swipeUp() }
+        finish.tap()
+        XCTAssertTrue(start.waitForExistence(timeout: 8))
+        app.tabBars.buttons["History"].tap()
+        XCTAssertTrue(app.buttons["history.insights"].waitForExistence(timeout: 8))
+        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "history.entry").count, 1)
+    }
+
+    func testReviewSetsTomorrowAndSurvivesRelaunch() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["DEEP_UI_TEST_JOURNAL"] = UUID().uuidString
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let title = app.textFields["today.quickTitle"]
+        title.tap()
+        title.typeText("Revise the introduction")
+        app.buttons["Start focus, 25 minutes"].tap()
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 8))
+        app.buttons["Session options"].tap()
+        app.buttons["Finish session"].tap()
+        let schedule = app.switches["review.firstTomorrow"]
+        XCTAssertTrue(schedule.waitForExistence(timeout: 8))
+        XCTAssertEqual(schedule.value as? String, "0")
+        if !schedule.isHittable { app.swipeUp() }
+        schedule.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        XCTAssertEqual(schedule.value as? String, "1")
+        XCTAssertEqual(app.switches["review.pickupReminder"].value as? String, "0")
+        captureScreen("Tomorrow in review", in: app)
+        let note = app.descendants(matching: .any).matching(identifier: "review.nextStep").firstMatch
+        note.tap()
+        note.typeText("Check the second source.")
+        app.buttons["Save for next time"].tap()
+        let tomorrow = app.buttons["today.tomorrow"]
+        XCTAssertTrue(tomorrow.waitForExistence(timeout: 8))
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(tomorrow.waitForExistence(timeout: 8))
+        XCTAssertTrue(tomorrow.label.contains("Revise the introduction"), tomorrow.label)
+        captureScreen("Today with tomorrow planned", in: app)
+        tomorrow.tap()
+        XCTAssertTrue(app.segmentedControls.buttons["Tomorrow"].isSelected)
+        XCTAssertTrue(app.staticTexts["Revise the introduction"].waitForExistence(timeout: 8))
+        captureScreen("Tomorrow in Plan", in: app)
+        app.buttons["Move Revise the introduction"].tap()
+        app.buttons["Move to Today"].tap()
+        app.segmentedControls.buttons["Today"].tap()
+        app.buttons["Start Revise the introduction"].tap()
+        let pickup = app.buttons["session.pickup"]
+        XCTAssertTrue(pickup.waitForExistence(timeout: 8))
+        XCTAssertEqual(pickup.value as? String, "Check the second source.")
+    }
+
+    private func captureScreen(_ name: String, in app: XCUIApplication) {
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
     func testFocusWindowComparisonAndTrialSurviveRelaunch() throws {
         continueAfterFailure = false
         let calendar = Calendar.current
@@ -1612,6 +1688,8 @@ final class FocusAnalyticsTests: XCTestCase {
         XCTAssertTrue(invitation.waitForExistence(timeout: 10))
         capture("Your window on Today")
         app.tabBars.buttons["History"].tap()
+        XCTAssertTrue(app.staticTexts["history.weekPeak"].waitForExistence(timeout: 8))
+        capture("Seven days in History")
         app.buttons["history.insights"].tap()
         XCTAssertTrue(app.navigationBars["Insights"].waitForExistence(timeout: 6))
         XCTAssertTrue(app.buttons["insights.dates"].waitForExistence(timeout: 8))
@@ -1628,7 +1706,8 @@ final class FocusAnalyticsTests: XCTestCase {
         app.buttons["Earlier window"].tap()
         XCTAssertEqual(time.label, original)
         let median = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Median session")).firstMatch
-        for _ in 0..<5 where !median.isHittable {
+        for _ in 0..<4 {
+            if median.exists && median.frame.midY < app.frame.height * 0.55 { break }
             let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.83, dy: 0.8))
             let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.83, dy: 0.46))
             from.press(forDuration: 0.1, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.15)
@@ -1636,11 +1715,11 @@ final class FocusAnalyticsTests: XCTestCase {
         XCTAssertTrue(median.exists)
         capture("Compare focus windows")
         let start = app.buttons["rhythm.try"]
-        for _ in 0..<3 where !start.isHittable { app.swipeDown() }
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
         start.tap()
         let end = app.buttons["rhythm.end"]
+        XCTAssertTrue(end.waitForExistence(timeout: 8))
         for _ in 0..<3 where !end.isHittable { app.swipeUp() }
-        XCTAssertTrue(end.exists)
         capture("Seven day experiment")
         app.terminate()
         app.launch()

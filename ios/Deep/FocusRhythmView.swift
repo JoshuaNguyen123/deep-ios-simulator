@@ -56,8 +56,9 @@ private struct RhythmClock: View {
                 let amount = CGFloat(Darwin.sqrt(Double(bins[i]) / maxCount))
                 let strength: CGFloat = i % 4 == 0 ? 0.085 : 0.032
                 let length = bins[i] > 0 ? 0.12 + amount * (0.97 - inner - 0.12) : strength
-                let color: Color = chosen ? FocusStyle.sunlight :
-                    (bins[i] > 0 ? (i < 24 || i >= 80 ? .purple : .cyan) : .white.opacity(i % 4 == 0 ? 0.48 : 0.22))
+                let ink = i < 24 || i >= 80 ? Color(red: 0.67, green: 0.63, blue: 1) : Color(red: 0.37, green: 0.82, blue: 0.99)
+                let tick = bins[i] > 0 ? ink : Color.white.opacity(i % 4 == 0 ? 0.48 : 0.22)
+                let color = chosen ? FocusStyle.sunlight : tick
                 let width = r * (bins[i] > 0 ? 0.031 : 0.016)
                 stroke(point(Double(i) + 0.5, inner), point(Double(i) + 0.5, inner + length), color, width)
             }
@@ -79,7 +80,7 @@ private struct RhythmClock: View {
             }
         }
         .aspectRatio(1, contentMode: .fit)
-        .accessibilityHidden(true)
+        .accessibilityHidden(miniature)
     }
 }
 
@@ -107,7 +108,7 @@ struct WindowInvitation: View {
                         TrialSummary(trial: trial, entries: store.journal.sessions, compact: true)
                     } else if rhythm.suggestedHour != nil {
                         Text(windowLabel(hour)).font(.title3.bold())
-                        Text("15+ min on \(days) days").font(.subheadline).foregroundStyle(.white.opacity(0.85))
+                        Text("15+ min on \(days) days · " + period.lowercased()).font(.subheadline).foregroundStyle(.white.opacity(0.85))
                     } else {
                         Text("When do you get started?").font(.headline)
                         Text("Explore your day").font(.subheadline).foregroundStyle(.white.opacity(0.85))
@@ -140,6 +141,7 @@ struct TodayRhythmLoader: ViewModifier {
     @EnvironmentObject private var store: JournalStore
     let date: Date
     @Binding var rhythm: FocusRhythm?
+    @Binding var focusedToday: Int
 
     private struct Key: Equatable {
         let entries: [FocusEntry]
@@ -156,9 +158,13 @@ struct TodayRhythmLoader: ViewModifier {
                 let start = InsightPeriod.month.bounds(ending: now, first: nil, calendar: key.calendar).start
                 let recent = key.entries.filter { $0.startedAt >= start && $0.startedAt <= now && $0.seconds > 0 }
                     .sorted { $0.startedAt > $1.startedAt }
-                return FocusRhythm(entries: recent, calendar: key.calendar)
+                let seconds = recent.reduce(0) { $0 + ($1.startedAt >= key.day ? $1.seconds : 0) }
+                return (FocusRhythm(entries: recent, calendar: key.calendar), seconds)
             }.value
-            if !Task.isCancelled { rhythm = result }
+            if !Task.isCancelled {
+                rhythm = result.0
+                focusedToday = result.1
+            }
         }
     }
 }
@@ -245,53 +251,65 @@ private struct FocusRhythmView: View {
                     }
                 }
             }.font(.subheadline)
-            RhythmClock(bins: rhythm.startsByQuarter, hour: hour)
-                .frame(maxWidth: 264)
-                .overlay {
-                    VStack(spacing: 4) {
-                        Image(systemName: icon).font(.title3).foregroundStyle(FocusStyle.sunlight)
-                        Text(window.starts.formatted()).font(.system(.title, design: .rounded).bold())
-                            .monospacedDigit().contentTransition(.numericText())
-                        Text(window.starts == 1 ? "start" : "starts").font(.caption)
-                    }.dynamicTypeSize(...DynamicTypeSize.large)
-                }
-                .contentShape(Circle())
-                .overlay {
-                    GeometryReader { box in
-                        Color.clear.contentShape(Circle()).onTapGesture { point in
-                            let dx = Double(point.x - box.size.width / 2), dy = Double(point.y - box.size.height / 2)
-                            guard Darwin.hypot(dx, dy) > Double(box.size.width) * 0.17 else { return }
-                            let angle = Darwin.atan2(dx, -dy)
-                            selected = (Int((angle * 12 / Double.pi).rounded(.down)) + 24) % 24
-                        }
-                    }
-                }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Session starts in " + windowLabel(hour))
-                .accessibilityValue(window.starts.formatted())
-                .accessibilityAdjustableAction { direction in
-                    selected = (hour + (direction == .increment ? 1 : 23)) % 24
-                }
-                .accessibilityIdentifier("rhythm.clock")
-                .sensoryFeedback(.selection, trigger: hour)
-            HStack {
-                Button { selected = (hour + 23) % 24 } label: {
-                    Image(systemName: "chevron.left").frame(width: 44, height: 44)
-                        .background(.white.opacity(0.12), in: Circle())
-                }.accessibilityLabel("Earlier window")
-                Spacer(minLength: 4)
-                Text(windowLabel(hour)).font(.title2.bold()).monospacedDigit()
-                    .multilineTextAlignment(.center).accessibilityIdentifier("rhythm.time")
-                Spacer(minLength: 4)
-                Button { selected = (hour + 1) % 24 } label: {
-                    Image(systemName: "chevron.right").frame(width: 44, height: 44)
-                        .background(.white.opacity(0.12), in: Circle())
-                }.accessibilityLabel("Later window")
-            }.buttonStyle(.plain)
+            dialFace
+            windowPicker
             let repeatLabel = window.regularDays == 1 ? "1 day" : "\(window.regularDays) days"
             Text("\(durationLabel(window.seconds)) total · \(repeatLabel) with 15+ min")
                 .font(.subheadline).foregroundStyle(.white.opacity(0.86)).multilineTextAlignment(.center)
         }.foregroundStyle(.white)
+    }
+
+    private var dialFace: some View {
+        let window = rhythm.windows[hour]
+        return RhythmClock(bins: rhythm.startsByQuarter, hour: hour)
+            .frame(maxWidth: 264)
+            .overlay {
+                VStack(spacing: 4) {
+                    Image(systemName: icon).font(.title3).foregroundStyle(FocusStyle.sunlight)
+                    Text(window.starts.formatted()).font(.system(.title, design: .rounded).bold())
+                        .monospacedDigit().contentTransition(.numericText())
+                    Text(window.starts == 1 ? "start" : "starts").font(.caption)
+                }.dynamicTypeSize(...DynamicTypeSize.large)
+            }
+            .contentShape(Circle())
+            .overlay { clockInput }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text("Session starts in " + windowLabel(hour)))
+            .accessibilityValue(Text(window.starts.formatted()))
+            .accessibilityAdjustableAction { direction in
+                selected = (hour + (direction == .increment ? 1 : 23)) % 24
+            }
+            .accessibilityIdentifier("rhythm.clock")
+            .sensoryFeedback(.selection, trigger: hour)
+    }
+
+    private var clockInput: some View {
+        GeometryReader { box in
+            Color.clear.contentShape(Circle()).onTapGesture { point in
+                let dx = Double(point.x - box.size.width / 2)
+                let dy = Double(point.y - box.size.height / 2)
+                guard Darwin.hypot(dx, dy) > Double(box.size.width) * 0.17 else { return }
+                let angle = Darwin.atan2(dx, -dy)
+                selected = (Int((angle * 12 / Double.pi).rounded(.down)) + 24) % 24
+            }
+        }
+    }
+
+    private var windowPicker: some View {
+        HStack {
+            Button { selected = (hour + 23) % 24 } label: {
+                Image(systemName: "chevron.left").frame(width: 44, height: 44)
+                    .background(.white.opacity(0.12), in: Circle())
+            }.accessibilityLabel("Earlier window")
+            Spacer(minLength: 4)
+            Text(windowLabel(hour)).font(.title2.bold()).monospacedDigit()
+                .multilineTextAlignment(.center).accessibilityIdentifier("rhythm.time")
+            Spacer(minLength: 4)
+            Button { selected = (hour + 1) % 24 } label: {
+                Image(systemName: "chevron.right").frame(width: 44, height: 44)
+                    .background(.white.opacity(0.12), in: Circle())
+            }.accessibilityLabel("Later window")
+        }.buttonStyle(.plain)
     }
 
     private var icon: String {
@@ -394,60 +412,82 @@ private struct TrialSummary: View {
     let entries: [FocusEntry]
     let compact: Bool
 
+    private struct Request: Equatable {
+        let trial: WindowTrial
+        let entries: [FocusEntry]
+        let hour: Date?
+    }
+
+    @State private var progress: WindowTrial.Progress?
+
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 60)) { tick in
-            let progress = trial.progress(entries: entries, now: tick.date)
-            VStack(alignment: .leading, spacing: 9) {
-                if compact {
-                    Text(progress.finished ? "See your results" : progress.completed >= 3 ? "Goal reached" :
-                            "\(progress.completed) of 3 days")
-                        .font(.subheadline).foregroundStyle(.white.opacity(0.9))
-                } else {
-                    Text(progress.finished ? "Your week in focus" :
-                         (progress.completed >= 3 ? "Goal reached" : "\(progress.completed) of 3 days"))
-                        .font(.headline).accessibilityIdentifier("rhythm.progress")
-                    let first = progress.days[0]
-                    let last = progress.days[6]
-                    Text(dateLabel(first) + " – " + dateLabel(last))
-                        .font(.subheadline).foregroundStyle(.secondary)
-                }
-                HStack(spacing: compact ? 5 : 7) {
-                    ForEach(0..<7, id: \.self) { index in
-                        let done = progress.seconds[index] > 0
-                        VStack(spacing: 6) {
-                            if !compact {
-                                Text(dateLabel(progress.days[index], weekday: true)).font(.caption2)
-                                    .foregroundStyle(.secondary).dynamicTypeSize(...DynamicTypeSize.xxLarge)
-                            }
-                            Capsule().fill(done ? (compact ? FocusStyle.sunlight : Color.blue) :
-                                            (compact ? Color.white.opacity(0.26) : Color.secondary.opacity(0.2)))
-                                .frame(height: compact ? 5 : 9)
-                                .overlay {
-                                    if progress.currentIndex == index {
-                                        Capsule().strokeBorder(compact ? Color.white : Color.primary, lineWidth: 1.5)
-                                    }
-                                }
+        let request = Request(trial: trial, entries: entries, hour: Calendar.current.dateInterval(of: .hour, for: .now)?.start)
+        Group {
+            if let progress {
+                summary(progress)
+            } else {
+                ProgressView()
+            }
+        }
+        .task(id: request) {
+            let result = await Task.detached(priority: .utility) {
+                request.trial.progress(entries: request.entries, now: .now)
+            }.value
+            if !Task.isCancelled { progress = result }
+        }
+    }
+
+    private func summary(_ progress: WindowTrial.Progress) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
+            if compact {
+                Text(progress.finished ? "See your results" : progress.completed >= 3 ? "Goal reached" :
+                        "\(progress.completed) of 3 days")
+                    .font(.subheadline).foregroundStyle(.white.opacity(0.9))
+            } else {
+                Text(progress.finished ? "Your week in focus" :
+                     (progress.completed >= 3 ? "Goal reached" : "\(progress.completed) of 3 days"))
+                    .font(.headline).accessibilityIdentifier("rhythm.progress")
+                let first = progress.days[0]
+                let last = progress.days[6]
+                Text(dateLabel(first) + " – " + dateLabel(last))
+                    .font(.subheadline).foregroundStyle(.secondary)
+            }
+            HStack(spacing: compact ? 5 : 7) {
+                ForEach(0..<7, id: \.self) { index in
+                    let done = progress.seconds[index] > 0
+                    VStack(spacing: 6) {
+                        if !compact {
+                            Text(dateLabel(progress.days[index], weekday: true)).font(.caption2)
+                                .foregroundStyle(.secondary).dynamicTypeSize(...DynamicTypeSize.xxLarge)
                         }
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(dateLabel(progress.days[index]))
-                        .accessibilityValue(done ? durationLabel(progress.seconds[index]) : "No qualifying session")
+                        Capsule().fill(done ? (compact ? FocusStyle.sunlight : Color.blue) :
+                                        (compact ? Color.white.opacity(0.26) : Color.secondary.opacity(0.2)))
+                            .frame(height: compact ? 5 : 9)
+                            .overlay {
+                                if progress.currentIndex == index {
+                                    Capsule().strokeBorder(compact ? Color.white : Color.primary, lineWidth: 1.5)
+                                }
+                            }
                     }
-                }
-                if !compact {
-                    if progress.finished {
-                        Text("You focused for 15+ minutes on \(progress.completed) of 7 days, compared with \(progress.previous) the week before.")
-                        LabeledContent("Time in qualifying sessions", value: durationLabel(progress.total))
-                    } else {
-                        Text("Start a session in this window and save at least 15 minutes. Any three days count.")
-                        Text("Previous week · \(progress.previous) of 7 days").foregroundStyle(.secondary)
-                    }
-                    if trial.timeZone.identifier != TimeZone.current.identifier {
-                        Text("Times in \(trial.timeZone.identifier)").foregroundStyle(.secondary)
-                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(dateLabel(progress.days[index]))
+                    .accessibilityValue(done ? durationLabel(progress.seconds[index]) : "No qualifying session")
                 }
             }
-            .font(.subheadline)
+            if !compact {
+                if progress.finished {
+                    Text("You focused for 15+ minutes on \(progress.completed) of 7 days, compared with \(progress.previous) the week before.")
+                    LabeledContent("Time in qualifying sessions", value: durationLabel(progress.total))
+                } else {
+                    Text("Start a session in this window and save at least 15 minutes. Any three days count.")
+                    Text("Previous week · \(progress.previous) of 7 days").foregroundStyle(.secondary)
+                }
+                if trial.timeZone.identifier != TimeZone.current.identifier {
+                    Text("Times in \(trial.timeZone.identifier)").foregroundStyle(.secondary)
+                }
+            }
         }
+        .font(.subheadline)
     }
 
     private func dateLabel(_ date: Date, weekday: Bool = false) -> String {

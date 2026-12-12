@@ -81,4 +81,40 @@ final class PickupTests: XCTestCase {
         journal.continueFromWidget(entryID: id, at: now)
         XCTAssertEqual(journal.pickup(for: try XCTUnwrap(journal.tasks.first)), "Write")
     }
+
+    func testScheduleFirstPickupPreservesNoteAndSelectionAcrossMidnight() throws {
+        var journal = Journal()
+        journal.addTask(title: "Read", minutes: 10, steps: [], destination: .tomorrow, now: now)
+        journal.addTask(title: "Write", minutes: 25, steps: [], startImmediately: true, now: now)
+        let focus = try XCTUnwrap(journal.active)
+        journal.addTask(title: "Edit", minutes: 10, steps: [], now: now)
+        let selected = journal.selectedID
+        journal.finish(at: now)
+        journal.save(sessionID: focus.id, note: "Open the second draft", markDone: false, mood: 8, firstTomorrow: true, at: now)
+        journal = try JSONDecoder().decode(Journal.self, from: JSONEncoder().encode(journal))
+        let tomorrow = try XCTUnwrap(TaskDestination.tomorrow.day(relativeTo: now))
+        XCTAssertNil(journal.active)
+        XCTAssertEqual(journal.selectedID, selected)
+        XCTAssertEqual(journal.selected(on: Journal.dayKey(now))?.title, "Edit")
+        XCTAssertEqual(journal.openTasks(on: tomorrow).map(\.title), ["Write", "Read"])
+        let next = try XCTUnwrap(journal.selected(on: tomorrow))
+        XCTAssertEqual(journal.pickup(for: next), "Open the second draft")
+        XCTAssertEqual(journal.sessions.first?.localMood, 8)
+        XCTAssertNil(journal.sessions.first?.pickupAt)
+        journal.prioritize(try XCTUnwrap(journal.tasks.last(where: { $0.title == "Read" })?.id), at: now)
+        XCTAssertEqual(journal.selected(on: tomorrow)?.title, "Read")
+        XCTAssertEqual(journal.selectedID, selected)
+    }
+
+    func testFinishedTaskAndStaleReviewCannotChangeTomorrow() throws {
+        var journal = Journal()
+        journal.addTask(title: "Plan", minutes: 10, steps: [], startImmediately: true, now: now)
+        let id = try XCTUnwrap(journal.active?.id)
+        journal.finish(at: now)
+        journal.save(sessionID: id, note: "", markDone: true, firstTomorrow: true, at: now)
+        journal.save(sessionID: id, note: "", markDone: false, firstTomorrow: true, at: now)
+        XCTAssertTrue(journal.openTasks(on: TaskDestination.tomorrow.day(relativeTo: now)).isEmpty)
+        XCTAssertEqual(journal.sessions.count, 1)
+        XCTAssertTrue(journal.tasks[0].done)
+    }
 }

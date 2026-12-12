@@ -9,6 +9,7 @@ struct TodayView: View {
     @State private var configuringBlocking = false
     @State private var adding = false
     @State private var rhythm: FocusRhythm?
+    @State private var focusedToday = 0
     @SceneStorage("deep.dismissedPickup") private var dismissedPickup = ""
     @State private var earlierExpanded = false
     @State private var calendarEvents: [AgendaEvent] = []
@@ -54,7 +55,8 @@ struct TodayView: View {
                                          symbol: "play.fill", minutes: 25, calendarEvents: $calendarEvents,
                                          date: timeline.date, headingFocus: $headingFocused) { duration, preferred in
                                 let saved = store.change {
-                                    $0.addTask(title: TaskDraft(quickTitle).title, minutes: preferred ?? 25, steps: [], startImmediately: true,
+                                    let title = TaskDraft(quickTitle).title
+                                    $0.addTask(title: title.isEmpty ? "Free focus" : title, minutes: preferred ?? 25, steps: [], startImmediately: true,
                                                initialBlockMinutes: duration, now: .now)
                                 }
                                 if saved, store.journal.active != nil { quickTitle = ""; tab = .focus }
@@ -65,6 +67,24 @@ struct TodayView: View {
                             .textCase(nil).foregroundStyle(FocusStyle.supportingText)
                     }
                     .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+
+                    if live == nil, focusedToday > 0 {
+                        let tomorrow = TaskDestination.tomorrow.day(relativeTo: timeline.date)
+                        let first = store.journal.openTasks(on: tomorrow).first
+                        Section {
+                            NavigationLink {
+                                PlanView(destination: .tomorrow) { tab = .focus }
+                            } label: {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Label(durationLabel(focusedToday) + " focused today", systemImage: "checkmark.circle.fill")
+                                        .font(.subheadline.weight(.medium)).foregroundStyle(FocusStyle.metal)
+                                    Text(first.map { "First tomorrow · " + $0.title } ?? "Plan tomorrow’s first task")
+                                        .font(.headline).fixedSize(horizontal: false, vertical: true)
+                                }
+                                .padding(.vertical, 4)
+                            }.accessibilityIdentifier("today.tomorrow")
+                        }
+                    }
 
                     if let secondary {
                         Section("Pick up again") {
@@ -135,7 +155,7 @@ struct TodayView: View {
                     }
                 }
                 .listStyle(.insetGrouped)
-                .modifier(TodayRhythmLoader(date: timeline.date, rhythm: $rhythm))
+                .modifier(TodayRhythmLoader(date: timeline.date, rhythm: $rhythm, focusedToday: $focusedToday))
                 .task(id: store.journal.calendarEnabled == true ? day : nil) { reloadCalendar() }
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
@@ -168,7 +188,6 @@ struct TodayView: View {
 private struct TodayFeature: View {
     @EnvironmentObject private var planning: ApplePlanning
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.verticalSizeClass) private var verticalSize
     let title: String
     var live: ActiveFocus? = nil
@@ -186,10 +205,11 @@ private struct TodayFeature: View {
 
     var body: some View {
         let duration = chosenMinutes ?? draft.flatMap { TaskDraft($0.wrappedValue).minutes } ?? minutes
-        let canStart = draft.map { !$0.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? true
+        let free = draft.map { TaskDraft($0.wrappedValue).title.isEmpty } ?? false
+        let buttonTitle = free ? "Free focus" : actionTitle
         let sky: CGFloat = typeSize.isAccessibilitySize || verticalSize == .compact ? 36 : 96
         VStack(alignment: .leading, spacing: 0) {
-            Text(title).font(.title.weight(.bold))
+            Text(title).font(.system(.title, design: .serif, weight: .semibold))
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader).accessibilityFocused(headingFocus)
                 .accessibilityIdentifier("today.heading")
@@ -198,7 +218,7 @@ private struct TodayFeature: View {
                     .foregroundStyle(FocusStyle.sunlight).padding(.top, 6)
             }
             if let draft {
-                TextField("Task name", text: draft, prompt: Text(typeSize.isAccessibilitySize ? "Task" : "e.g. Draft 25m").foregroundColor(.white.opacity(0.85)))
+                TextField("Task name", text: draft, prompt: Text(typeSize.isAccessibilitySize ? "Optional" : "Optional · e.g. Draft 25m").foregroundColor(.white.opacity(0.85)))
                     .font(.body).tint(.white)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.vertical, 6)
@@ -206,8 +226,8 @@ private struct TodayFeature: View {
                     .background(.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
                     .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(.white.opacity(0.35)).allowsHitTesting(false) }
                     .padding(.top, 12)
-                    .submitLabel(.go).onSubmit { if canStart { action(duration, duration) } }
-                    .accessibilityLabel("Task name").accessibilityHint("You can end the title with a duration, such as 25m.")
+                    .submitLabel(.go).onSubmit { action(duration, duration) }
+                    .accessibilityLabel("Task name").accessibilityHint("Optional. You can end the title with a duration, such as 25m.")
                     .accessibilityIdentifier("today.quickTitle")
             }
             if let note {
@@ -221,7 +241,7 @@ private struct TodayFeature: View {
                 Button { action(duration, duration) } label: {
                     HStack(spacing: 8) {
                         Image(systemName: symbol).accessibilityHidden(true)
-                        Text(actionTitle)
+                        Text(buttonTitle)
                             .multilineTextAlignment(.leading)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -230,11 +250,10 @@ private struct TodayFeature: View {
                 }
                 .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large)
                 .tint(FocusStyle.sunlight)
-                .foregroundStyle(canStart ? FocusStyle.night : .white)
-                .disabled(!canStart)
+                .foregroundStyle(FocusStyle.night)
                 .environment(\.colorScheme, .dark)
-                .accessibilityLabel(duration.map { "\(actionTitle), \(spokenMinutes($0))" } ?? actionTitle)
-                .accessibilityHint(draft == nil ? "Starts \(title)" : "Starts the task you entered")
+                .accessibilityLabel(duration.map { "\(buttonTitle), \(spokenMinutes($0))" } ?? actionTitle)
+                .accessibilityHint(free ? "Starts a timer without a task name" : draft == nil ? "Starts \(title)" : "Starts the task you entered")
                 if let minutes, let duration {
                     if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
                     Menu {
@@ -257,7 +276,7 @@ private struct TodayFeature: View {
                 }
             }
             .padding(.top, 16)
-            if let duration, canStart, let gap = FocusGap.beforeNextEvent(in: calendarEvents, at: date, targetMinutes: duration) {
+            if let duration, let gap = FocusGap.beforeNextEvent(in: calendarEvents, at: date, targetMinutes: duration) {
                 Button {
                     let now = Date()
                     let events = planning.focusEvents(at: now)
@@ -276,23 +295,7 @@ private struct TodayFeature: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .foregroundStyle(.white).padding(.horizontal, 18)
         .padding(.top, sky).padding(.bottom, 16)
-        .background {
-            GeometryReader { geometry in
-                let fade = contrast == .increased ? 0.92 : 0.76
-                ZStack(alignment: .top) {
-                    FocusStyle.night
-                    Image(decorative: "BlueHour").resizable().scaledToFill()
-                        .frame(width: geometry.size.width, height: sky + 70).clipped()
-                        .overlay {
-                            LinearGradient(stops: [
-                                .init(color: .clear, location: 0.05),
-                                .init(color: FocusStyle.night.opacity(fade), location: sky / (sky + 70)),
-                                .init(color: FocusStyle.night, location: 1)
-                            ], startPoint: .top, endPoint: .bottom)
-                        }
-                }
-            }.accessibilityHidden(true).allowsHitTesting(false)
-        }
+        .background { RidgeBackdrop(date: date, sky: sky) }
         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         .sheet(isPresented: $customDuration) {
             if let duration {

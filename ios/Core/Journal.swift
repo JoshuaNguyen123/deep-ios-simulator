@@ -425,6 +425,19 @@ struct Journal: Codable, Equatable {
         if selectedID == id && destination != .today { selectedID = nil }
     }
 
+    /// A future day's first task is its default selection. Keep today's
+    /// explicit selection and the relative order of all other tasks intact.
+    mutating func prioritize(_ id: String, at now: Date) {
+        guard let index = tasks.firstIndex(where: { $0.id == id && !$0.done }),
+              let day = tasks[index].day, day >= Self.dayKey(now),
+              let first = tasks.firstIndex(where: { $0.day == day && !$0.done }) else { return }
+        if index != first {
+            let task = tasks.remove(at: index)
+            tasks.insert(task, at: first)
+        }
+        if day == Self.dayKey(now) { selectedID = id }
+    }
+
     mutating func renamePlannedTask(_ id: String, title: String) {
         let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, active?.taskID != id,
@@ -505,7 +518,8 @@ struct Journal: Codable, Equatable {
 
     mutating func finish(at now: Date) { active?.finish(at: now) }
 
-    mutating func save(sessionID: String, note: String, markDone: Bool, pickupAt: Date? = nil, mood: Int? = nil, at now: Date) {
+    mutating func save(sessionID: String, note: String, markDone: Bool, pickupAt: Date? = nil,
+                       mood: Int? = nil, firstTomorrow: Bool = false, at now: Date) {
         guard let focus = active, focus.id == sessionID, focus.endDate(at: now) != nil else { return }
         var entry = focus.entry(at: now, note: note)
         if let mood, (1...10).contains(mood) { entry.localMood = mood }
@@ -517,6 +531,10 @@ struct Journal: Codable, Equatable {
             tasks[index].done = true
         }
         active = nil
+        if firstTomorrow && !markDone {
+            moveTask(focus.taskID, to: .tomorrow, at: now)
+            prioritize(focus.taskID, at: now)
+        }
     }
 
     mutating func switchTask(to taskID: String, note: String, at now: Date) {

@@ -188,7 +188,7 @@ private struct SessionTimer: View {
                     controls(seconds: seconds, progress: progress, diameter: diameter)
                         .frame(maxWidth: .infinity, minHeight: viewport.size.height - artHeight)
                     if artHeight > 0 {
-                        FocusHorizon(progress: progress, paused: paused)
+                        FocusHorizon(progress: progress, paused: paused, part: DayPart(hour: Calendar.current.component(.hour, from: date)))
                             .frame(height: artHeight)
                     }
                 }
@@ -281,6 +281,7 @@ private struct FocusHorizon: View {
     @Environment(\.colorScheme) private var scheme
     let progress: Double
     let paused: Bool
+    let part: DayPart
 
     var body: some View {
         GeometryReader { proxy in
@@ -293,10 +294,8 @@ private struct FocusHorizon: View {
                                       : Color(red: 0.84, green: 0.88, blue: 0.96), location: 0.25),
                     .init(color: paused ? FocusStyle.slate : FocusStyle.sunlight, location: 0.54)
                 ], startPoint: .top, endPoint: .bottom)
-                Image(decorative: "BlueHour").resizable().scaledToFill()
-                    .frame(width: size.width, height: size.height * 0.72, alignment: .top)
-                    .clipped()
-                    .saturation(paused ? 0.35 : 1.18)
+                RidgeLight(part: part, paused: paused)
+                    .frame(width: size.width, height: size.height * 0.72)
                     .overlay(FocusStyle.night.opacity(dark ? 0.36 : 0))
                     .mask(LinearGradient(stops: [
                         .init(color: .clear, location: 0),
@@ -556,6 +555,10 @@ private struct ReviewSession: View {
     @FocusState private var writingNote: Bool
     @State private var mood: Int?
     @State private var wantsPickupReminder = false
+    @State private var firstTomorrow = false
+    @State private var arrived = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var pickupDate: Date = {
         let calendar = Calendar.current
         let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: .now)) ?? .now
@@ -574,14 +577,7 @@ private struct ReviewSession: View {
         let remaining = task?.steps.filter { !$0.done }.count ?? 0
         Form {
             Section {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(durationLabel(focus.entry(at: .now, note: "").seconds))
-                        .font(.largeTitle.weight(.medium)).monospacedDigit()
-                    Text(focus.title).font(.title2.weight(.semibold))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(.vertical, 8).listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets())
+                achievement
                 if let minutes = blocking.minutes(for: focus.id) {
                     LabeledContent("Off-task time", value: offTaskLabel(minutes))
                 }
@@ -592,8 +588,6 @@ private struct ReviewSession: View {
                         }
                     }
                 }
-            } header: {
-                Text("Session complete").foregroundStyle(FocusStyle.supportingText)
             }
             Section {
                 if remaining > 0 { Text(remaining == 1 ? "1 step remaining" : "\(remaining) steps remaining").foregroundStyle(FocusStyle.supportingText) }
@@ -606,6 +600,9 @@ private struct ReviewSession: View {
                     .simultaneousGesture(TapGesture().onEnded { writingNote = true })
                     .accessibilityIdentifier("review.nextStep")
                 MoodPicker(rating: $mood)
+                Toggle("Make this first tomorrow", isOn: $firstTomorrow)
+                    .accessibilityIdentifier("review.firstTomorrow")
+                    .accessibilityHint("Save to move this task to the top of tomorrow’s plan")
                 Toggle("Remind me to continue", isOn: $wantsPickupReminder)
                     .accessibilityIdentifier("review.pickupReminder")
                 if wantsPickupReminder {
@@ -615,10 +612,16 @@ private struct ReviewSession: View {
                 }
             }
             Section {
-                Button("Finish task") { save(markDone: true) }
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .listRowBackground(Color.clear)
-                    .accessibilityHint("Saves this session and marks the task complete")
+                if firstTomorrow {
+                    Button("Save for tomorrow") { save(markDone: false) }
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .listRowBackground(Color.clear)
+                } else {
+                    Button("Finish task") { save(markDone: true) }
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .listRowBackground(Color.clear)
+                        .accessibilityHint("Saves this session and marks the task complete")
+                }
             }
         }
         .disabled(requestingReminder)
@@ -636,14 +639,41 @@ private struct ReviewSession: View {
                     .accessibilityLabel("Done editing note")
             }
         }
-        .onAppear { _note.preservePreviousDraft() }
+        .onAppear {
+            _note.preservePreviousDraft()
+            withAnimation(reduceMotion ? nil : .spring(duration: 0.55, bounce: 0.24)) { arrived = true }
+        }
+        .sensoryFeedback(.success, trigger: arrived) { _, value in value }
+    }
+
+    private var achievement: some View {
+        let entry = focus.entry(at: .now, note: "")
+        let reached = entry.seconds >= focus.targetSeconds
+        let sky: CGFloat = typeSize.isAccessibilitySize ? 24 : 58
+        return VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                Image(systemName: "checkmark.circle.fill")
+                    .scaleEffect(arrived || reduceMotion ? 1 : 0.4)
+                    .accessibilityHidden(true)
+                Text(reached ? "Target reached" : "Session complete")
+            }.font(.subheadline.weight(.medium)).foregroundStyle(FocusStyle.sunlight)
+            Text(durationLabel(entry.seconds))
+                .font(.system(.largeTitle, design: .serif, weight: .medium)).monospacedDigit()
+            Text(focus.title).font(.headline).fixedSize(horizontal: false, vertical: true)
+        }
+        .foregroundStyle(.white)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 18).padding(.top, sky).padding(.bottom, 16)
+        .background { RidgeBackdrop(date: entry.endedAt, sky: sky) }
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
     }
 
     private func save(markDone: Bool) {
         guard !requestingReminder else { return }
         func commit(pickupAt: Date? = nil) -> Bool {
             guard store.journal.active?.id == focus.id,
-                  store.change({ $0.save(sessionID: focus.id, note: note, markDone: markDone, pickupAt: pickupAt, mood: mood, at: .now) }),
+                  store.change({ $0.save(sessionID: focus.id, note: note, markDone: markDone, pickupAt: pickupAt, mood: mood, firstTomorrow: firstTomorrow, at: .now) }),
                   store.journal.active == nil else { return false }
             tab = .today
             return true

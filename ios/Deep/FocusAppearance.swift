@@ -97,3 +97,67 @@ struct MetadataRow<Content: View>: View {
         }
     }
 }
+
+/// The same photograph carries through the day. A single wash of light
+/// follows the local clock, independent of the user's appearance setting.
+struct RidgeLight: View {
+    let part: DayPart
+    var paused = false
+
+    private var sky: Color {
+        switch part {
+        case .morning: return Color(red: 1, green: 0.72, blue: 0.44)
+        case .afternoon: return Color(red: 0.49, green: 0.80, blue: 1)
+        case .evening: return Color(red: 1, green: 0.48, blue: 0.36)
+        case .night: return Color(red: 0.42, green: 0.51, blue: 0.93)
+        }
+    }
+
+    var body: some View {
+        GeometryReader { box in
+            Image(decorative: "BlueHour").resizable().scaledToFill()
+                .frame(width: box.size.width, height: box.size.height, alignment: .top)
+                .clipped()
+                .overlay(FocusStyle.night.opacity(part == .night ? 0.54 : 0))
+                .overlay {
+                    RadialGradient(colors: [sky.opacity(0.5), sky.opacity(0.16), .clear],
+                                   center: UnitPoint(x: part == .morning ? 0.22 : 0.83, y: 0.12),
+                                   startRadius: 0, endRadius: box.size.width * 0.72)
+                }
+                .saturation(paused ? 0.24 : 1.12)
+        }
+        .accessibilityHidden(true).allowsHitTesting(false)
+    }
+}
+
+/// Keep type on an opaque base even as a note wraps to multiple lines.
+struct RidgeBackdrop: View {
+    let date: Date
+    let sky: CGFloat
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var settled = false
+
+    var body: some View {
+        let part = DayPart(hour: Calendar.current.component(.hour, from: date))
+        FocusStyle.night.overlay(alignment: .top) {
+            RidgeLight(part: part)
+                .frame(height: sky + 70)
+                .scaleEffect(settled || reduceMotion ? 1 : 1.05, anchor: .topTrailing)
+                .overlay {
+                    LinearGradient(stops: [
+                        .init(color: .clear, location: 0.04),
+                        .init(color: FocusStyle.night.opacity(contrast == .increased ? 0.94 : 0.8),
+                              location: sky / (sky + 70)),
+                        .init(color: FocusStyle.night, location: 1)
+                    ], startPoint: .top, endPoint: .bottom)
+                }
+                .clipped()
+        }
+        .onAppear {
+            guard !settled else { return }
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 2.8)) { settled = true }
+        }
+        .accessibilityHidden(true).allowsHitTesting(false)
+    }
+}
