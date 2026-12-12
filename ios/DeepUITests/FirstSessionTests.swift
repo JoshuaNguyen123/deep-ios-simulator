@@ -84,6 +84,8 @@ final class FirstSessionTests: XCTestCase {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["DEEP_PICKER_FIXTURES"] == "1")
         continueAfterFailure = false
         let app = XCUIApplication()
+        app.launch()
+        app.terminate()
         let exporter = XCUIApplication(bundleIdentifier: "org.example.DeepFixtures")
         let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let names = NSPredicate(format: "label IN %@", ["Deep", "Open in Deep", "Copy to Deep"])
@@ -107,8 +109,9 @@ final class FirstSessionTests: XCTestCase {
             }
             let deep = try XCTUnwrap(choice(), exporter.debugDescription)
             deep.tap()
-            let alert = app.alerts["Deep"]
-            waitForDeepLink(in: app, destination: alert)
+            let receiver = XCUIApplication(bundleIdentifier: "com.example.DeepFocus")
+            let alert = receiver.alerts["Deep"]
+            XCTAssertTrue(alert.waitForExistence(timeout: 30), receiver.debugDescription + exporter.debugDescription + system.debugDescription)
             XCTAssertTrue(alert.staticTexts[receipt].exists, alert.debugDescription)
             alert.buttons["OK"].tap()
         }
@@ -150,16 +153,11 @@ final class FirstSessionTests: XCTestCase {
             XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 12), .completed, app.debugDescription)
             button.tap()
             let alert = app.alerts["Deep"]
-            let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-            let allow = springboard.alerts.buttons["Allow Paste"].firstMatch
-            let local = app.alerts.buttons["Allow Paste"].firstMatch
-            let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-                alert.exists || allow.exists || local.exists
-            }, object: nil)
-            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 15), .completed, springboard.debugDescription)
-            if allow.exists { allow.tap() }
-            else if local.exists { local.tap() }
-            XCTAssertTrue(alert.waitForExistence(timeout: 20), app.debugDescription)
+            let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+            let allow = system.alerts.containing(NSPredicate(format: "label CONTAINS %@", "Deep samples"))
+                .buttons["Allow Paste"].firstMatch
+            if allow.waitForExistence(timeout: 4) { allow.tap() }
+            XCTAssertTrue(alert.waitForExistence(timeout: 20), app.debugDescription + system.debugDescription)
             XCTAssertTrue(alert.staticTexts[receipt].exists, alert.debugDescription)
             alert.buttons["OK"].tap()
         }

@@ -565,31 +565,28 @@ private struct WeekHistorySummary: View {
     }
 }
 
+private struct PastedBackup: Transferable {
+    let data: Data
+
+    static var transferRepresentation: some TransferRepresentation {
+        DataRepresentation(importedContentType: .json) { PastedBackup(data: $0) }
+        DataRepresentation(importedContentType: .utf8PlainText) { PastedBackup(data: $0) }
+    }
+}
+
 private struct PasteBackups: View {
     @EnvironmentObject private var store: JournalStore
 
     var body: some View {
-        Button {
-            // Only read the requested formats on an explicit tap. iOS may ask
-            // for permission to receive content copied in another application.
-            let board = UIPasteboard.general
-            let inputs: [DesktopBackupInput] = (0..<board.numberOfItems).compactMap { index in
-                let item = IndexSet(integer: index)
-                for type in [UTType.json, .utf8PlainText] {
-                    if let data = board.data(forPasteboardType: type.identifier, inItemSet: item)?.first {
-                        return DesktopBackupInput(name: "Pasted backup \(index + 1)") { data }
-                    }
-                }
-                return nil
-            }
-            guard !inputs.isEmpty else {
-                store.message = "Copy a Deep JSON backup or its text, then allow pasting into Deep."
-                return
+        // iOS handles consent and finishes loading the selected representations
+        // before anything enters the journal's import queue.
+        PasteButton(payloadType: PastedBackup.self) { backups in
+            let inputs = backups.enumerated().map { index, backup in
+                DesktopBackupInput(name: "Pasted backup \(index + 1)") { backup.data }
             }
             Task { await store.importBackups(inputs) }
-        } label: {
-            Label("Paste Deep backups", systemImage: "doc.on.clipboard")
         }
+        .labelStyle(.iconOnly)
         .accessibilityHint("Imports copied JSON backups or the text of a desktop export.")
         .accessibilityIdentifier("history.paste")
     }

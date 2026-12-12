@@ -54,12 +54,15 @@ struct ExportPicker: UIViewControllerRepresentable {
                 OpenInButton(name: "Deep-archive").frame(height: 44)
                 Button("Export samples") { saving = true }
                 Button("Copy starter text") {
-                    UIPasteboard.general.string = try! String(contentsOf: Bundle.main.url(forResource: "Deep-starter", withExtension: "json")!, encoding: .utf8)
+                    let url = Bundle.main.url(forResource: "Deep-starter", withExtension: "json")!
+                    UIPasteboard.general.setItems([["public.utf8-plain-text": try! String(contentsOf: url, encoding: .utf8)]],
+                                                 options: [.localOnly: true])
                 }
                 Button("Copy both backups") {
-                    UIPasteboard.general.items = ["Deep-starter", "Deep-archive"].map { name in
+                    let items = ["Deep-starter", "Deep-archive"].map { name in
                         ["public.json": try! Data(contentsOf: Bundle.main.url(forResource: name, withExtension: "json")!)]
                     }
+                    UIPasteboard.general.setItems(items, options: [.localOnly: true])
                 }
             }
             .sheet(isPresented: $saving) { ExportPicker() }
