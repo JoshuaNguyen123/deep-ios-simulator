@@ -90,7 +90,7 @@ struct FocusInsightsView: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
         }
-        .tint(.blue)
+        .tint(FocusStyle.slate)
         .sheet(isPresented: $choosingPeriod) { periodPicker }
         .sheet(item: $shareReport) { FocusShareView(report: $0) }
     }
@@ -351,8 +351,7 @@ private struct InsightTimeline: View {
                         yEnd: .value(unit, Double(bucket.seconds) / (inHours ? 3600 : 60)),
                         width: .ratio(0.68))
                     .cornerRadius(4)
-                    .foregroundStyle(LinearGradient(colors: index == highlighted ? [.orange, .orange.opacity(0.75)] :
-                        [.cyan, .blue], startPoint: .top, endPoint: .bottom))
+                    .foregroundStyle(index == highlighted ? FocusStyle.metal : FocusStyle.sage)
                     .accessibilityLabel(label(bucket.date, compact: false))
                     .accessibilityValue(durationLabel(bucket.seconds))
                 if index == highlighted {

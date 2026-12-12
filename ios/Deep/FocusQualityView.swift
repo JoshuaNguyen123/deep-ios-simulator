@@ -124,7 +124,7 @@ struct FocusQualityView: View {
                 OffTaskSection(report: report, openFocus: openFocus)
             }
         }
-        .tint(.blue)
+        .tint(FocusStyle.slate)
         .navigationTitle("Focus quality")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -151,7 +151,7 @@ private struct QualitySection: View {
                 ZStack {
                     Circle().stroke(Color.secondary.opacity(0.14), lineWidth: 8)
                     Circle().trim(from: 0, to: fraction)
-                        .stroke(AngularGradient(colors: [.cyan, .blue, .indigo], center: .center),
+                        .stroke(FocusStyle.sage,
                                 style: StrokeStyle(lineWidth: 8, lineCap: .round))
                         .rotationEffect(.degrees(-90))
                     Text(fraction.formatted(.percent.precision(.fractionLength(0))))
@@ -216,7 +216,7 @@ private struct QualitySection: View {
                         Text("\(rateText(summary.rate)) per hour, \(rateText(quality.current.rate)) overall")
                             .font(.subheadline).foregroundStyle(.secondary)
                     }
-                } icon: { Image(systemName: icon).foregroundStyle(.blue) }
+                } icon: { Image(systemName: icon).foregroundStyle(FocusStyle.sage) }
             } else {
                 LabeledContent(title, value: summary.samples.count.formatted())
             }
@@ -270,7 +270,7 @@ struct MoodTrendView: View {
                     }.padding(.vertical, 6)
                     if let day {
                         LabeledContent {
-                            Text(decimal(day.average)).font(.headline).monospacedDigit().foregroundStyle(.indigo)
+                            Text(decimal(day.average)).font(.headline).monospacedDigit().foregroundStyle(FocusStyle.metal)
                         } label: {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(day.id, format: .dateTime.month().day().year())
@@ -303,7 +303,7 @@ struct MoodTrendView: View {
                     .listRowBackground(Color.clear)
             }
         }
-        .tint(.indigo)
+        .tint(FocusStyle.metal)
         .navigationTitle("Mood trend")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -314,7 +314,7 @@ struct MoodTrendView: View {
             Text("Ratings")
         }
         HStack(spacing: 5) {
-            Capsule().fill(.indigo).frame(width: 16, height: 3)
+            Capsule().fill(FocusStyle.metal).frame(width: 16, height: 3)
             Text("7-day average")
         }
     }
@@ -337,12 +337,12 @@ struct MoodTrendView: View {
             ForEach(trend.days) { item in
                 AreaMark(x: .value("Day", item.id, unit: .day, calendar: calendar),
                          yStart: .value("Baseline", 1.0), yEnd: .value("7-day average", item.average))
-                    .foregroundStyle(LinearGradient(colors: [.indigo.opacity(0.22), .indigo.opacity(0.01)],
+                    .foregroundStyle(LinearGradient(colors: [FocusStyle.metal.opacity(0.22), FocusStyle.metal.opacity(0.01)],
                                                     startPoint: .top, endPoint: .bottom))
                     .accessibilityHidden(true)
                 LineMark(x: .value("Day", item.id, unit: .day, calendar: calendar),
                          y: .value("7-day average", item.average))
-                    .foregroundStyle(.indigo)
+                    .foregroundStyle(FocusStyle.metal)
                     .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
             }
             if let day {
@@ -350,7 +350,7 @@ struct MoodTrendView: View {
                     .foregroundStyle(Color.secondary.opacity(0.45))
                 PointMark(x: .value("Day", day.id, unit: .day, calendar: calendar),
                           y: .value("7-day average", day.average))
-                    .symbolSize(70).foregroundStyle(.indigo)
+                    .symbolSize(70).foregroundStyle(FocusStyle.metal)
             }
         }
         .chartYScale(domain: 1.0...10.0)
@@ -430,7 +430,7 @@ struct FocusHeatmap: View {
                 }
             }
         }
-        .tint(.blue)
+        .tint(FocusStyle.slate)
         .sensoryFeedback(.selection, trigger: weekday * 24 + hour)
         .navigationTitle("Focus heatmap")
         .navigationBarTitleDisplayMode(.inline)
@@ -445,10 +445,7 @@ struct FocusHeatmap: View {
 
     private func color(_ level: Int) -> Color {
         switch level {
-        case 1: return .cyan.opacity(0.42)
-        case 2: return .cyan.opacity(0.82)
-        case 3: return .blue
-        case 4: return .indigo
+        case 1...4: return FocusStyle.sage.opacity(Double(level) / 4)
         default: return Color(uiColor: .tertiarySystemFill)
         }
     }
@@ -466,7 +463,7 @@ struct FocusHeatmap: View {
             ForEach(days, id: \.self) { day in
                 GridRow {
                     Text(typeSize.isAccessibilitySize ? calendar.veryShortWeekdaySymbols[day] : calendar.shortWeekdaySymbols[day])
-                        .foregroundStyle(weekday == day ? Color.blue : Color.secondary)
+                        .foregroundStyle(weekday == day ? FocusStyle.metal : Color.secondary)
                         .gridColumnAlignment(.leading)
                     GeometryReader { geometry in
                         let width = geometry.size.width / 24

@@ -344,7 +344,7 @@ private struct HorizonAction: View {
             .background {
                 Capsule().fill(.regularMaterial)
                     .overlay {
-                        Capsule().fill(paused ? FocusStyle.sunlight : Color.white.opacity(0.88))
+                        Capsule().fill(paused ? FocusStyle.sunlight : FocusStyle.mist.opacity(0.93))
                     }
                     .shadow(color: .black.opacity(overRidge ? 0.28 : 0.13), radius: 14, y: 6)
             }
@@ -406,9 +406,8 @@ private struct FocusHorizon: View {
             ZStack(alignment: .bottom) {
                 LinearGradient(stops: [
                     .init(color: Color(uiColor: .systemBackground), location: 0),
-                    .init(color: dark ? Color(red: 0.12, green: 0.19, blue: 0.33)
-                                      : Color(red: 0.84, green: 0.88, blue: 0.96), location: 0.25),
-                    .init(color: paused ? FocusStyle.slate : FocusStyle.sunlight, location: 0.54)
+                    .init(color: dark ? Color(white: 0.17) : Color(white: 0.94), location: 0.25),
+                    .init(color: paused ? Color(white: 0.56) : FocusStyle.mist, location: 0.54)
                 ], startPoint: .top, endPoint: .bottom)
                 RidgeLight(part: part, paused: paused)
                     .frame(width: size.width, height: size.height * 0.72)

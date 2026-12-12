@@ -5,11 +5,15 @@ enum FocusStyle {
     static let metal = adaptive(light: 0x925334, dark: 0xEDAC83,
                                 highLight: 0x723A22, highDark: 0xFFCEAD)
     static let supportingText = Color.primary.opacity(0.72)
-    static let slate = adaptive(light: 0x526E82, dark: 0x96ACBD)
-    static let filledSlate = adaptive(light: 0x526E82, dark: 0x526E82,
-                                      highLight: 0x3F586B, highDark: 0x4B6579)
-    static let sunlight = Color(red: 1, green: 0.78, blue: 0.5)
-    static let night = Color(red: 0.045, green: 0.095, blue: 0.148)
+    static let slate = adaptive(light: 0x42483F, dark: 0xD4D3C9,
+                                highLight: 0x23261F, highDark: 0xF7F6ED)
+    static let filledSlate = adaptive(light: 0x343531, dark: 0x494A45,
+                                      highLight: 0x20211E, highDark: 0x343530)
+    static let sage = adaptive(light: 0x496353, dark: 0xACCAAF,
+                               highLight: 0x324736, highDark: 0xD4EAD3)
+    static let mist = Color(red: 0.95, green: 0.93, blue: 0.88)
+    static let sunlight = Color(red: 0.98, green: 0.77, blue: 0.5)
+    static let night = Color(red: 0.105, green: 0.108, blue: 0.10)
 
     private static func adaptive(light: Int, dark: Int, highLight: Int? = nil, highDark: Int? = nil) -> Color {
         Color(uiColor: UIColor { traits in
@@ -108,9 +112,9 @@ struct RidgeLight: View {
     private var sky: Color {
         switch part {
         case .morning: return Color(red: 1, green: 0.72, blue: 0.44)
-        case .afternoon: return Color(red: 0.49, green: 0.80, blue: 1)
+        case .afternoon: return FocusStyle.mist
         case .evening: return Color(red: 1, green: 0.48, blue: 0.36)
-        case .night: return Color(red: 0.42, green: 0.51, blue: 0.93)
+        case .night: return Color(white: 0.56)
         }
     }
 
@@ -128,7 +132,7 @@ struct RidgeLight: View {
                                    center: UnitPoint(x: part == .morning ? 0.22 : 0.83, y: 0.12),
                                    startRadius: 0, endRadius: box.size.width * 0.72)
                 }
-                .saturation(paused ? 0.24 : 1.12)
+                .saturation(paused ? 0.08 : 0.56)
         }
         .accessibilityHidden(true).allowsHitTesting(false)
     }

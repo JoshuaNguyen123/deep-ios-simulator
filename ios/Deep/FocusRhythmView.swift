@@ -11,20 +11,6 @@ private func windowLabel(_ hour: Int) -> String {
     clockLabel(hour) + " – " + clockLabel(hour + 2)
 }
 
-private struct Twilight: View {
-    var body: some View {
-        ZStack {
-            LinearGradient(colors: [Color(red: 0.055, green: 0.095, blue: 0.20),
-                                    Color(red: 0.12, green: 0.21, blue: 0.37)],
-                           startPoint: .topLeading, endPoint: .bottomTrailing)
-            RadialGradient(colors: [.indigo.opacity(0.42), .clear], center: .bottomLeading,
-                           startRadius: 0, endRadius: 250)
-            RadialGradient(colors: [.teal.opacity(0.25), .clear], center: .topTrailing,
-                           startRadius: 0, endRadius: 185)
-        }
-    }
-}
-
 /// One tick per quarter hour. The number of starts determines length.
 /// Marks run clockwise from midnight, even in right-to-left locales.
 private struct RhythmClock: View {
@@ -56,7 +42,7 @@ private struct RhythmClock: View {
                 let amount = CGFloat(Darwin.sqrt(Double(bins[i]) / maxCount))
                 let strength: CGFloat = i % 4 == 0 ? 0.085 : 0.032
                 let length = bins[i] > 0 ? 0.12 + amount * (0.97 - inner - 0.12) : strength
-                let ink = i < 24 || i >= 80 ? Color(red: 0.67, green: 0.63, blue: 1) : Color(red: 0.37, green: 0.82, blue: 0.99)
+                let ink = i < 24 || i >= 80 ? Color(red: 0.65, green: 0.74, blue: 0.66) : FocusStyle.mist
                 let tick = bins[i] > 0 ? ink : Color.white.opacity(i % 4 == 0 ? 0.48 : 0.22)
                 let color = chosen ? FocusStyle.sunlight : tick
                 let width = r * (bins[i] > 0 ? 0.031 : 0.016)
@@ -125,7 +111,7 @@ struct WindowInvitation: View {
             }
             .foregroundStyle(.white)
             .padding(.horizontal, 18).padding(.vertical, 13)
-            .background { Twilight().clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous)) }
+            .background { FocusStyle.night.clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous)) }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -190,7 +176,7 @@ private struct FocusRhythmView: View {
             List {
                 Section {
                     dial
-                        .listRowBackground(Twilight())
+                        .listRowBackground(FocusStyle.night)
                         .listRowInsets(EdgeInsets(top: 14, leading: 16, bottom: 12, trailing: 16))
                 }
                 if let trial = store.journal.windowTrial {
@@ -236,7 +222,7 @@ private struct FocusRhythmView: View {
                 let result = await Task.detached(priority: .userInitiated) { model.compare(hour: value) }.value
                 if !Task.isCancelled { comparison = result; comparedHour = value }
             }
-        }.tint(.blue)
+        }.tint(FocusStyle.metal)
     }
 
     private var dial: some View {
@@ -381,7 +367,7 @@ private struct WindowComparison: View {
     }
 
     @ViewBuilder private var key: some View {
-        Label("This window", systemImage: "circle.fill").foregroundStyle(.blue)
+        Label("This window", systemImage: "circle.fill").foregroundStyle(FocusStyle.metal)
         Label("Other times", systemImage: "circle.fill").foregroundStyle(.secondary)
     }
 
@@ -391,7 +377,7 @@ private struct WindowComparison: View {
             Text(title).font(.subheadline.weight(.semibold))
             Grid(horizontalSpacing: 12, verticalSpacing: 5) {
                 GridRow {
-                    ProgressView(value: a, total: limit).tint(.blue)
+                    ProgressView(value: a, total: limit).tint(FocusStyle.metal)
                     Text(first).gridColumnAlignment(.trailing)
                 }
                 GridRow {
@@ -471,7 +457,7 @@ private struct TrialSummary: View {
                             Text(dateLabel(progress.days[index], weekday: true)).font(.caption2)
                                 .foregroundStyle(.secondary).dynamicTypeSize(...DynamicTypeSize.xxLarge)
                         }
-                        Capsule().fill(done ? (compact ? FocusStyle.sunlight : Color.blue) :
+                        Capsule().fill(done ? (compact ? FocusStyle.sunlight : FocusStyle.sage) :
                                         (compact ? Color.white.opacity(0.26) : Color.secondary.opacity(0.2)))
                             .frame(height: compact ? 5 : 9)
                             .overlay {

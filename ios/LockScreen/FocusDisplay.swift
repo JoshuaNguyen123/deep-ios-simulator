@@ -9,7 +9,7 @@ struct FocusDisplay: View {
     let state: PickupWidgetState
     let layout: Layout
 
-    static let sky = Color(red: 0.045, green: 0.095, blue: 0.16)
+    static let sky = Color(red: 0.105, green: 0.108, blue: 0.10)
     static let sun = Color(red: 1, green: 0.79, blue: 0.53)
 
     private var task: String? {
@@ -144,8 +144,7 @@ struct FocusDisplay: View {
 struct DisplayRidge: View {
     var body: some View {
         ZStack {
-            LinearGradient(colors: [FocusDisplay.sky, Color(red: 0.15, green: 0.26, blue: 0.39)],
-                           startPoint: .topLeading, endPoint: .bottomTrailing)
+            FocusDisplay.sky
             Canvas { context, size in
                 func ridge(_ points: [CGPoint], _ color: Color) {
                     var path = Path()
@@ -159,10 +158,10 @@ struct DisplayRidge: View {
                 }
                 ridge([.init(x: 0, y: 0.80), .init(x: 0.27, y: 0.59), .init(x: 0.46, y: 0.72),
                        .init(x: 0.72, y: 0.42), .init(x: 0.75, y: 0.46), .init(x: 0.79, y: 0.43),
-                       .init(x: 1, y: 0.64)], .white.opacity(0.08))
+                       .init(x: 1, y: 0.64)], Color(red: 0.83, green: 0.80, blue: 0.72).opacity(0.16))
                 ridge([.init(x: 0, y: 0.44), .init(x: 0.13, y: 0.62), .init(x: 0.19, y: 0.59),
                        .init(x: 0.44, y: 0.82), .init(x: 0.53, y: 0.78), .init(x: 0.69, y: 0.85),
-                       .init(x: 1, y: 0.55)], FocusDisplay.sky.opacity(0.68))
+                       .init(x: 1, y: 0.55)], Color.black.opacity(0.33))
             }
         }
         .accessibilityHidden(true)
