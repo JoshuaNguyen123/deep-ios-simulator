@@ -108,7 +108,9 @@ struct WindowInvitation: View {
                         TrialSummary(trial: trial, entries: store.journal.sessions, compact: true)
                     } else if rhythm.suggestedHour != nil {
                         Text(windowLabel(hour)).font(.title3.bold())
-                        Text("15+ min on \(days) days · " + period.lowercased()).font(.subheadline).foregroundStyle(.white.opacity(0.85))
+                        Text("15+ min on \(days) days")
+                            .font(.subheadline).foregroundStyle(.white.opacity(0.9))
+                        Text(period).font(.caption).foregroundStyle(.white.opacity(0.76))
                     } else {
                         Text("When do you get started?").font(.headline)
                         Text("Explore your day").font(.subheadline).foregroundStyle(.white.opacity(0.85))
@@ -349,6 +351,12 @@ private struct WindowComparison: View {
                          Double(outside.withoutPauses) / Double(outside.pauseCounts), 1,
                          "\(inside.withoutPauses) of \(inside.pauseCounts)", "\(outside.withoutPauses) of \(outside.pauseCounts)")
                 }
+                if inside.tracked >= 3, outside.tracked >= 3 {
+                    bars("Reported off-task use · 1+ min",
+                         Double(inside.reportedOffTask) / Double(inside.tracked),
+                         Double(outside.reportedOffTask) / Double(outside.tracked), 1,
+                         "\(inside.reportedOffTask) of \(inside.tracked)", "\(outside.reportedOffTask) of \(outside.tracked)")
+                }
                 if inside.desktopCounts >= 3, outside.desktopCounts >= 3 {
                     bars("Uninterrupted on desktop", Double(inside.uninterrupted) / Double(inside.desktopCounts),
                          Double(outside.uninterrupted) / Double(outside.desktopCounts), 1,
@@ -366,6 +374,9 @@ private struct WindowComparison: View {
             rows("Other times", outside.entries)
         } header: { Text("How it compares") } footer: {
             Text("Each measure uses at least three records in each group. Pauses and interruptions use sessions of five minutes or longer.")
+            if inside.tracked >= 3, outside.tracked >= 3 {
+                Text("Off-task use counts tracked sessions of at least five minutes in which Screen Time reported a full minute in selected apps. Short visits may be missed.")
+            }
         }
     }
 

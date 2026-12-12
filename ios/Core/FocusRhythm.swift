@@ -23,12 +23,14 @@ struct FocusRhythm {
         let withoutPauses: Int
         let desktopCounts: Int
         let uninterrupted: Int
+        let tracked: Int
+        let reportedOffTask: Int
 
         init(_ entries: [FocusEntry]) {
             self.entries = entries
             let times = entries.map(\.seconds).sorted()
             medianSeconds = times.isEmpty ? nil : (times[(times.count - 1) / 2] + times[times.count / 2]) / 2
-            var desktop = 0, steady = 0
+            var desktop = 0, steady = 0, trackedCount = 0, reported = 0
             var known = 0, met = 0, timer = 0, clean = 0, moodTotal = 0, rated = 0
             for entry in entries {
                 if let target = entry.targetSeconds, target > 0 {
@@ -39,6 +41,12 @@ struct FocusRhythm {
                 if entry.seconds >= 300, let count = entry.desktopContext?.interruptions, count >= 0 {
                     desktop += 1
                     if count == 0 { steady += 1 }
+                }
+                // A missing reading is different from a tracked timer with
+                // no one-minute milestone. Short timers have little exposure.
+                if entry.seconds >= 300, let minutes = entry.offTaskMinutes, minutes >= 0 {
+                    trackedCount += 1
+                    if minutes > 0 { reported += 1 }
                 }
                 if entry.seconds >= 300, let count = entry.resumedPauses {
                     timer += 1
@@ -53,6 +61,8 @@ struct FocusRhythm {
             withoutPauses = clean
             desktopCounts = desktop
             uninterrupted = steady
+            tracked = trackedCount
+            reportedOffTask = reported
         }
     }
 

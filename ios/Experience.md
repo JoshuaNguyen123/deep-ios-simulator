@@ -13,7 +13,7 @@ Reviewed the existing iPhone captures from the first-session and Insights tests 
 ## Reading the data
 
 - Today and History credit saved time to the local start date. Heatmap cells instead describe time across the clock. The dial counts starts in quarter-hour bins. Select a window to compare whole sessions with other times, and inspect the underlying entries. These are descriptive comparisons. A user's schedule and mix of tasks can explain differences.
-- Suggestions require five sessions and three distinct qualifying days. One long session cannot dominate a regular habit. Comparisons require three measured values on each side. Missing mood, pause or interruption data stays missing.
+- Suggestions require five sessions and three distinct qualifying days. One long session cannot dominate a regular habit. Comparisons require three measured values on each side. Missing mood, pause or interruption data stays missing. Off-task comparisons count tracked sessions of at least five minutes with a reported minute in selected apps. No reported minute cannot rule out short visits.
 - A trial begins with the next full window, uses its original time zone and compares seven local dates with the seven before them. Ending a trial keeps session history. An overnight window belongs to its opening date.
 - Everything here uses the local journal. No new account, background polling, remote event collection or permissions. Picking apps for Screen Time is independent and optional.
 

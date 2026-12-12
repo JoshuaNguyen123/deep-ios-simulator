@@ -63,6 +63,20 @@ final class FocusRhythmTests: XCTestCase {
         XCTAssertNil(report.compare(hour: 3).inside.mood)
     }
 
+    func testScreenTimeComparesOnlyMeasuredSessionsOfFiveMinutesOrMore() {
+        var samples = [block(1, 9, 4), block(2, 9, 5), block(3, 9), block(4, 10), block(5, 14), block(6, 15)]
+        samples[0].offTaskMinutes = 1
+        samples[1].offTaskMinutes = 0
+        samples[2].offTaskMinutes = 2
+        samples[4].offTaskMinutes = 1
+        samples[5].offTaskMinutes = -1
+        let comparison = FocusRhythm(entries: samples, calendar: calendar).compare(hour: 9)
+        XCTAssertEqual(comparison.inside.tracked, 2)
+        XCTAssertEqual(comparison.inside.reportedOffTask, 1)
+        XCTAssertEqual(comparison.outside.tracked, 1)
+        XCTAssertEqual(comparison.outside.reportedOffTask, 1)
+    }
+
     func testTrialUsesNextFullWindowAndComparesSameLocalDaysAcrossDST() throws {
         let trial = WindowTrial(hour: 9, now: at(5, 9, 5), calendar: calendar)
         XCTAssertEqual(trial.firstDay, at(6, 0))

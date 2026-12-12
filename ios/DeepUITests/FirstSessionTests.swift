@@ -1715,11 +1715,23 @@ final class FocusAnalyticsTests: XCTestCase {
         XCTAssertTrue(median.exists)
         capture("Compare focus windows")
         let start = app.buttons["rhythm.try"]
+        func reveal(_ button: XCUIElement, towardTop: Bool) {
+            // The compact List recycles its earlier rows while the comparisons are visible.
+            for _ in 0..<5 {
+                if button.exists && button.isHittable { break }
+                let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.83, dy: towardTop ? 0.35 : 0.70))
+                let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.83, dy: towardTop ? 0.70 : 0.35))
+                from.press(forDuration: 0.1, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.2)
+            }
+        }
+        reveal(start, towardTop: true)
         XCTAssertTrue(start.waitForExistence(timeout: 5))
         start.tap()
         let end = app.buttons["rhythm.end"]
+        let progress = app.descendants(matching: .any).matching(identifier: "rhythm.progress").firstMatch
+        reveal(end, towardTop: false)
         XCTAssertTrue(end.waitForExistence(timeout: 8))
-        for _ in 0..<3 where !end.isHittable { app.swipeUp() }
+        XCTAssertTrue(progress.waitForExistence(timeout: 8))
         capture("Seven day experiment")
         app.terminate()
         app.launch()
@@ -1728,12 +1740,12 @@ final class FocusAnalyticsTests: XCTestCase {
         capture("Experiment on Today")
         invitation.tap()
         XCTAssertTrue(later.waitForExistence(timeout: 6))
-        for _ in 0..<3 where !end.isHittable { app.swipeUp() }
+        reveal(end, towardTop: false)
         end.tap()
         let confirmation = app.buttons["Remove experiment"].firstMatch
         XCTAssertTrue(confirmation.waitForExistence(timeout: 6))
         confirmation.tap()
-        for _ in 0..<3 where !start.isHittable { app.swipeDown() }
+        reveal(start, towardTop: true)
         XCTAssertTrue(start.waitForExistence(timeout: 6))
     }
 

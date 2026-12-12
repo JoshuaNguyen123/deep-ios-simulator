@@ -542,7 +542,9 @@ private struct WeekHistorySummary: View {
                 let active = days.filter { $0.seconds > 0 }.count
                 let count = active == 1 ? "1 active day" : "\(active) active days"
                 let day = peak.day.formatted(.dateTime.weekday(.wide))
-                Text(count + " · " + day + " led with " + durationLabel(peak.seconds))
+                let tied = days.filter { $0.seconds == peak.seconds }.count > 1
+                let detail = tied ? "Daily high of " + durationLabel(peak.seconds) : durationLabel(peak.seconds) + " on " + day
+                Text(count + " · " + detail)
                     .font(.subheadline).foregroundStyle(FocusStyle.supportingText)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("history.weekPeak")

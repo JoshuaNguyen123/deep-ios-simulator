@@ -198,11 +198,15 @@ private struct SessionTimer: View {
         .ignoresSafeArea(.container, edges: scenery && !hasFooter ? .bottom : [])
     }
 
+    private var timerTitle: some View {
+        Text(focus.title).font(.system(.title2, design: .serif, weight: .semibold))
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+    }
+
     private func controls(seconds: Int, progress: Double, diameter: CGFloat) -> some View {
         VStack(spacing: 0) {
-            Text(focus.title).font(.system(.title2, design: .serif, weight: .semibold))
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+            if !typeSize.isAccessibilitySize { timerTitle }
             Text(clockDigits(seconds))
                 .font(.system(size: digits, weight: .light, design: .rounded)).monospacedDigit()
                 .lineLimit(1).minimumScaleFactor(showClockFace ? 0.25 : 0.4)
@@ -230,7 +234,8 @@ private struct SessionTimer: View {
             .tint(paused ? FocusStyle.sunlight : FocusStyle.filledSlate)
             .accessibilityLabel(paused ? "Resume" : "Pause")
             .sensoryFeedback(.selection, trigger: paused)
-            .padding(.top, 28)
+            .padding(.top, typeSize.isAccessibilitySize ? 16 : 28)
+            if typeSize.isAccessibilitySize { timerTitle.padding(.top, 22) }
             if let pickup {
                 Button(action: openDetails) {
                     HStack(spacing: 8) {

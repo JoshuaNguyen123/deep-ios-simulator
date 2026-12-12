@@ -103,6 +103,7 @@ struct MetadataRow<Content: View>: View {
 struct RidgeLight: View {
     let part: DayPart
     var paused = false
+    var panorama = false
 
     private var sky: Color {
         switch part {
@@ -115,12 +116,15 @@ struct RidgeLight: View {
 
     var body: some View {
         GeometryReader { box in
+            // Keep the ridgeline visible in the shallower Today and review crops.
+            let excess = max(0, box.size.width * 2 / 3 - box.size.height)
             Image(decorative: "BlueHour").resizable().scaledToFill()
+                .offset(y: panorama ? -excess * 0.36 : 0)
                 .frame(width: box.size.width, height: box.size.height, alignment: .top)
                 .clipped()
                 .overlay(FocusStyle.night.opacity(part == .night ? 0.54 : 0))
                 .overlay {
-                    RadialGradient(colors: [sky.opacity(0.5), sky.opacity(0.16), .clear],
+                    RadialGradient(colors: [sky.opacity(0.32), sky.opacity(0.11), .clear],
                                    center: UnitPoint(x: part == .morning ? 0.22 : 0.83, y: 0.12),
                                    startRadius: 0, endRadius: box.size.width * 0.72)
                 }
@@ -141,12 +145,15 @@ struct RidgeBackdrop: View {
     var body: some View {
         let part = DayPart(hour: Calendar.current.component(.hour, from: date))
         FocusStyle.night.overlay(alignment: .top) {
-            RidgeLight(part: part)
+            RidgeLight(part: part, panorama: true)
                 .frame(height: sky + 70)
+                .overlay(alignment: .top) {
+                    if sky >= 50 { dayLight(part) }
+                }
                 .scaleEffect(settled || reduceMotion ? 1 : 1.05, anchor: .topTrailing)
                 .overlay {
                     LinearGradient(stops: [
-                        .init(color: .clear, location: 0.04),
+                        .init(color: .clear, location: sky * 0.36 / (sky + 70)),
                         .init(color: FocusStyle.night.opacity(contrast == .increased ? 0.94 : 0.8),
                               location: sky / (sky + 70)),
                         .init(color: FocusStyle.night, location: 1)
@@ -156,8 +163,27 @@ struct RidgeBackdrop: View {
         }
         .onAppear {
             guard !settled else { return }
-            withAnimation(reduceMotion ? nil : .easeOut(duration: 2.8)) { settled = true }
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 1.8)) { settled = true }
         }
         .accessibilityHidden(true).allowsHitTesting(false)
+    }
+
+    // A decorative source of light moves with the existing minute timeline.
+    // No location, weather service or continuous animation is needed.
+    private func dayLight(_ part: DayPart) -> some View {
+        let clock = Calendar.current.dateComponents([.hour, .minute], from: date)
+        let hour = CGFloat(clock.hour ?? 0) + CGFloat(clock.minute ?? 0) / 60
+        let night = part == .night
+        let x: CGFloat = night ? 0.78 : 0.14 + (hour - 5) * 0.72 / 17
+        let light = night ? Color.white : FocusStyle.sunlight
+        return GeometryReader { box in
+            ZStack {
+                Circle().fill(RadialGradient(colors: [light.opacity(0.74), light.opacity(0.24), .clear],
+                                             center: .center, startRadius: 4, endRadius: 45))
+                    .frame(width: 90, height: 90)
+                Circle().fill(Color.white.opacity(0.94)).frame(width: 13, height: 13)
+            }
+            .position(x: box.size.width * x, y: sky * 0.29)
+        }
     }
 }

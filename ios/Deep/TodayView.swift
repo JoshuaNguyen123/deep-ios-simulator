@@ -51,7 +51,7 @@ struct TodayView: View {
                                 if saved, store.journal.active?.taskID == task.id { tab = .focus }
                             }.id(task.id)
                         } else {
-                            TodayFeature(title: "What will you work on?", draft: $quickTitle, actionTitle: "Start focus",
+                            TodayFeature(title: focusedToday > 0 ? "What’s next?" : "What will you work on?", draft: $quickTitle, actionTitle: "Start focus",
                                          symbol: "play.fill", minutes: 25, calendarEvents: $calendarEvents,
                                          date: timeline.date, headingFocus: $headingFocused) { duration, preferred in
                                 let saved = store.change {
@@ -80,6 +80,12 @@ struct TodayView: View {
                                         .font(.subheadline.weight(.medium)).foregroundStyle(FocusStyle.metal)
                                     Text(first.map { "First tomorrow · " + $0.title } ?? "Plan tomorrow’s first task")
                                         .font(.headline).fixedSize(horizontal: false, vertical: true)
+                                    if let first {
+                                        let pickup = store.journal.pickup(for: first)
+                                        if pickup != first.title {
+                                            Text(pickup).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                                        }
+                                    }
                                 }
                                 .padding(.vertical, 4)
                             }.accessibilityIdentifier("today.tomorrow")
