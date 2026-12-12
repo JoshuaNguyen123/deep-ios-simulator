@@ -1354,11 +1354,25 @@ final class FirstSessionTests: XCTestCase {
         let timer = app.descendants(matching: .any)["session.countdown"]
         XCTAssertTrue(timer.waitForExistence(timeout: 5))
         XCTAssertEqual(timer.label, "Time remaining")
-        photograph(app, "Focus with accessibility text")
         let pause = app.buttons["Pause"]
-        if !pause.isHittable { app.swipeUp() }
+        XCTAssertTrue(pause.isHittable)
+        XCTAssertTrue(app.frame.contains(pause.frame))
+        XCTAssertGreaterThanOrEqual(pause.frame.height, 44)
+        XCTAssertLessThan(timer.frame.maxY, pause.frame.minY)
+        let actionY = pause.frame.midY
+        photograph(app, "Focus with accessibility text")
         pause.tap()
-        XCTAssertTrue(app.buttons["Resume"].exists)
+        let resume = app.buttons["Resume"]
+        XCTAssertTrue(resume.waitForExistence(timeout: 5))
+        XCTAssertTrue(resume.isHittable)
+        XCTAssertEqual(resume.frame.midY, actionY, accuracy: 2)
+        XCTAssertEqual(timer.label, "Paused, time remaining")
+        photograph(app, "Paused with accessibility text")
+        resume.tap()
+        XCTAssertTrue(pause.waitForExistence(timeout: 5))
+        XCTAssertEqual(timer.label, "Time remaining")
+        pause.tap()
+        XCTAssertTrue(resume.waitForExistence(timeout: 5))
         try app.performAccessibilityAudit(for: [.hitRegion, .textClipped, .sufficientElementDescription])
         let device = XCUIDevice.shared
         device.orientation = .landscapeLeft

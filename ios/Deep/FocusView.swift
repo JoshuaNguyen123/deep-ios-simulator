@@ -177,25 +177,80 @@ private struct SessionTimer: View {
         let remaining = focus.remaining(at: date)
         let seconds = Int(ceil(remaining))
         let progress = focus.completedFraction(at: date)
-        let scenery = showHorizon && verticalSize != .compact && !typeSize.isAccessibilitySize
+        let scenery = showHorizon && verticalSize != .compact
         let hasFooter = blocking.reading?.segment != nil || blocking.checkingAccess || blocking.problem != nil || blocking.armedFocus == focus
         GeometryReader { viewport in
-            let fraction: CGFloat = showClockFace ? 0.25 : 0.39
-            let artHeight = scenery ? min(viewport.size.height * fraction, viewport.size.width * 0.84) : 0
-            let diameter = min(max(0, viewport.size.width - 48), min(digits * 3, 350))
-            ScrollView {
-                VStack(spacing: 0) {
-                    controls(seconds: seconds, progress: progress, diameter: diameter)
-                        .frame(maxWidth: .infinity, minHeight: viewport.size.height - artHeight)
-                    if artHeight > 0 {
-                        FocusHorizon(progress: progress, paused: paused, part: DayPart(hour: Calendar.current.component(.hour, from: date)))
-                            .frame(height: artHeight)
+            let size = viewport.size
+            let diameter = min(max(0, size.width - 48), min(digits * 3, 350))
+            if typeSize.isAccessibilitySize {
+                largeTimer(seconds: seconds, progress: progress, size: size, scenery: scenery)
+            } else {
+                let fraction: CGFloat = showClockFace ? 0.25 : 0.39
+                let artHeight = scenery ? min(size.height * fraction, size.width * 0.84) : 0
+                ScrollView {
+                    VStack(spacing: 0) {
+                        controls(seconds: seconds, progress: progress, diameter: diameter)
+                            .frame(maxWidth: .infinity, minHeight: size.height - artHeight)
+                        if artHeight > 0 {
+                            horizon(progress: progress).frame(height: artHeight)
+                        }
                     }
                 }
+                .scrollBounceBehavior(.basedOnSize)
             }
-            .scrollBounceBehavior(.basedOnSize)
         }
         .ignoresSafeArea(.container, edges: scenery && !hasFooter ? .bottom : [])
+    }
+
+    private func horizon(progress: Double) -> some View {
+        FocusHorizon(progress: progress, paused: paused,
+                     part: DayPart(hour: Calendar.current.component(.hour, from: date)))
+    }
+
+    // Keep the action outside the scrolling content. At the largest sizes,
+    // let the clock take precedence if a long task would push it offscreen.
+    private func largeTimer(seconds: Int, progress: Double, size: CGSize, scenery: Bool) -> some View {
+        let height = scenery ? min(size.height * 0.40, size.width * 0.84) : 0
+        let diameter = min(max(0, size.width - 56), max(176, size.height * 0.39))
+        let clock = VStack(spacing: 8) {
+            countdown(seconds: seconds, progress: progress, diameter: diameter, availableWidth: size.width)
+            SessionTiming(focus: focus, date: date, simplified: true)
+                .foregroundStyle(FocusStyle.supportingText)
+        }
+        let title = Text(focus.title)
+            .font(.system(.footnote, design: .serif, weight: .semibold))
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
+        return VStack(spacing: 0) {
+            ViewThatFits(in: .vertical) {
+                VStack(spacing: 16) {
+                    title
+                    clock
+                    pickupButton
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                ScrollView {
+                    VStack(spacing: 20) {
+                        clock
+                        title
+                        pickupButton
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.horizontal, 22).padding(.vertical, 12)
+
+            ZStack(alignment: .bottom) {
+                if scenery { horizon(progress: progress).frame(height: height) }
+                HorizonAction(paused: paused, overRidge: scenery, toggle: toggle)
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, scenery ? max(24, height * 0.14) : 12)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(width: size.width, height: size.height)
     }
 
     private var timerTitle: some View {
@@ -204,24 +259,49 @@ private struct SessionTimer: View {
             .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
     }
 
+    private func countdown(seconds: Int, progress: Double, diameter: CGFloat, availableWidth: CGFloat? = nil) -> some View {
+        let size = availableWidth.map { min(digits, max(1, $0 * 0.28)) } ?? digits
+        return Text(clockDigits(seconds))
+            .font(.system(size: size, weight: .light, design: .rounded)).monospacedDigit()
+            .lineLimit(1).minimumScaleFactor(showClockFace ? 0.25 : 0.4)
+            .padding(.horizontal, showClockFace ? 22 : 0)
+            .frame(width: showClockFace ? diameter : nil, height: showClockFace ? diameter : nil)
+            .background {
+                if showClockFace {
+                    ClockFace(remainingFraction: 1 - progress)
+                        .accessibilityHidden(true)
+                }
+            }
+            .accessibilityIdentifier(showClockFace ? "session.clockFace" : "session.countdown")
+            .accessibilityLabel(paused ? "Paused, time remaining" : "Time remaining")
+            .accessibilityValue(Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide)))
+    }
+
+    @ViewBuilder
+    private var pickupButton: some View {
+        if let pickup {
+            Button(action: openDetails) {
+                HStack(spacing: 8) {
+                    Image(systemName: "text.alignleft").accessibilityHidden(true)
+                    Text(pickup).lineLimit(2).multilineTextAlignment(.leading)
+                    Image(systemName: "chevron.forward").font(.caption).accessibilityHidden(true)
+                }
+                .font(.subheadline).foregroundStyle(.secondary)
+                .frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("session.pickup")
+            .accessibilityLabel("Where to pick up")
+            .accessibilityValue(pickup)
+            .accessibilityHint("Opens task details")
+        }
+    }
+
     private func controls(seconds: Int, progress: Double, diameter: CGFloat) -> some View {
         VStack(spacing: 0) {
-            if !typeSize.isAccessibilitySize { timerTitle }
-            Text(clockDigits(seconds))
-                .font(.system(size: digits, weight: .light, design: .rounded)).monospacedDigit()
-                .lineLimit(1).minimumScaleFactor(showClockFace ? 0.25 : 0.4)
-                .padding(.horizontal, showClockFace ? 22 : 0)
-                .frame(width: showClockFace ? diameter : nil, height: showClockFace ? diameter : nil)
-                .background {
-                    if showClockFace {
-                        ClockFace(remainingFraction: 1 - progress)
-                            .accessibilityHidden(true)
-                    }
-                }
+            timerTitle
+            countdown(seconds: seconds, progress: progress, diameter: diameter)
                 .padding(.top, showClockFace ? 20 : 6)
-                .accessibilityIdentifier(showClockFace ? "session.clockFace" : "session.countdown")
-                .accessibilityLabel(paused ? "Paused, time remaining" : "Time remaining")
-                .accessibilityValue(Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide)))
             SessionTiming(focus: focus, date: date)
                 .foregroundStyle(FocusStyle.supportingText)
                 .padding(.top, showClockFace ? 16 : 4)
@@ -234,49 +314,80 @@ private struct SessionTimer: View {
             .tint(paused ? FocusStyle.sunlight : FocusStyle.filledSlate)
             .accessibilityLabel(paused ? "Resume" : "Pause")
             .sensoryFeedback(.selection, trigger: paused)
-            .padding(.top, typeSize.isAccessibilitySize ? 16 : 28)
-            if typeSize.isAccessibilitySize { timerTitle.padding(.top, 22) }
-            if let pickup {
-                Button(action: openDetails) {
-                    HStack(spacing: 8) {
-                        Image(systemName: "text.alignleft").accessibilityHidden(true)
-                        Text(pickup).lineLimit(2).multilineTextAlignment(.leading)
-                        Image(systemName: "chevron.forward").font(.caption).accessibilityHidden(true)
-                    }
-                    .font(.subheadline).foregroundStyle(.secondary)
-                    .frame(minHeight: 44).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("session.pickup")
-                .accessibilityLabel("Where to pick up")
-                .accessibilityValue(pickup)
-                .accessibilityHint("Opens task details")
-                .padding(.top, 12)
-            }
+            .padding(.top, 28)
+            pickupButton.padding(.top, 12)
         }
         .padding(.horizontal, 24).padding(.vertical, 24)
+    }
+}
+
+/// The ridge carries progress, leaving a single, steady action at thumb height.
+private struct HorizonAction: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ScaledMetric(relativeTo: .body) private var buttonWidth: CGFloat = 112
+    let paused: Bool
+    let overRidge: Bool
+    let toggle: () -> Void
+
+    var body: some View {
+        Button(action: toggle) {
+            HStack(spacing: 12) {
+                Image(systemName: paused ? "play.fill" : "pause.fill")
+                    .imageScale(.small).accessibilityHidden(true)
+                Text(paused ? "Resume" : "Pause")
+            }
+            .font(.body.weight(.semibold))
+            .foregroundStyle(FocusStyle.night)
+            .padding(.horizontal, 20)
+            .frame(maxWidth: max(232, buttonWidth), minHeight: 64)
+            .padding(.vertical, 6)
+            .background {
+                Capsule().fill(.regularMaterial)
+                    .overlay {
+                        Capsule().fill(paused ? FocusStyle.sunlight : Color.white.opacity(0.88))
+                    }
+                    .shadow(color: .black.opacity(overRidge ? 0.28 : 0.13), radius: 14, y: 6)
+            }
+            .overlay {
+                Capsule().strokeBorder(.white.opacity(0.65), lineWidth: 1)
+            }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(paused ? "Resume" : "Pause")
+        .sensoryFeedback(.selection, trigger: paused)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: paused)
     }
 }
 
 struct SessionTiming: View {
     let focus: ActiveFocus
     let date: Date
+    var simplified = false
 
     var body: some View {
         let percent = Int(focus.completedFraction(at: date) * 100)
         Group {
             if focus.endDate(at: date) != nil {
                 Text("Ready to review")
+            } else if simplified {
+                if case let .running(until) = focus.clock {
+                    Text("\(Image(systemName: "clock")) Ends \(until, style: .time)")
+                        .accessibilityLabel(Text("Ends \(until, style: .time)"))
+                } else {
+                    Text("Paused")
+                }
             } else if case let .running(until) = focus.clock {
                 Text("\(percent)% · Ends \(until, style: .time)")
             } else {
                 Text("\(percent)% · Paused")
             }
         }
-        .font(.subheadline.weight(.medium).monospacedDigit())
+        .font((simplified ? Font.footnote : Font.subheadline).weight(.medium).monospacedDigit())
         .multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: true)
         .accessibilityIdentifier("session.timing")
+        .accessibilityValue(simplified ? "\(percent)% complete" : "")
     }
 }
 
