@@ -3,28 +3,59 @@ import UserNotifications
 
 struct FocusView: View {
     @EnvironmentObject private var store: JournalStore
+    @EnvironmentObject private var blocking: AppBlocking
     @Binding var tab: AppTab
     @Binding var alertsEnabled: Bool
     @AppStorage("deep.showClockFace") private var showClockFace = false
+    @AppStorage("deep.showHorizon") private var showHorizon = true
     @State private var sheet: SessionSheet?
     @State private var requestingAlerts = false
-    @State private var elapsedSessionID: String?
+    @State private var elapsedFocus: ActiveFocus?
     @State private var day = Journal.dayKey(.now)
 
     var body: some View {
         NavigationStack {
             Group {
                 if let focus = store.journal.active {
-                    if elapsedSessionID == focus.id || focus.endDate(at: .now) != nil {
+                    if elapsedFocus == focus || focus.endDate(at: .now) != nil {
                         ReviewSession(focus: focus, tab: $tab).id(focus.id).navigationTitle("Review session")
                     } else {
                         let task = store.journal.tasks.first { $0.id == focus.taskID }
+                        let savedSessions = task.map { store.journal.savedSessions(for: $0) } ?? []
+                        let pickup = task.flatMap { task -> String? in
+                            let text = store.journal.pickup(for: task, from: savedSessions)
+                            return text == task.title ? nil : text
+                        }
                         TimelineView(.periodic(from: focus.startedAt, by: 1)) { tick in
-                            SessionTimer(focus: focus, date: tick.date, showClockFace: showClockFace) {
+                            SessionTimer(focus: focus, date: tick.date, showClockFace: showClockFace,
+                                         showHorizon: showHorizon, pickup: pickup, openDetails: { sheet = .details }) {
                                 store.change { $0.pauseOrResume(at: .now) }
                             }
                             .onChange(of: focus.endDate(at: tick.date), initial: true) { _, end in
-                                if end != nil { elapsedSessionID = focus.id }
+                                if end != nil { elapsedFocus = focus }
+                            }
+                        }
+                        .safeAreaInset(edge: .bottom) {
+                            if blocking.checkingAccess {
+                                ProgressView("Checking Screen Time").font(.footnote)
+                            } else if let problem = blocking.problem {
+                                Button { sheet = .blocking } label: { Text(problem).font(.footnote).frame(minHeight: 44) }
+                                    .padding(.horizontal)
+                                    .accessibilityIdentifier("focus.blockingIssue")
+                                    .accessibilityHint("Open app blocking settings")
+                            } else if blocking.tracking, blocking.reading?.segment != nil,
+                                      let minutes = blocking.minutes(for: focus.id) {
+                                Button { sheet = .blocking } label: {
+                                    Label(minutes == 0 ? "Tracking off-task time" : "Off task · " + offTaskLabel(minutes),
+                                          systemImage: "hourglass")
+                                        .font(.footnote).frame(minHeight: 44)
+                                }
+                            } else if blocking.armedFocus == focus {
+                                Button { sheet = .blocking } label: {
+                                    Label("App blocking on", systemImage: "shield.fill")
+                                        .font(.footnote).frame(minHeight: 44)
+                                }
+                                .accessibilityHint("Change which apps are blocked")
                             }
                         }
                         .toolbar(.hidden, for: .tabBar)
@@ -33,19 +64,30 @@ struct FocusView: View {
                                 Button { tab = .today } label: { Label("Back to Today", systemImage: "chevron.down") }
                                     .accessibilityHint("Leaves the session running or paused")
                             }
-                            ToolbarItem(placement: .topBarTrailing) {
+                            ToolbarItemGroup(placement: .topBarTrailing) {
+                                Button { sheet = .jot } label: { Label("Jot a task", systemImage: "square.and.pencil") }
+                                    .accessibilityHint("Capture a task without leaving the timer")
                                 Menu {
                                     Button("Finish session", systemImage: "checkmark") {
                                         store.change { $0.finish(at: .now) }
                                     }
-                                    if let task, !task.steps.isEmpty || task.note != nil || task.link != nil || task.dueDay != nil {
+                                    if focus.canExtend {
+                                        Button("Add 5 minutes", systemImage: "plus.circle") {
+                                            store.change { journal in
+                                                if journal.active?.id == focus.id { journal.active?.extendFiveMinutes(at: .now) }
+                                            }
+                                        }
+                                    }
+                                    if let task, !task.steps.isEmpty || task.note != nil || task.link != nil || task.dueDay != nil || pickup != nil || !savedSessions.isEmpty {
                                         Button("Task details", systemImage: "list.bullet") { sheet = .details }
                                     }
-                                    Button("Jot a task", systemImage: "square.and.pencil") { sheet = .jot }
                                     if store.journal.openTasks(on: day).contains(where: { $0.id != focus.taskID }) {
                                         Button("Switch task", systemImage: "arrow.left.arrow.right") { sheet = .switchTask }
                                     }
                                     Divider()
+                                    Button("App blocking", systemImage: "shield") { sheet = .blocking }
+                                    Toggle("Mountain view", isOn: $showHorizon)
+                                        .menuActionDismissBehavior(.enabled)
                                     Toggle("Clock face", isOn: $showClockFace)
                                         .menuActionDismissBehavior(.enabled)
                                     Toggle("Notify when finished", isOn: Binding(get: { alertsEnabled }, set: setAlerts))
@@ -60,6 +102,11 @@ struct FocusView: View {
                         Label("Ready to focus", systemImage: "timer")
                     } actions: { Button("Choose a task") { tab = .today } }
                     .navigationTitle("Focus")
+                    .toolbar {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button { sheet = .blocking } label: { Label("App blocking", systemImage: "shield") }
+                        }
+                    }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -69,15 +116,19 @@ struct FocusView: View {
                 day = Journal.dayKey(.now)
             }
             .sheet(item: $sheet) { destination in
-                if let focus = store.journal.active {
-                    switch destination {
-                    case .switchTask:
+                switch destination {
+                case .blocking:
+                    BlockingSettings()
+                case .switchTask:
+                    if let focus = store.journal.active {
                         SwitchTaskView(sessionID: focus.id).presentationDragIndicator(.visible)
-                    case .details:
-                        TaskDetailsSheet(taskID: focus.taskID).presentationDragIndicator(.visible)
-                    case .jot:
-                        AddTaskView(isJot: true).presentationDragIndicator(.visible)
                     }
+                case .details:
+                    if let focus = store.journal.active {
+                        TaskDetailsSheet(taskID: focus.taskID).presentationDragIndicator(.visible)
+                    }
+                case .jot:
+                    if store.journal.active != nil { AddTaskView(destination: .later, isJot: true).presentationDragIndicator(.visible) }
                 }
             }
         }
@@ -100,7 +151,7 @@ struct FocusView: View {
 }
 
 private enum SessionSheet: String, Identifiable {
-    case switchTask, details, jot
+    case switchTask, details, jot, blocking
     var id: Self { self }
 }
 
@@ -108,7 +159,13 @@ private struct SessionTimer: View {
     @ScaledMetric(relativeTo: .largeTitle) private var digits: CGFloat = 80
     let focus: ActiveFocus
     let date: Date
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.verticalSizeClass) private var verticalSize
+    @EnvironmentObject private var blocking: AppBlocking
     let showClockFace: Bool
+    let showHorizon: Bool
+    let pickup: String?
+    let openDetails: () -> Void
     let toggle: () -> Void
 
     private var paused: Bool {
@@ -119,41 +176,190 @@ private struct SessionTimer: View {
     var body: some View {
         let remaining = focus.remaining(at: date)
         let seconds = Int(ceil(remaining))
+        let progress = focus.completedFraction(at: date)
+        let scenery = showHorizon && verticalSize != .compact && !typeSize.isAccessibilitySize
+        let hasFooter = blocking.reading?.segment != nil || blocking.checkingAccess || blocking.problem != nil || blocking.armedFocus == focus
         GeometryReader { viewport in
+            let fraction: CGFloat = showClockFace ? 0.25 : 0.39
+            let artHeight = scenery ? min(viewport.size.height * fraction, viewport.size.width * 0.84) : 0
             let diameter = min(max(0, viewport.size.width - 48), min(digits * 3, 350))
             ScrollView {
                 VStack(spacing: 0) {
-                    Text(focus.title).font(.headline).multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
-                    Text(clockDigits(seconds))
-                        .font(.system(size: digits, weight: .light, design: .rounded)).monospacedDigit()
-                        .lineLimit(1).minimumScaleFactor(showClockFace ? 0.25 : 0.4)
-                        .padding(.horizontal, showClockFace ? 22 : 0)
-                        .frame(width: showClockFace ? diameter : nil, height: showClockFace ? diameter : nil)
-                        .background {
-                            if showClockFace {
-                                ClockFace(remainingFraction: remaining / Double(max(1, focus.targetSeconds)))
-                                    .accessibilityHidden(true)
-                            }
-                        }
-                        .padding(.top, showClockFace ? 20 : 6)
-                        .accessibilityIdentifier(showClockFace ? "session.clockFace" : "session.countdown")
-                        .accessibilityLabel(paused ? "Paused, time remaining" : "Time remaining")
-                        .accessibilityValue(Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide)))
-                    Button(action: toggle) {
-                        Label(paused ? "Resume" : "Pause", systemImage: paused ? "play.fill" : "pause.fill")
-                            .font(.headline).foregroundStyle(.primary)
-                            .padding(.horizontal, 4).frame(minHeight: 34)
+                    controls(seconds: seconds, progress: progress, diameter: diameter)
+                        .frame(maxWidth: .infinity, minHeight: viewport.size.height - artHeight)
+                    if artHeight > 0 {
+                        FocusHorizon(progress: progress, paused: paused, part: DayPart(hour: Calendar.current.component(.hour, from: date)))
+                            .frame(height: artHeight)
                     }
-                    .nativeActionStyle().buttonBorderShape(.capsule).controlSize(.large)
-                    .accessibilityLabel(paused ? "Resume" : "Pause")
-                    .sensoryFeedback(.selection, trigger: paused)
-                    .padding(.top, 28)
                 }
-                .padding(.horizontal, 24).padding(.vertical, 24)
-                .frame(maxWidth: .infinity, minHeight: viewport.size.height)
             }
             .scrollBounceBehavior(.basedOnSize)
+        }
+        .ignoresSafeArea(.container, edges: scenery && !hasFooter ? .bottom : [])
+    }
+
+    private var timerTitle: some View {
+        Text(focus.title).font(.system(.title2, design: .serif, weight: .semibold))
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+    }
+
+    private func controls(seconds: Int, progress: Double, diameter: CGFloat) -> some View {
+        VStack(spacing: 0) {
+            if !typeSize.isAccessibilitySize { timerTitle }
+            Text(clockDigits(seconds))
+                .font(.system(size: digits, weight: .light, design: .rounded)).monospacedDigit()
+                .lineLimit(1).minimumScaleFactor(showClockFace ? 0.25 : 0.4)
+                .padding(.horizontal, showClockFace ? 22 : 0)
+                .frame(width: showClockFace ? diameter : nil, height: showClockFace ? diameter : nil)
+                .background {
+                    if showClockFace {
+                        ClockFace(remainingFraction: 1 - progress)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .padding(.top, showClockFace ? 20 : 6)
+                .accessibilityIdentifier(showClockFace ? "session.clockFace" : "session.countdown")
+                .accessibilityLabel(paused ? "Paused, time remaining" : "Time remaining")
+                .accessibilityValue(Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide)))
+            SessionTiming(focus: focus, date: date)
+                .foregroundStyle(FocusStyle.supportingText)
+                .padding(.top, showClockFace ? 16 : 4)
+            Button(action: toggle) {
+                Label(paused ? "Resume" : "Pause", systemImage: paused ? "play.fill" : "pause.fill")
+                    .font(.headline).foregroundStyle(paused ? FocusStyle.night : Color.white)
+                    .padding(.horizontal, 12).frame(minHeight: 34)
+            }
+            .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large)
+            .tint(paused ? FocusStyle.sunlight : FocusStyle.filledSlate)
+            .accessibilityLabel(paused ? "Resume" : "Pause")
+            .sensoryFeedback(.selection, trigger: paused)
+            .padding(.top, typeSize.isAccessibilitySize ? 16 : 28)
+            if typeSize.isAccessibilitySize { timerTitle.padding(.top, 22) }
+            if let pickup {
+                Button(action: openDetails) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "text.alignleft").accessibilityHidden(true)
+                        Text(pickup).lineLimit(2).multilineTextAlignment(.leading)
+                        Image(systemName: "chevron.forward").font(.caption).accessibilityHidden(true)
+                    }
+                    .font(.subheadline).foregroundStyle(.secondary)
+                    .frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("session.pickup")
+                .accessibilityLabel("Where to pick up")
+                .accessibilityValue(pickup)
+                .accessibilityHint("Opens task details")
+                .padding(.top, 12)
+            }
+        }
+        .padding(.horizontal, 24).padding(.vertical, 24)
+    }
+}
+
+struct SessionTiming: View {
+    let focus: ActiveFocus
+    let date: Date
+
+    var body: some View {
+        let percent = Int(focus.completedFraction(at: date) * 100)
+        Group {
+            if focus.endDate(at: date) != nil {
+                Text("Ready to review")
+            } else if case let .running(until) = focus.clock {
+                Text("\(percent)% · Ends \(until, style: .time)")
+            } else {
+                Text("\(percent)% · Paused")
+            }
+        }
+        .font(.subheadline.weight(.medium).monospacedDigit())
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityIdentifier("session.timing")
+    }
+}
+
+/// The sun follows elapsed focus, including pauses, relaunches and extensions.
+/// The session's existing timeline is the only clock.
+private struct FocusHorizon: View {
+    @Environment(\.colorScheme) private var scheme
+    let progress: Double
+    let paused: Bool
+    let part: DayPart
+
+    var body: some View {
+        GeometryReader { proxy in
+            let size = proxy.size
+            let dark = scheme == .dark
+            ZStack(alignment: .bottom) {
+                LinearGradient(stops: [
+                    .init(color: Color(uiColor: .systemBackground), location: 0),
+                    .init(color: dark ? Color(red: 0.12, green: 0.19, blue: 0.33)
+                                      : Color(red: 0.84, green: 0.88, blue: 0.96), location: 0.25),
+                    .init(color: paused ? FocusStyle.slate : FocusStyle.sunlight, location: 0.54)
+                ], startPoint: .top, endPoint: .bottom)
+                RidgeLight(part: part, paused: paused)
+                    .frame(width: size.width, height: size.height * 0.72)
+                    .overlay(FocusStyle.night.opacity(dark ? 0.36 : 0))
+                    .mask(LinearGradient(stops: [
+                        .init(color: .clear, location: 0),
+                        .init(color: .black, location: 0.19)
+                    ], startPoint: .top, endPoint: .bottom))
+                SunPath(progress: CGFloat(progress), paused: paused, dark: dark)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+private struct SunPath: View {
+    let progress: CGFloat
+    let paused: Bool
+    let dark: Bool
+
+    var body: some View {
+        Canvas { context, size in
+            let track = dark ? Color.white : FocusStyle.night
+            let ink = paused ? track : (dark ? FocusStyle.sunlight : FocusStyle.metal)
+            let radius = min(15, size.height * 0.054)
+            let start = CGPoint(x: size.width * 0.1, y: size.height * 0.35)
+            let span = size.width * 0.8
+            let rise = size.height * 0.21
+
+            func point(_ t: CGFloat) -> CGPoint {
+                CGPoint(x: start.x + span * t, y: start.y - 4 * rise * t * (1 - t))
+            }
+            func arc(to t: CGFloat) -> Path {
+                var line = Path()
+                line.move(to: start)
+                let control = CGPoint(x: start.x + span * t / 2, y: start.y - 2 * rise * t)
+                line.addQuadCurve(to: point(t), control: control)
+                return line
+            }
+            func disc(at center: CGPoint, radius r: CGFloat) -> Path {
+                Path(ellipseIn: CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2))
+            }
+
+            context.stroke(arc(to: 1), with: .color(track.opacity(0.42)),
+                           style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [1, 5]))
+            context.stroke(arc(to: progress), with: .color(ink), lineWidth: 1.6)
+            for mark in 0...4 {
+                let t = CGFloat(mark) / 4
+                context.fill(disc(at: point(t), radius: 2.8), with: .color(t <= progress ? ink : track.opacity(0.55)))
+            }
+
+            let center = point(progress)
+            let glow = paused ? Color.white : Color.orange
+            context.fill(disc(at: center, radius: radius * 4),
+                         with: .radialGradient(Gradient(colors: [glow.opacity(0.62), glow.opacity(0)]),
+                                               center: center, startRadius: 0, endRadius: radius * 4))
+            let orb = disc(at: center, radius: radius)
+            context.fill(orb, with: .linearGradient(Gradient(colors: paused ? [.white, .gray] : [.yellow, .orange]),
+                                                    startPoint: CGPoint(x: center.x, y: center.y - radius),
+                                                    endPoint: CGPoint(x: center.x, y: center.y + radius)))
+            context.stroke(orb, with: .color(.white.opacity(0.85)), lineWidth: 1.5)
         }
     }
 }
@@ -166,7 +372,7 @@ private struct ClockFace: View {
             Circle().strokeBorder(.quaternary, lineWidth: 2)
             Circle().inset(by: 1)
                 .trim(from: 0, to: CGFloat(min(1, max(0, remainingFraction))))
-                .stroke(.secondary, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                .stroke(FocusStyle.metal, style: StrokeStyle(lineWidth: 3, lineCap: .round))
                 .rotationEffect(.degrees(-90))
             ForEach(0..<4) { quarter in
                 Capsule().fill(.tertiary).frame(width: 1.5, height: 5)
@@ -183,18 +389,31 @@ struct TaskDetailsSheet: View {
     @EnvironmentObject private var store: JournalStore
     @Environment(\.dismiss) private var dismiss
     let taskID: String
-    var showSummary = false
+    var openFocus: (() -> Void)? = nil
 
     var body: some View {
         NavigationStack {
             List {
                 if let task = store.journal.tasks.first(where: { $0.id == taskID }) {
-                    if showSummary {
+                    if let openFocus {
                         Section {
                             Text(task.title).font(.headline)
                             LabeledContent("Planned", value: task.day ?? "Later")
                             LabeledContent("Status", value: task.done ? "Complete" : "Open")
+                            if store.journal.active != nil {
+                                Button("Return to current session", action: openFocus)
+                            } else if !task.done {
+                                Button(task.day == Journal.dayKey(.now) ? "Start focus" : "Move to Today and start") {
+                                    let saved = store.change { $0.startPlannedTask(task.id, at: .now) }
+                                    if saved, store.journal.active?.taskID == task.id { openFocus() }
+                                }
+                            }
                         }
+                    }
+                    let savedSessions = store.journal.savedSessions(for: task)
+                    let pickup = store.journal.pickup(for: task, from: savedSessions)
+                    if pickup != task.title && pickup != task.note && !task.steps.contains(where: { !$0.done && $0.text == pickup }) {
+                        Section("Where to pick up") { Text(pickup) }
                     }
                     if !task.steps.isEmpty {
                         Section("Checklist") {
@@ -217,6 +436,21 @@ struct TaskDetailsSheet: View {
                     if let note = task.note { Section("Note") { Text(note) } }
                     if let link = task.link, let url = URL(string: link), let scheme = url.scheme?.lowercased(),
                        ["https", "http"].contains(scheme), let host = url.host { Link(host, destination: url) }
+                    if !savedSessions.isEmpty {
+                        Section {
+                            NavigationLink {
+                                TaskSessionHistory(taskID: task.id, openFocus: {
+                                    dismiss()
+                                    openFocus?()
+                                })
+                            } label: {
+                                MetadataRow(value: durationLabel(savedSessions.reduce(0) { $0 + $1.seconds })) {
+                                    Text("Previous sessions")
+                                }
+                            }
+                            .accessibilityIdentifier("task.previousSessions")
+                        }
+                    }
                 }
             }
             .navigationTitle("Task details").navigationBarTitleDisplayMode(.inline)
@@ -225,14 +459,66 @@ struct TaskDetailsSheet: View {
     }
 }
 
+private struct TaskSessionHistory: View {
+    @EnvironmentObject private var store: JournalStore
+    let taskID: String
+    let openFocus: () -> Void
+
+    var body: some View {
+        List {
+            if let task = store.journal.tasks.first(where: { $0.id == taskID }) {
+                let entries = store.journal.savedSessions(for: task).sorted {
+                    $0.startedAt == $1.startedAt ? $0.id < $1.id : $0.startedAt > $1.startedAt
+                }
+                ForEach(entries) { entry in
+                    SessionHistoryLink(entry: entry, showsNote: true, openFocus: openFocus)
+                }
+            }
+        }
+        .navigationTitle("Previous sessions")
+    }
+}
+
+/// A pickup note belongs to the active block, including after its window is destroyed.
+@propertyWrapper
+struct SessionNoteDraft: DynamicProperty {
+    @AppStorage private var saved: String?
+    @SceneStorage private var previousSceneDraft: String
+
+    init(sessionID: String) {
+        _saved = AppStorage(Self.key(sessionID))
+        _previousSceneDraft = SceneStorage(wrappedValue: "", "review-note-" + sessionID)
+    }
+
+    var wrappedValue: String {
+        get { saved ?? previousSceneDraft }
+        nonmutating set { saved = newValue }
+    }
+
+    var projectedValue: Binding<String> {
+        Binding(get: { wrappedValue }, set: { wrappedValue = $0 })
+    }
+
+    private static func key(_ id: String) -> String { "deep.reviewDraft." + id }
+
+    func preservePreviousDraft() {
+        guard !previousSceneDraft.isEmpty else { return }
+        if saved == nil { saved = previousSceneDraft }
+        previousSceneDraft = ""
+    }
+
+    static func discard(sessionID: String) {
+        UserDefaults.standard.removeObject(forKey: key(sessionID))
+    }
+}
+
 private struct SwitchTaskView: View {
     @EnvironmentObject private var store: JournalStore
     @Environment(\.dismiss) private var dismiss
-    @SceneStorage private var note: String
+    @SessionNoteDraft private var note: String
 
     init(sessionID: String) {
-        // The same draft becomes the review note if the timer expires in this sheet.
-        _note = SceneStorage(wrappedValue: "", "review-note-" + sessionID)
+        _note = SessionNoteDraft(sessionID: sessionID)
     }
 
     var body: some View {
@@ -261,57 +547,161 @@ private struct SwitchTaskView: View {
             .navigationTitle("Switch task").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
+        .onAppear { _note.preservePreviousDraft() }
     }
 }
 
 private struct ReviewSession: View {
+    @EnvironmentObject private var blocking: AppBlocking
     @EnvironmentObject private var store: JournalStore
     let focus: ActiveFocus
     @Binding var tab: AppTab
-    @SceneStorage private var note: String
-    @SceneStorage private var finishChoice: Int
+    @SessionNoteDraft private var note: String
+    @FocusState private var writingNote: Bool
+    @State private var mood: Int?
+    @State private var wantsPickupReminder = false
+    @State private var firstTomorrow = false
+    @State private var arrived = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var pickupDate: Date = {
+        let calendar = Calendar.current
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: .now)) ?? .now
+        return calendar.date(bySettingHour: 9, minute: 0, second: 0, of: tomorrow) ?? tomorrow
+    }()
+    @State private var requestingReminder = false
 
     init(focus: ActiveFocus, tab: Binding<AppTab>) {
         self.focus = focus
         _tab = tab
-        _note = SceneStorage(wrappedValue: "", "review-note-" + focus.id)
-        _finishChoice = SceneStorage(wrappedValue: -1, "review-finish-" + focus.id)
+        _note = SessionNoteDraft(sessionID: focus.id)
     }
 
     var body: some View {
         let task = store.journal.tasks.first { $0.id == focus.taskID }
         let remaining = task?.steps.filter { !$0.done }.count ?? 0
-        let markDone = finishChoice < 0 ? store.journal.shouldFinishTask(at: .now) : finishChoice == 1
         Form {
             Section {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(durationLabel(focus.entry(at: .now, note: "").seconds))
-                        .font(.largeTitle.weight(.medium)).monospacedDigit()
-                    Text(focus.title).font(.title2.weight(.semibold))
-                        .fixedSize(horizontal: false, vertical: true)
+                achievement
+                if let minutes = blocking.minutes(for: focus.id) {
+                    LabeledContent("Off-task time", value: offTaskLabel(minutes))
                 }
-                .padding(.vertical, 8).listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets())
-            } header: {
-                Text("Session complete")
+                if focus.canExtend {
+                    Button("Keep going for 5 minutes") {
+                        store.change { journal in
+                            if journal.active == focus { journal.active?.extendFiveMinutes(at: .now) }
+                        }
+                    }
+                }
             }
             Section {
-                Toggle("Task finished", isOn: Binding(get: { markDone }, set: { finishChoice = $0 ? 1 : 0 }))
-                if remaining > 0 { Text(remaining == 1 ? "1 step remaining" : "\(remaining) steps remaining").foregroundStyle(.secondary) }
-                TextField("Where to pick up next", text: $note, axis: .vertical).lineLimit(1...6)
+                if remaining > 0 { Text(remaining == 1 ? "1 step remaining" : "\(remaining) steps remaining").foregroundStyle(FocusStyle.supportingText) }
+                TextField("Where to pick up next", text: $note,
+                          prompt: Text("Where to pick up next").foregroundColor(FocusStyle.supportingText), axis: .vertical)
+                    .lineLimit(1...6)
+                    .focused($writingNote)
+                    .frame(minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .simultaneousGesture(TapGesture().onEnded { writingNote = true })
                     .accessibilityIdentifier("review.nextStep")
-            }
-            Button {
-                if store.change({ $0.save(sessionID: focus.id, note: note, markDone: markDone, at: .now) }) {
-                    note = ""
-                    finishChoice = -1
-                    tab = .today
+                MoodPicker(rating: $mood)
+                Toggle("Make this first tomorrow", isOn: $firstTomorrow)
+                    .accessibilityIdentifier("review.firstTomorrow")
+                    .accessibilityHint("Save to move this task to the top of tomorrow’s plan")
+                Toggle("Remind me to continue", isOn: $wantsPickupReminder)
+                    .accessibilityIdentifier("review.pickupReminder")
+                if wantsPickupReminder {
+                    DatePicker("When", selection: $pickupDate, in: Date.now...,
+                               displayedComponents: [.date, .hourAndMinute])
+                        .accessibilityIdentifier("review.pickupDate")
                 }
-            } label: {
-                Text("Save session").font(.headline).frame(maxWidth: .infinity, minHeight: 36)
             }
-            .nativeActionStyle(prominent: true).controlSize(.large).buttonBorderShape(.capsule)
-            .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+            Section {
+                if firstTomorrow {
+                    Button("Save for tomorrow") { save(markDone: false) }
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .listRowBackground(Color.clear)
+                } else {
+                    Button("Finish task") { save(markDone: true) }
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .listRowBackground(Color.clear)
+                        .accessibilityHint("Saves this session and marks the task complete")
+                }
+            }
+        }
+        .disabled(requestingReminder)
+        .scrollDismissesKeyboard(.interactively)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Save") { save(markDone: false) }
+                    .accessibilityLabel("Save for next time")
+                    .accessibilityHint("Saves the session and keeps the task open")
+                    .disabled(requestingReminder)
+            }
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Done") { writingNote = false }
+                    .accessibilityLabel("Done editing note")
+            }
+        }
+        .onAppear {
+            _note.preservePreviousDraft()
+            withAnimation(reduceMotion ? nil : .spring(duration: 0.55, bounce: 0.24)) { arrived = true }
+        }
+        .sensoryFeedback(.success, trigger: arrived) { _, value in value }
+    }
+
+    private var achievement: some View {
+        let entry = focus.entry(at: .now, note: "")
+        let reached = entry.seconds >= focus.targetSeconds
+        let sky: CGFloat = typeSize.isAccessibilitySize ? 24 : 58
+        return VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                Image(systemName: "checkmark.circle.fill")
+                    .scaleEffect(arrived || reduceMotion ? 1 : 0.4)
+                    .accessibilityHidden(true)
+                Text(reached ? "Target reached" : "Session complete")
+            }.font(.subheadline.weight(.medium)).foregroundStyle(FocusStyle.sunlight)
+            Text(durationLabel(entry.seconds))
+                .font(.system(.largeTitle, design: .serif, weight: .medium)).monospacedDigit()
+            Text(focus.title).font(.headline).fixedSize(horizontal: false, vertical: true)
+        }
+        .foregroundStyle(.white)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 18).padding(.top, sky).padding(.bottom, 16)
+        .background { RidgeBackdrop(date: entry.endedAt, sky: sky) }
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+    }
+
+    private func save(markDone: Bool) {
+        guard !requestingReminder else { return }
+        func commit(pickupAt: Date? = nil) -> Bool {
+            guard store.journal.active?.id == focus.id,
+                  store.change({ $0.save(sessionID: focus.id, note: note, markDone: markDone, pickupAt: pickupAt, mood: mood, firstTomorrow: firstTomorrow, at: .now) }),
+                  store.journal.active == nil else { return false }
+            tab = .today
+            return true
+        }
+        guard wantsPickupReminder && !markDone else { _ = commit(); return }
+        guard pickupDate > Date() else {
+            store.message = "Choose a future time, or turn off the pickup reminder to save without one."
+            return
+        }
+        writingNote = false
+        requestingReminder = true
+        Task { @MainActor in
+            defer { requestingReminder = false }
+            do {
+                let allowed = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
+                let future = pickupDate > Date()
+                if commit(pickupAt: allowed && future ? pickupDate : nil) {
+                    if !allowed { store.message = "Your session is saved. To receive pickup reminders, allow notifications for Deep in Settings." }
+                    else if !future { store.message = "Your session is saved. The time you chose for its reminder has passed." }
+                }
+            } catch {
+                if commit() { store.message = "Your session is saved. iOS couldn’t enable its pickup reminder." }
+            }
         }
     }
 }

@@ -1,0 +1,120 @@
+import Foundation
+import XCTest
+@testable import DeepCore
+
+final class PickupTests: XCTestCase {
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    private func save(_ title: String, note: String, in journal: inout Journal, at date: Date) throws -> FocusEntry {
+        journal.addTask(title: title, minutes: 25, steps: [], startImmediately: true, now: date)
+        let id = try XCTUnwrap(journal.active?.id)
+        journal.finish(at: date)
+        journal.save(sessionID: id, note: note, markDone: false, pickupAt: date.addingTimeInterval(3600), at: date)
+        return try XCTUnwrap(journal.sessions.last)
+    }
+
+    func testSavePersistsReminderAndWidgetRestartsThatSessionOnly() throws {
+        var journal = Journal()
+        let first = try save("Write", note: "First source", in: &journal, at: now)
+        let latest = try save("Write", note: "Second source", in: &journal, at: now.addingTimeInterval(10))
+        journal = try JSONDecoder().decode(Journal.self, from: JSONEncoder().encode(journal))
+        XCTAssertEqual(journal.pickupWidgetState, .ready(entryID: latest.id, title: "Write", note: "Second source"))
+        journal.continueFromWidget(entryID: first.id, at: now)
+        XCTAssertNil(journal.active)
+        journal.updateSessionNote(id: latest.id, note: "Updated source")
+        XCTAssertEqual(journal.pickupWidgetState, .ready(entryID: latest.id, title: "Write", note: "Updated source"))
+        journal.continueFromWidget(entryID: latest.id, at: now)
+        XCTAssertEqual(journal.active?.pickupEntryID, latest.id)
+        XCTAssertEqual(journal.active?.taskID, latest.taskID)
+        XCTAssertNil(journal.sessions.last?.pickupAt)
+        XCTAssertEqual(journal.sessions.first?.pickupAt, first.pickupAt)
+        let active = journal.active
+        journal.continueFromWidget(entryID: first.id, at: now)
+        XCTAssertEqual(journal.active, active)
+        journal.pauseOrResume(at: now)
+        XCTAssertEqual(journal.pickupWidgetState, .paused(title: "Write"))
+        journal.finish(at: now)
+        XCTAssertEqual(journal.pickupWidgetState, .review(title: "Write"))
+        journal.save(sessionID: try XCTUnwrap(active?.id), note: "", markDone: true, pickupAt: now.addingTimeInterval(3600), at: now)
+        XCTAssertNil(journal.sessions.last?.pickupAt)
+        XCTAssertEqual(journal.pickupWidgetState, .ready(entryID: first.id, title: "Write", note: "First source"))
+        journal.completePlannedTask(try XCTUnwrap(first.taskID))
+        XCTAssertNil(journal.sessions.first?.pickupAt)
+        XCTAssertEqual(journal.pickupWidgetState, .empty)
+    }
+
+    func testCancelOrSkipReminderKeepsExactNoteAndOneSavedEntry() throws {
+        var journal = Journal()
+        let entry = try save("Outline", note: "Compare arguments", in: &journal, at: now)
+        journal.cancelPickupReminder(entryID: entry.id)
+        XCTAssertNil(journal.sessions.first?.pickupAt)
+        XCTAssertEqual(journal.sessions.first?.note, entry.note)
+        journal.save(sessionID: entry.id, note: "Duplicate", markDone: false, pickupAt: now, at: now)
+        XCTAssertEqual(journal.sessions.count, 1)
+        journal.startPlannedTask(try XCTUnwrap(entry.taskID), at: now)
+        journal.finish(at: now)
+        journal.save(sessionID: try XCTUnwrap(journal.active?.id), note: "", markDone: false, pickupAt: now.addingTimeInterval(-1), at: now)
+        XCTAssertNil(journal.sessions.last?.pickupAt)
+    }
+
+    func testOldJournalsPickLatestOpenHistoryAndWidgetURLsRoundTrip() throws {
+        let json = #"{"version":1,"tasks":[{"id":"t","title":"Draft","minutes":5,"steps":[],"done":false}],"sessions":[{"id":"a&b/? #","taskID":"t","title":"Draft","startedAt":0,"endedAt":10,"seconds":10,"note":"Try again"}]}"#
+        let journal = try JSONDecoder().decode(Journal.self, from: Data(json.utf8))
+        XCTAssertNil(journal.sessions[0].pickupAt)
+        let state = journal.pickupWidgetState
+        XCTAssertEqual(state, .ready(entryID: "a&b/? #", title: "Draft", note: "Try again"))
+        XCTAssertEqual(PickupWidgetState.entryID(in: state.url), journal.sessions[0].id)
+        XCTAssertNil(PickupWidgetState.entryID(in: PickupWidgetState.empty.url))
+        XCTAssertNil(PickupWidgetState.entryID(in: try XCTUnwrap(URL(string: "deepfocus://continue?entry="))))
+        XCTAssertNil(PickupWidgetState.entryID(in: try XCTUnwrap(URL(string: "https://continue?entry=other"))))
+    }
+
+    func testWidgetWithBlankNoteDoesNotReintroduceAnOlderInstruction() throws {
+        var journal = Journal()
+        let previous = try save("Write", note: "Already fixed", in: &journal, at: now)
+        let taskID = try XCTUnwrap(previous.taskID)
+        journal.startPlannedTask(taskID, at: now)
+        journal.finish(at: now)
+        let id = try XCTUnwrap(journal.active?.id)
+        journal.save(sessionID: id, note: "", markDone: false, at: now)
+        XCTAssertEqual(journal.pickupWidgetState, .ready(entryID: id, title: "Write", note: nil))
+        journal.continueFromWidget(entryID: id, at: now)
+        XCTAssertEqual(journal.pickup(for: try XCTUnwrap(journal.tasks.first)), "Write")
+    }
+
+    func testScheduleFirstPickupPreservesNoteAndSelectionAcrossMidnight() throws {
+        var journal = Journal()
+        journal.addTask(title: "Read", minutes: 10, steps: [], destination: .tomorrow, now: now)
+        journal.addTask(title: "Write", minutes: 25, steps: [], startImmediately: true, now: now)
+        let focus = try XCTUnwrap(journal.active)
+        journal.addTask(title: "Edit", minutes: 10, steps: [], now: now)
+        let selected = journal.selectedID
+        journal.finish(at: now)
+        journal.save(sessionID: focus.id, note: "Open the second draft", markDone: false, mood: 8, firstTomorrow: true, at: now)
+        journal = try JSONDecoder().decode(Journal.self, from: JSONEncoder().encode(journal))
+        let tomorrow = try XCTUnwrap(TaskDestination.tomorrow.day(relativeTo: now))
+        XCTAssertNil(journal.active)
+        XCTAssertEqual(journal.selectedID, selected)
+        XCTAssertEqual(journal.selected(on: Journal.dayKey(now))?.title, "Edit")
+        XCTAssertEqual(journal.openTasks(on: tomorrow).map(\.title), ["Write", "Read"])
+        let next = try XCTUnwrap(journal.selected(on: tomorrow))
+        XCTAssertEqual(journal.pickup(for: next), "Open the second draft")
+        XCTAssertEqual(journal.sessions.first?.localMood, 8)
+        XCTAssertNil(journal.sessions.first?.pickupAt)
+        journal.prioritize(try XCTUnwrap(journal.tasks.last(where: { $0.title == "Read" })?.id), at: now)
+        XCTAssertEqual(journal.selected(on: tomorrow)?.title, "Read")
+        XCTAssertEqual(journal.selectedID, selected)
+    }
+
+    func testFinishedTaskAndStaleReviewCannotChangeTomorrow() throws {
+        var journal = Journal()
+        journal.addTask(title: "Plan", minutes: 10, steps: [], startImmediately: true, now: now)
+        let id = try XCTUnwrap(journal.active?.id)
+        journal.finish(at: now)
+        journal.save(sessionID: id, note: "", markDone: true, firstTomorrow: true, at: now)
+        journal.save(sessionID: id, note: "", markDone: false, firstTomorrow: true, at: now)
+        XCTAssertTrue(journal.openTasks(on: TaskDestination.tomorrow.day(relativeTo: now)).isEmpty)
+        XCTAssertEqual(journal.sessions.count, 1)
+        XCTAssertTrue(journal.tasks[0].done)
+    }
+}

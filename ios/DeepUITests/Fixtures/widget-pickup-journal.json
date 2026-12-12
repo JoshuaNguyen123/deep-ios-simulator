@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "tasks": [
+    {
+      "id": "paper",
+      "title": "Draft the paper",
+      "minutes": 45,
+      "steps": [],
+      "done": false
+    },
+    {
+      "id": "plan",
+      "title": "Plan the sources",
+      "minutes": 45,
+      "steps": [],
+      "done": false
+    }
+  ],
+  "sessions": [
+    {
+      "id": "older",
+      "taskID": "plan",
+      "title": "Plan the sources",
+      "startedAt": 786704400,
+      "endedAt": 786705000,
+      "seconds": 600,
+      "note": "Wrong session."
+    },
+    {
+      "id": "chosen",
+      "taskID": "paper",
+      "title": "Draft the paper",
+      "startedAt": 786708000,
+      "endedAt": 786708900,
+      "seconds": 900,
+      "note": "Check the first citation."
+    }
+  ]
+}

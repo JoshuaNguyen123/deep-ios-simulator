@@ -1,12 +1,16 @@
 import EventKit
+import FamilyControls
 import SwiftUI
 import UserNotifications
+import WidgetKit
 
 @MainActor
 final class JournalStore: ObservableObject {
     @Published private(set) var journal = Journal()
     @Published private(set) var loadFailed = false
+    @Published private(set) var importing = false
     @Published var message: String?
+    private var pendingBackups: [DesktopBackupInput] = []
     private let file: JournalFile
 
     init() {
@@ -32,6 +36,7 @@ final class JournalStore: ObservableObject {
     func reload() {
         do {
             journal = try file.load()
+            publishWidget()
             loadFailed = false
         } catch {
             loadFailed = true
@@ -44,9 +49,13 @@ final class JournalStore: ObservableObject {
         var next = journal
         do {
             try edit(&next)
+            // Finalize alongside the note on both Save and Switch task, before
+            // the next session can take ownership of the shared monitor.
+            if let id = journal.active?.id, id != next.active?.id {
+                next.attachOffTaskTime(try? FocusShieldStore.ledger().snapshot(), to: id)
+            }
             guard next != journal else { return true }
-            try file.store(next)
-            journal = next
+            try commit(next)
             return true
         } catch {
             message = error.localizedDescription
@@ -54,46 +63,171 @@ final class JournalStore: ObservableObject {
         }
     }
 
-    func importBackup(_ url: URL) {
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        do {
-            let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-            guard size <= 32 * 1024 * 1024 else { throw BackupError.tooLarge }
-            let bytes = try Data(contentsOf: url, options: .mappedIfSafe)
-            var counts = (tasks: 0, sessions: 0)
-            if change({ counts = try $0.importDesktop(bytes) }) {
-                message = "Added \(counts.tasks) tasks and \(counts.sessions) focus sessions."
-            }
-        } catch {
-            message = error.localizedDescription
+    private func commit(_ next: Journal, encoded: Data? = nil) throws {
+        if let encoded { try file.store(encoded: encoded) } else { try file.store(next) }
+        if let previous = journal.active?.id, previous != next.active?.id {
+            SessionNoteDraft.discard(sessionID: previous)
         }
+        journal = next
+        publishWidget()
+    }
+
+    private func publishWidget() {
+        if (try? PickupWidgetFile.writeIfChanged(journal.pickupWidgetState)) == true {
+            WidgetCenter.shared.reloadTimelines(ofKind: PickupWidgetState.kind)
+        }
+    }
+
+    func importBackups(_ inputs: [DesktopBackupInput]) async {
+        guard !loadFailed, !inputs.isEmpty else { return }
+        pendingBackups.append(contentsOf: inputs)
+        guard !importing else { return }
+        importing = true
+        defer { importing = false }
+
+        var merged = DesktopImportResult()
+        var succeeded = 0
+        var failures: [(name: String, reason: String)] = []
+        while !pendingBackups.isEmpty {
+            let input = pendingBackups.removeFirst()
+            do {
+                let result = try await mergeBackup(input)
+                merged.include(result)
+                succeeded += 1
+            } catch {
+                let reason = error is DecodingError ? "Choose a JSON backup exported from Deep on your computer." : error.localizedDescription
+                failures.append((input.name, reason))
+            }
+        }
+        if succeeded + failures.count == 1 {
+            message = failures.first?.reason ?? merged.message
+        } else {
+            let summary = succeeded > 1 && !merged.hasChanges ? "Your journal is up to date with these backups." : merged.message
+            var lines = succeeded == 0 ? [] : [summary]
+            lines.append(contentsOf: failures.map { $0.name + " — " + $0.reason })
+            message = lines.joined(separator: "\n")
+        }
+    }
+
+    private func mergeBackup(_ input: DesktopBackupInput) async throws -> DesktopImportResult {
+        let data = try await Task.detached(priority: .userInitiated) { try input.read() }.value
+        while !loadFailed {
+            let original = journal
+            let prepared = try await Task.detached(priority: .userInitiated) { try original.preparingDesktopImport(data) }.value
+            guard !loadFailed else { break }
+            // Retain any note, timer or plan changed while a desktop journal was being prepared.
+            guard journal == original else { continue }
+            if let encoded = prepared.encoded { try commit(prepared.journal, encoded: encoded) }
+            return prepared.result
+        }
+        throw CocoaError(.fileReadUnknown)
+    }
+}
+
+// Keep access to each provider URL until its queued read finishes. Files may
+// also hand off a local copy, including through Open In from another app.
+private final class BackupAccess: Sendable {
+    let url: URL
+
+    init?(_ url: URL) {
+        guard url.startAccessingSecurityScopedResource() else { return nil }
+        self.url = url
+    }
+
+    deinit { url.stopAccessingSecurityScopedResource() }
+
+    func read() throws -> Data {
+        var error: NSError?
+        var result: Result<Data, Error>?
+        NSFileCoordinator(filePresenter: nil).coordinate(readingItemAt: url, options: [], error: &error) { file in
+            result = Result {
+                let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+                guard size <= DesktopBackupInput.byteLimit else { throw BackupError.tooLarge }
+                return try Data(contentsOf: file)
+            }
+        }
+        if let error { throw error }
+        guard let result else { throw CocoaError(.fileReadUnknown) }
+        return try result.get()
+    }
+}
+
+extension DesktopBackupInput {
+    static func document(_ url: URL) -> Self {
+        guard let access = BackupAccess(url) else { return pickedCopy(url) }
+        return Self(name: url.lastPathComponent) { try access.read() }
     }
 }
 
 enum AppTab: Hashable { case today, focus, history }
 
+@MainActor
+final class FocusNotificationDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate, ObservableObject {
+    @Published var openedSessionID: String?
+    @Published var openedPickupID: String?
+
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        UNUserNotificationCenter.current().delegate = self
+        return true
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                            withCompletionHandler completionHandler: @escaping @Sendable () -> Void) {
+        let request = response.notification.request
+        let open = request.identifier == FocusCompletionAlert.identifier &&
+            response.actionIdentifier == UNNotificationDefaultActionIdentifier
+        // Alerts scheduled by older versions carry no session ID.
+        let id = request.content.userInfo[FocusCompletionAlert.sessionKey] as? String ?? ""
+        let pickupID = response.actionIdentifier == UNNotificationDefaultActionIdentifier ? PickupAlert.entryID(for: request.identifier) : nil
+        Task { @MainActor in
+            if open { openedSessionID = id }
+            if let pickupID { openedPickupID = pickupID }
+            // UIKit snapshots the scene when this callback completes.
+            completionHandler()
+        }
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                            withCompletionHandler completionHandler: @escaping @Sendable (UNNotificationPresentationOptions) -> Void) {
+        completionHandler(PickupAlert.entryID(for: notification.request.identifier) == nil ? [] : [.banner, .list, .sound])
+    }
+}
+
 @main
 @MainActor
 struct DeepApp: App {
+    @UIApplicationDelegateAdaptor(FocusNotificationDelegate.self) private var notifications
     @StateObject private var store = JournalStore()
+    @State private var incomingURL: URL?
     var body: some Scene {
-        WindowGroup { RootView().environmentObject(store) }
+        WindowGroup {
+            RootView(incomingURL: $incomingURL)
+                .environmentObject(store)
+                .environmentObject(notifications)
+                .onOpenURL { incomingURL = $0 }
+        }
     }
 }
 
 @MainActor
 struct RootView: View {
     @EnvironmentObject private var store: JournalStore
+    @EnvironmentObject private var notifications: FocusNotificationDelegate
     @Environment(\.scenePhase) private var scenePhase
+    @Binding var incomingURL: URL?
     @AppStorage("deep.focusAlerts") private var alertsEnabled = false
     @State private var tab: AppTab = .today
     @State private var signals = SessionSignals()
+    @ObservedObject private var screenTime = AuthorizationCenter.shared
+    @StateObject private var blocking = AppBlocking()
     @StateObject private var planning = ApplePlanning()
     @State private var opened = false
     @State private var linkedTask: FocusTask?
+    @State private var historyPath: [String] = []
 
-    var body: some View {
+    private var pickupEntries: [FocusEntry] { store.journal.sessions.filter { $0.pickupAt != nil } }
+
+    private var appScreens: some View {
         Group {
             if store.loadFailed {
                 ContentUnavailableView {
@@ -109,44 +243,159 @@ struct RootView: View {
                         .tabItem { Label("Today", systemImage: "sun.max") }.tag(AppTab.today)
                     FocusView(tab: $tab, alertsEnabled: $alertsEnabled)
                         .tabItem { Label("Focus", systemImage: "timer") }.tag(AppTab.focus)
-                    HistoryView()
+                    HistoryView(path: $historyPath, isVisible: tab == .history, openFocus: { tab = .focus })
                         .tabItem { Label("History", systemImage: "clock.arrow.circlepath") }.tag(AppTab.history)
                 }
             }
         }
-        .environmentObject(planning)
-        .onOpenURL { url in
-            guard let id = ReminderTaskURL.taskID(url), !store.loadFailed else { return }
-            if let task = store.journal.tasks.first(where: { $0.id == id }) { linkedTask = task }
-            else { store.message = "This task isn’t in this iPhone’s journal." }
-        }
-        .sheet(item: $linkedTask) { TaskDetailsSheet(taskID: $0.id, showSummary: true) }
-        .onAppear {
-            if !opened {
-                if store.journal.active != nil { tab = .focus }
-                opened = true
+    }
+
+    private var navigation: some View {
+        appScreens
+            .tint(FocusStyle.slate)
+            .environmentObject(planning)
+            .environmentObject(blocking)
+            .onChange(of: notifications.openedSessionID) { _, _ in openPendingSession() }
+            .onChange(of: screenTime.authorizationStatus) { previous, current in
+                if previous == .approved && current != .approved { blocking.forgetRevokedSelection() }
+                syncBlocking()
             }
-            reconcile()
-            planning.refresh(store)
+            .onChange(of: blocking.selection) { _, _ in syncBlocking() }
+            .onChange(of: blocking.tracking) { _, _ in syncBlocking() }
+            .onChange(of: blocking.enabled) { _, _ in syncBlocking() }
+            .onChange(of: incomingURL) { _, _ in openPendingURL() }
+            .onChange(of: notifications.openedPickupID) { _, _ in openPendingPickup() }
+            .onChange(of: pickupEntries) { _, _ in syncPickups() }
+            .onChange(of: store.loadFailed) { _, failed in
+                if !failed { syncPickups(); openPendingSession(); openPendingPickup(); openPendingURL() }
+            }
+            .sheet(item: $linkedTask) { task in
+                TaskDetailsSheet(taskID: task.id, openFocus: {
+                    linkedTask = nil
+                    tab = .focus
+                })
+            }
+    }
+
+    var body: some View {
+        navigation
+            .onAppear {
+                if !opened {
+                    if store.journal.active != nil {
+                        tab = .focus
+                    } else if let id = InterruptedHistoryEdit.entry(in: store.journal) {
+                        tab = .history
+                        historyPath = [id]
+                    }
+                    opened = true
+                }
+                reconcile()
+                planning.refresh(store)
+                openPendingURL()
+                openPendingSession()
+                openPendingPickup()
+                syncPickups()
+            }
+            .task(id: store.journal.active) {
+                // Foreground expiry does not mutate the persisted clock. Release
+                // shields here as well as from the independent background monitor.
+                guard case let .running(deadline) = store.journal.active?.clock else { return }
+                let remaining = deadline.timeIntervalSinceNow
+                if remaining > 0 {
+                    do { try await Task.sleep(for: .seconds(remaining)) }
+                    catch { return }
+                }
+                syncBlocking()
+            }
+            .onChange(of: store.journal.active) { _, _ in reconcile() }
+            .onChange(of: store.journal.tasks) { _, _ in planning.refresh(store) }
+            .onChange(of: store.journal.active?.taskID) { _, _ in planning.refresh(store) }
+            .onChange(of: store.journal.reminders?.listID) { _, _ in planning.refresh(store) }
+            .onReceive(NotificationCenter.default.publisher(for: .EKEventStoreChanged).receive(on: RunLoop.main)) { _ in
+                if scenePhase == .active { planning.refresh(store) }
+            }
+            .onChange(of: alertsEnabled) { _, _ in reconcile() }
+            .onChange(of: scenePhase) { _, phase in if phase == .active {
+                reconcile()
+                planning.refresh(store)
+                openPendingURL()
+                openPendingSession()
+                openPendingPickup()
+                syncPickups()
+            } }
+            .alert("Deep", isPresented: Binding(get: { store.message != nil }, set: { if !$0 { store.message = nil } })) {
+                Button("OK") { store.message = nil }
+            } message: { Text(store.message ?? "") }
+    }
+
+    private func openPendingSession() {
+        guard opened, scenePhase == .active, !store.loadFailed, let id = notifications.openedSessionID else { return }
+        notifications.openedSessionID = nil
+        guard let focus = store.journal.active, id.isEmpty || id == focus.id else { return }
+        linkedTask = nil
+        tab = .focus
+    }
+
+    private func openPendingPickup() {
+        guard opened, scenePhase == .active, !store.loadFailed, let id = notifications.openedPickupID else { return }
+        notifications.openedPickupID = nil
+        linkedTask = nil
+        tab = .history
+        guard store.journal.sessions.contains(where: { $0.id == id }) else {
+            store.message = "The session for this reminder is no longer in History."
+            return
         }
-        .onChange(of: store.journal.active) { _, _ in reconcile() }
-        .onChange(of: store.journal.tasks) { _, _ in planning.refresh(store) }
-        .onChange(of: store.journal.active?.taskID) { _, _ in planning.refresh(store) }
-        .onChange(of: store.journal.reminders?.listID) { _, _ in planning.refresh(store) }
-        .onReceive(NotificationCenter.default.publisher(for: .EKEventStoreChanged).receive(on: RunLoop.main)) { _ in
-            if scenePhase == .active { planning.refresh(store) }
+        historyPath = [id]
+    }
+
+    private func syncPickups() {
+        guard !store.loadFailed else { return }
+        signals.syncPickups(pickupEntries) {
+            store.message = "Your session is saved. iOS couldn’t schedule its pickup reminder. Check notifications for Deep in Settings."
         }
-        .onChange(of: alertsEnabled) { _, _ in reconcile() }
-        .onChange(of: scenePhase) { _, phase in if phase == .active {
-            reconcile()
-            planning.refresh(store)
-        } }
-        .alert("Deep", isPresented: Binding(get: { store.message != nil }, set: { if !$0 { store.message = nil } })) {
-            Button("OK") { store.message = nil }
-        } message: { Text(store.message ?? "") }
+    }
+
+    private func openPendingURL() {
+        // Cold launches may deliver a link before the window can present a sheet.
+        guard opened, scenePhase == .active, !store.loadFailed, let url = incomingURL else { return }
+        incomingURL = nil
+        if url.isFileURL {
+            linkedTask = nil
+            tab = .history
+            let input = DesktopBackupInput.document(url)
+            Task { await store.importBackups([input]) }
+            return
+        }
+        if url == FocusActivity.openFocus {
+            linkedTask = nil
+            tab = store.journal.active == nil ? .today : .focus
+            return
+        }
+        if let id = PickupWidgetState.entryID(in: url) {
+            linkedTask = nil
+            store.change { $0.continueFromWidget(entryID: id, at: .now) }
+            if store.journal.active != nil { tab = .focus }
+            else if store.journal.sessions.contains(where: { $0.id == id }) {
+                tab = .history
+                historyPath = [id]
+            } else { tab = .today }
+            return
+        }
+        guard let id = ReminderTaskURL.taskID(url) else { return }
+        if let task = store.journal.tasks.first(where: { $0.id == id }) { linkedTask = task }
+        else { store.message = "This task isn’t in this iPhone’s journal." }
+    }
+
+    private func syncBlocking() {
+        let status = screenTime.authorizationStatus
+        let focus = store.loadFailed ? nil : store.journal.active
+        if status == .denied { blocking.forgetRevokedSelection() }
+        guard !blocking.refreshAccessIfNeeded(for: focus, status: status, then: syncBlocking) else { return }
+        blocking.sync(focus, authorized: status == .approved)
     }
 
     private func reconcile() {
+        syncBlocking()
         if !store.loadFailed {
             signals.sync(store.journal.active, alertsEnabled: alertsEnabled, foreground: scenePhase == .active)
         }
