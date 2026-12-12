@@ -14,7 +14,8 @@ private struct ActivityTime: View {
             let start = end.addingTimeInterval(-Double(max(1, state.seconds)))
             Text(timerInterval: start...end, countsDown: true)
         } else {
-            Text(Duration.seconds(state.seconds).formatted(.time(pattern: .minuteSecond)))
+            let format: Duration.TimeFormatStyle.Pattern = state.seconds >= 3600 ? .hourMinuteSecond : .minuteSecond
+            Text(Duration.seconds(state.seconds).formatted(.time(pattern: format)))
         }
     }
 }
@@ -23,26 +24,35 @@ private struct ActivityTime: View {
 struct DeepWidgets: WidgetBundle {
     var body: some Widget {
         PickupHomeWidget()
+        FocusTimerWidget()
         FocusWidget()
     }
 }
 
 struct FocusWidget: Widget {
     var body: some WidgetConfiguration {
+        #if compiler(>=6.0)
+        if #available(iOS 18.0, *) {
+            return activity.supplementalActivityFamilies([.small, .medium])
+        }
+        #endif
+        return activity
+    }
+
+    private var activity: some WidgetConfiguration {
         ActivityConfiguration(for: FocusActivity.self) { context in
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .firstTextBaseline, spacing: 16) {
-                    activityLabel(context)
-                    Spacer(minLength: 8)
-                    activityClock(context).fixedSize()
+            let state = displayState(context)
+            Group {
+                #if compiler(>=6.0)
+                if #available(iOS 18.0, *) {
+                    AdaptiveActivity(state: state)
+                } else {
+                    PhoneActivity(state: state)
                 }
-                VStack(alignment: .leading, spacing: 6) {
-                    activityLabel(context)
-                    activityClock(context)
-                }
+                #else
+                PhoneActivity(state: state)
+                #endif
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 20).padding(.vertical, 14)
             .widgetURL(FocusActivity.openFocus)
         } dynamicIsland: { context in
             DynamicIsland {
@@ -63,22 +73,43 @@ struct FocusWidget: Widget {
         }
     }
 
-    private func activityLabel(_ context: ActivityViewContext<FocusActivity>) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(context.isStale ? "Ready to save" : (context.state.deadline == nil ? "Paused" : "Focus"))
-                .font(.caption).foregroundStyle(.secondary)
-            Text(context.attributes.title).font(.headline).lineLimit(2).privacySensitive()
+    private func displayState(_ context: ActivityViewContext<FocusActivity>) -> PickupWidgetState {
+        let title = context.attributes.title
+        let state = context.state
+        if context.isStale { return .review(title: title) }
+        if let end = state.deadline {
+            return .running(title: title, until: end, targetSeconds: state.targetSeconds ?? state.seconds)
+        }
+        return .paused(title: title, seconds: state.seconds, targetSeconds: state.targetSeconds)
+    }
+}
+
+#if compiler(>=6.0)
+@available(iOS 18.0, *)
+private struct AdaptiveActivity: View {
+    @Environment(\.activityFamily) private var family
+    let state: PickupWidgetState
+
+    var body: some View {
+        if family == .small {
+            // Displayed by watchOS in the paired Apple Watch's Smart Stack.
+            FocusDisplay(state: state, layout: .compact)
+        } else {
+            PhoneActivity(state: state)
         }
     }
+}
 
-    private func activityClock(_ context: ActivityViewContext<FocusActivity>) -> some View {
-        let pattern: Duration.TimeFormatStyle.Pattern = context.state.seconds >= 3600 ? .hourMinuteSecond : .minuteSecond
-        return Text(Duration.seconds(context.state.seconds).formatted(.time(pattern: pattern)))
-            .hidden()
-            .overlay(alignment: .trailing) {
-                ActivityTime(state: context.state, stale: context.isStale).multilineTextAlignment(.trailing)
-            }
-            .font(.title2.weight(.medium)).monospacedDigit()
+#endif
+
+private struct PhoneActivity: View {
+    @Environment(\.isActivityFullscreen) private var fullScreen
+    let state: PickupWidgetState
+
+    var body: some View {
+        FocusDisplay(state: state, layout: fullScreen ? .fullScreen : .lockScreen)
+            .activityBackgroundTint(FocusDisplay.sky)
+            .activitySystemActionForegroundColor(.white)
     }
 }
 
@@ -88,8 +119,15 @@ private struct PickupEntry: TimelineEntry {
 }
 
 private struct PickupProvider: TimelineProvider {
+    var timerOnly = false
+
     func placeholder(in context: Context) -> PickupEntry {
-        PickupEntry(date: .now, state: .ready(entryID: "", title: "Revise the introduction", note: "Compare the two sources."))
+        if timerOnly {
+            let now = Date()
+            return PickupEntry(date: now, state: .running(title: "Review field notes",
+                                                         until: now.addingTimeInterval(1065), targetSeconds: 1500))
+        }
+        return PickupEntry(date: .now, state: .ready(entryID: "", title: "Revise the introduction", note: "Compare the two sources."))
     }
 
     func getSnapshot(in context: Context, completion: @escaping (PickupEntry) -> Void) {
@@ -103,12 +141,39 @@ private struct PickupProvider: TimelineProvider {
     private func entries() -> [PickupEntry] {
         let now = Date()
         let state = PickupWidgetFile.read() ?? .empty
-        if case let .running(title, deadline) = state {
-            let review = PickupEntry(date: max(now, deadline), state: .review(title: title))
-            if deadline <= now { return [review] }
-            return [PickupEntry(date: now, state: state), review]
+        // Keep the pickup note and its resume link out of the timer timeline.
+        if timerOnly, case .ready = state { return [PickupEntry(date: now, state: .empty)] }
+        return state.timeline(at: now).map { PickupEntry(date: $0.0, state: $0.1) }
+    }
+}
+
+private struct FocusTimerWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: PickupWidgetState.timerKind, provider: PickupProvider(timerOnly: true)) { entry in
+            TimerWidgetContent(state: entry.state)
+                // Opening an old or locked timer must never start another task.
+                .widgetURL(FocusActivity.openFocus)
         }
-        return [PickupEntry(date: now, state: state)]
+        .configurationDisplayName("Focus timer")
+        .description("Follow your session on the Lock Screen, Home Screen or in StandBy.")
+        .supportedFamilies([.systemSmall, .accessoryRectangular])
+    }
+}
+
+private struct TimerWidgetContent: View {
+    @Environment(\.widgetFamily) private var family
+    @Environment(\.showsWidgetContainerBackground) private var showsBackground
+    let state: PickupWidgetState
+
+    var body: some View {
+        if family == .accessoryRectangular {
+            FocusDisplay(state: state, layout: .compact)
+                .containerBackground(.clear, for: .widget)
+        } else {
+            FocusDisplay(state: state, layout: .tile)
+                .foregroundStyle(showsBackground ? Color.white : Color.primary)
+                .containerBackground(for: .widget) { DisplayRidge() }
+        }
     }
 }
 
@@ -135,9 +200,9 @@ private struct PickupWidgetView: View {
             content("Deep", title: "Ready to focus", note: nil, action: "Open Deep", icon: "arrow.up.right")
         case let .ready(_, title, note):
             content("Pick up next", title: title, note: note, action: "Continue", icon: "play.fill")
-        case let .running(title, _):
+        case let .running(title, _, _):
             content("In focus", title: title, note: nil, action: "Return to timer", icon: "timer")
-        case let .paused(title):
+        case let .paused(title, _, _):
             content("Paused", title: title, note: nil, action: "Return to timer", icon: "pause.fill")
         case let .review(title):
             content("Session complete", title: title, note: nil, action: "Review session", icon: "checkmark")

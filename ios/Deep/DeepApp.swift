@@ -75,6 +75,7 @@ final class JournalStore: ObservableObject {
     private func publishWidget() {
         if (try? PickupWidgetFile.writeIfChanged(journal.pickupWidgetState)) == true {
             WidgetCenter.shared.reloadTimelines(ofKind: PickupWidgetState.kind)
+            WidgetCenter.shared.reloadTimelines(ofKind: PickupWidgetState.timerKind)
         }
     }
 

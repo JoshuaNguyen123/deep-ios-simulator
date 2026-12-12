@@ -6,6 +6,9 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		651EB0932EB74BCEBCE27A61 /* FocusDisplay.swift in widget */ = { isa = PBXBuildFile; fileRef = 651EB0932EB74BCEBCE27A60; };
+		651EB0932EB74BCEBCE27A62 /* FocusDisplay.swift in tests */ = { isa = PBXBuildFile; fileRef = 651EB0932EB74BCEBCE27A60; };
+		651EB0932EB74BCEBCE27A63 /* PickupWidgetState.swift in tests */ = { isa = PBXBuildFile; fileRef = A78481B1F53D4C79AC9985F1; };
 		588EFCF172FF47C189194D55 /* FocusShareCard.swift in Deep */ = { isa = PBXBuildFile; fileRef = AF4CD21B4D0348FB96D61981; };
 		57A81CA6CAE24C6DAB880C26 /* FocusInsightsView.swift in Deep */ = { isa = PBXBuildFile; fileRef = 30B83BFA7C3B4EABA2113263; };
 		82E6E9F95A594139BFDBFD88 /* FocusQualityView.swift in Deep */ = { isa = PBXBuildFile; fileRef = B3FEBD8EEF39416398CFFCD7; };
@@ -223,6 +226,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		651EB0932EB74BCEBCE27A60 /* FocusDisplay.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusDisplay.swift; sourceTree = "<group>"; };
 		AF4CD21B4D0348FB96D61981 /* FocusShareCard.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusShareCard.swift; sourceTree = "<group>"; };
 		30B83BFA7C3B4EABA2113263 /* FocusInsightsView.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusInsightsView.swift; sourceTree = "<group>"; };
 		B3FEBD8EEF39416398CFFCD7 /* FocusQualityView.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusQualityView.swift; sourceTree = "<group>"; };
@@ -512,6 +516,7 @@
 			isa = PBXGroup;
 			children = (
 				7454B19A33777967F977FEAB,
+				651EB0932EB74BCEBCE27A60,
 			);
 			sourceTree = "<group>";
 			path = LockScreen;
@@ -778,6 +783,7 @@
 			files = (
 				F436CB024E8B1E229B0B8746,
 				9FC38E24E30485969EED5524,
+				651EB0932EB74BCEBCE27A61,
 				2E4BD2F1A09D45C4853FBAFA,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -800,6 +806,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				6AF8127A050631E082A617B1,
+				651EB0932EB74BCEBCE27A62,
+				651EB0932EB74BCEBCE27A63,
 				CB30683E87C50ECC11C08F55,
 				1EC0048D86431258649F25E8,
 				F1C3C6C082F8498798AC77F1,

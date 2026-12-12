@@ -32,7 +32,7 @@ final class PickupTests: XCTestCase {
         journal.continueFromWidget(entryID: first.id, at: now)
         XCTAssertEqual(journal.active, active)
         journal.pauseOrResume(at: now)
-        XCTAssertEqual(journal.pickupWidgetState, .paused(title: "Write"))
+        XCTAssertEqual(journal.pickupWidgetState, .paused(title: "Write", seconds: 1500, targetSeconds: 1500))
         journal.finish(at: now)
         XCTAssertEqual(journal.pickupWidgetState, .review(title: "Write"))
         journal.save(sessionID: try XCTUnwrap(active?.id), note: "", markDone: true, pickupAt: now.addingTimeInterval(3600), at: now)
@@ -116,5 +116,35 @@ final class PickupTests: XCTestCase {
         XCTAssertTrue(journal.openTasks(on: TaskDestination.tomorrow.day(relativeTo: now)).isEmpty)
         XCTAssertEqual(journal.sessions.count, 1)
         XCTAssertTrue(journal.tasks[0].done)
+    }
+
+    func testTimerTimelineFollowsPauseExtensionAndExpiryWithoutAppRefresh() throws {
+        var journal = Journal()
+        journal.addTask(title: "Write", minutes: 25, steps: [], startImmediately: true, now: now)
+        let deadline = now.addingTimeInterval(1500)
+        let initial = journal.pickupWidgetState
+        XCTAssertEqual(initial, .running(title: "Write", until: deadline, targetSeconds: 1500))
+        XCTAssertEqual(initial.timeline(at: now).map { $0.0 }, [now, deadline])
+        XCTAssertEqual(initial.timeline(at: deadline).map { $0.1 }, [.review(title: "Write")])
+        journal.pauseOrResume(at: now.addingTimeInterval(90.2))
+        let paused = journal.pickupWidgetState
+        XCTAssertEqual(paused, .paused(title: "Write", seconds: 1410, targetSeconds: 1500))
+        XCTAssertEqual(paused.timeline(at: deadline).map { $0.1 }, [paused])
+        journal.active?.extendFiveMinutes(at: deadline)
+        XCTAssertEqual(journal.pickupWidgetState, .paused(title: "Write", seconds: 1710, targetSeconds: 1800))
+        journal.pauseOrResume(at: deadline)
+        let resumed = journal.pickupWidgetState.timeline(at: deadline)
+        XCTAssertEqual(resumed.count, 2)
+        XCTAssertEqual(try XCTUnwrap(resumed.last?.0).timeIntervalSince(deadline), 1709.8, accuracy: 0.01)
+        XCTAssertEqual(resumed.last?.1, .review(title: "Write"))
+        XCTAssertEqual(journal.pickupWidgetState.url.absoluteString, "deepfocus://focus")
+    }
+
+    func testOlderTimerSnapshotsDecodeWithoutInventingRemainingTime() throws {
+        let data = Data(#"{"paused":{"title":"Read"}}"#.utf8)
+        XCTAssertEqual(try JSONDecoder().decode(PickupWidgetState.self, from: data), .paused(title: "Read"))
+        let running = Data(#"{"running":{"title":"Read","until":10}}"#.utf8)
+        let old = try JSONDecoder().decode(PickupWidgetState.self, from: running)
+        XCTAssertEqual(old, .running(title: "Read", until: Date(timeIntervalSinceReferenceDate: 10)))
     }
 }

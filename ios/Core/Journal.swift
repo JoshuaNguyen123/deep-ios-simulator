@@ -329,8 +329,10 @@ struct Journal: Codable, Equatable {
     var pickupWidgetState: PickupWidgetState {
         if let active {
             switch active.clock {
-            case let .running(until): return .running(title: active.title, until: until)
-            case .paused: return .paused(title: active.title)
+            case let .running(until):
+                return .running(title: active.title, until: until, targetSeconds: active.targetSeconds)
+            case let .paused(remaining):
+                return .paused(title: active.title, seconds: Int(ceil(remaining)), targetSeconds: active.targetSeconds)
             case .finished: return .review(title: active.title)
             }
         }

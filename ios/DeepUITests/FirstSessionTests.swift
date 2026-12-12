@@ -1,4 +1,5 @@
 import DeviceActivity
+import SwiftUI
 import UIKit
 import XCTest
 
@@ -1594,6 +1595,46 @@ final class FirstSessionTests: XCTestCase {
 }
 
 final class FocusAnalyticsTests: XCTestCase {
+    /// Exercise the same SwiftUI content used by the widget extension. These are
+    /// layout previews, not screenshots of a paired Watch or of system chrome.
+    @MainActor
+    func testTimerDisplayLayouts() throws {
+        let task = "Review field notes"
+        let states: [(String, PickupWidgetState)] = [
+            ("Running", .running(title: task, until: Date().addingTimeInterval(1065), targetSeconds: 1500)),
+            ("Paused", .paused(title: task, seconds: 1065, targetSeconds: 1500)),
+            ("Finished", .review(title: task)),
+            ("Long", .paused(title: "Compare the field notes and revise the introduction",
+                             seconds: 3725, targetSeconds: 7200)),
+            ("Idle", .empty)
+        ]
+        let layouts: [(String, FocusDisplay.Layout, CGFloat, CGFloat, CGFloat)] = [
+            ("Lock Screen", .lockScreen, 352, 112, 0),
+            ("StandBy", .tile, 158, 158, 12),
+            ("Smart Stack", .compact, 170, 66, 7),
+            ("Full screen", .fullScreen, 370, 114, 0)
+        ]
+        for (name, layout, width, height, margin) in layouts {
+            for (phase, state) in states {
+                let preview = FocusDisplay(state: state, layout: layout)
+                    .padding(margin)
+                    .frame(width: width, height: height)
+                    .background(layout == .tile ? Color.black : FocusDisplay.sky)
+                    .environment(\.colorScheme, .dark)
+                    .environment(\.locale, Locale(identifier: "en_US"))
+                let renderer = ImageRenderer(content: preview)
+                renderer.scale = 3
+                let image = try XCTUnwrap(renderer.uiImage)
+                XCTAssertEqual(image.size.width, width, accuracy: 1)
+                XCTAssertEqual(image.size.height, height, accuracy: 1)
+                let capture = XCTAttachment(image: image)
+                capture.name = name + " " + phase
+                capture.lifetime = .keepAlways
+                add(capture)
+            }
+        }
+    }
+
     func testStartWithoutTypingAndFinishTask() {
         continueAfterFailure = false
         let app = XCUIApplication()

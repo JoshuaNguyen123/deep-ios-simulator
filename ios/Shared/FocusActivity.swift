@@ -12,6 +12,7 @@ struct FocusActivity: ActivityAttributes {
     struct ContentState: Codable, Hashable {
         var deadline: Date?
         var seconds: Int
+        var targetSeconds: Int? = nil
     }
 }
 

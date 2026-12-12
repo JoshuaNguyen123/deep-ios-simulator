@@ -89,7 +89,8 @@ final class SessionSignals {
             case let .running(until): deadline = until
             default: deadline = nil
             }
-            let state = FocusActivity.ContentState(deadline: deadline, seconds: Int(ceil(current.remaining(at: now))))
+            let state = FocusActivity.ContentState(deadline: deadline, seconds: Int(ceil(current.remaining(at: now))),
+                                                   targetSeconds: current.targetSeconds)
             let content = ActivityContent(state: state, staleDate: deadline)
             if let activity = activities.first(where: { $0.attributes.sessionID == current.id }) {
                 await activity.update(content)
