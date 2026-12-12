@@ -569,27 +569,27 @@ private struct PasteBackups: View {
     @EnvironmentObject private var store: JournalStore
 
     var body: some View {
-        // The system delivers data only after the user presses Paste.
-        PasteButton(supportedContentTypes: [.json, .utf8PlainText]) { providers in
-            let inputs = providers.enumerated().map { index, provider in
-                DesktopBackupInput(name: "Pasted backup \(index + 1)") {
-                    let type: UTType = provider.hasItemConformingToTypeIdentifier(UTType.json.identifier)
-                        ? .json : .utf8PlainText
-                    return try await withCheckedThrowingContinuation { continuation in
-                        provider.loadDataRepresentation(forTypeIdentifier: type.identifier) { data, error in
-                            if let data {
-                                continuation.resume(returning: data)
-                            } else {
-                                continuation.resume(throwing: error ?? CocoaError(.fileReadUnknown))
-                            }
-                        }
+        Button {
+            // Only read the requested formats on an explicit tap. iOS may ask
+            // for permission to receive content copied in another application.
+            let board = UIPasteboard.general
+            let inputs: [DesktopBackupInput] = (0..<board.numberOfItems).compactMap { index in
+                let item = IndexSet(integer: index)
+                for type in [UTType.json, .utf8PlainText] {
+                    if let data = board.data(forPasteboardType: type.identifier, inItemSet: item)?.first {
+                        return DesktopBackupInput(name: "Pasted backup \(index + 1)") { data }
                     }
                 }
+                return nil
+            }
+            guard !inputs.isEmpty else {
+                store.message = "Copy a Deep JSON backup or its text, then allow pasting into Deep."
+                return
             }
             Task { await store.importBackups(inputs) }
+        } label: {
+            Label("Paste Deep backups", systemImage: "doc.on.clipboard")
         }
-        .labelStyle(.iconOnly)
-        .accessibilityLabel("Paste Deep backups")
         .accessibilityHint("Imports copied JSON backups or the text of a desktop export.")
         .accessibilityIdentifier("history.paste")
     }

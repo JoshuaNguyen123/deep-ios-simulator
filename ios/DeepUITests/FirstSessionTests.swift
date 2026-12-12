@@ -80,6 +80,56 @@ final class FirstSessionTests: XCTestCase {
         return settings
     }
 
+    func testOpenExportInDeepThroughSystemDocumentMenu() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["DEEP_PICKER_FIXTURES"] == "1")
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let exporter = XCUIApplication(bundleIdentifier: "org.example.DeepFixtures")
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let names = NSPredicate(format: "label IN %@", ["Deep", "Open in Deep", "Copy to Deep"])
+        func choice() -> XCUIElement? {
+            for owner in [exporter, system] {
+                if let row = owner.descendants(matching: .any).matching(names).allElementsBoundByIndex.first(where: { $0.isHittable }) {
+                    return row
+                }
+            }
+            return nil
+        }
+        func open(_ filename: String, _ receipt: String) throws {
+            exporter.activate()
+            let button = exporter.buttons["Open " + filename]
+            XCTAssertTrue(button.waitForExistence(timeout: 10))
+            button.tap()
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in choice() != nil }, object: nil)
+            if XCTWaiter.wait(for: [ready], timeout: 6) != .completed {
+                let more = exporter.buttons["More"]
+                if more.exists && more.isHittable { more.tap() }
+            }
+            let deep = try XCTUnwrap(choice(), exporter.debugDescription)
+            deep.tap()
+            let alert = app.alerts["Deep"]
+            waitForDeepLink(in: app, destination: alert)
+            XCTAssertTrue(alert.staticTexts[receipt].exists, alert.debugDescription)
+            alert.buttons["OK"].tap()
+        }
+        try open("Deep-starter", "Added 1 focus session.")
+        let row = app.buttons.matching(identifier: "history.entry").firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.tap()
+        let field = app.textViews["history.note"]
+        field.tap()
+        field.typeText("Check the appendix.")
+        waitForText("Check the appendix.", in: field)
+        app.navigationBars["Session note"].buttons["Save"].tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 8))
+        app.terminate()
+        try open("Deep-archive", "Added 1 focus session. Updated desktop details for 1 saved session.")
+        app.terminate()
+        try open("Deep-archive", "Your journal is up to date with this backup.")
+        XCTAssertTrue(row.waitForExistence(timeout: 8))
+        XCTAssertTrue(row.label.contains("Check the appendix."))
+    }
+
     func testPasteDesktopBackupsThenRepeatAfterRelaunch() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["DEEP_PICKER_FIXTURES"] == "1")
         let app = launch()
@@ -100,6 +150,15 @@ final class FirstSessionTests: XCTestCase {
             XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 12), .completed, app.debugDescription)
             button.tap()
             let alert = app.alerts["Deep"]
+            let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+            let allow = springboard.alerts.buttons["Allow Paste"].firstMatch
+            let local = app.alerts.buttons["Allow Paste"].firstMatch
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                alert.exists || allow.exists || local.exists
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 15), .completed, springboard.debugDescription)
+            if allow.exists { allow.tap() }
+            else if local.exists { local.tap() }
             XCTAssertTrue(alert.waitForExistence(timeout: 20), app.debugDescription)
             XCTAssertTrue(alert.staticTexts[receipt].exists, alert.debugDescription)
             alert.buttons["OK"].tap()
@@ -187,7 +246,7 @@ final class FirstSessionTests: XCTestCase {
                 open.tap()
             }
             let closed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: picker)
-            XCTAssertEqual(XCTWaiter.wait(for: [closed], timeout: 15), .completed, app.debugDescription)
+            XCTAssertEqual(XCTWaiter.wait(for: [closed], timeout: 15), .completed, "Files did not close. " + app.debugDescription)
             XCTAssertTrue(alert.waitForExistence(timeout: 25), app.debugDescription)
             XCTAssertTrue(alert.staticTexts[receipt].exists, alert.debugDescription)
             alert.buttons["OK"].tap()

@@ -414,7 +414,7 @@ final class FocusTests: XCTestCase {
         }
     }
 
-    func testPickedCopiesSurvivePickerCleanupAndPreserveEditsAcrossOverlap() async throws {
+    func testPickedCopiesSurvivePickerCleanupAndPreserveEditsAcrossOverlap() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -427,8 +427,7 @@ final class FocusTests: XCTestCase {
         var journal = makeJournal()
         let timer = journal.active
         let single = DesktopBackupInput.pickedCopy(starter)
-        let firstData = try await single.read()
-        XCTAssertEqual(try journal.importDesktop(firstData).sessions, 1)
+        XCTAssertEqual(try journal.importDesktop(single.read()).sessions, 1)
         journal.updateSessionNote(id: "a", note: "Check the appendix.")
 
         let selection = [archive, starter].map(DesktopBackupInput.pickedCopy)
@@ -436,7 +435,7 @@ final class FocusTests: XCTestCase {
         try FileManager.default.removeItem(at: starter)
         var receipt = DesktopImportResult()
         for input in selection {
-            receipt.include(try await journal.importDesktop(input.read()))
+            receipt.include(try journal.importDesktop(input.read()))
         }
         XCTAssertEqual(receipt.message, "Added 1 focus session. Updated desktop details for 1 saved session.")
         let reloaded = try JSONDecoder().decode(Journal.self, from: JSONEncoder().encode(journal))
@@ -447,7 +446,7 @@ final class FocusTests: XCTestCase {
         XCTAssertEqual(entry.desktopContext?.mood, 8)
     }
 
-    func testPickedCopiesSurfaceMissingAndOversizeFilesSeparately() async throws {
+    func testPickedCopiesSurfaceMissingAndOversizeFilesSeparately() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let missing = DesktopBackupInput.pickedCopy(url)
         try Data().write(to: url)
@@ -455,14 +454,10 @@ final class FocusTests: XCTestCase {
         let writer = try FileHandle(forWritingTo: url)
         try writer.truncate(atOffset: UInt64(DesktopBackupInput.byteLimit + 1))
         try writer.close()
-        do {
-            _ = try await missing.read()
-            XCTFail("Expected the original open error")
-        } catch { XCTAssertFalse(error is BackupError) }
-        do {
-            _ = try await DesktopBackupInput.pickedCopy(url).read()
-            XCTFail("Expected an oversized file error")
-        } catch { XCTAssertEqual(error as? BackupError, .tooLarge) }
+        XCTAssertThrowsError(try missing.read()) { XCTAssertFalse($0 is BackupError) }
+        XCTAssertThrowsError(try DesktopBackupInput.pickedCopy(url).read()) {
+            XCTAssertEqual($0 as? BackupError, .tooLarge)
+        }
     }
 
     func testDesktopImportPreservesIDsLocalEditsAndActiveBlock() throws {

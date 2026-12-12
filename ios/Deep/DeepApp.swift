@@ -105,7 +105,7 @@ final class JournalStore: ObservableObject {
     }
 
     private func mergeBackup(_ input: DesktopBackupInput) async throws -> DesktopImportResult {
-        let data = try await input.read()
+        let data = try await Task.detached(priority: .userInitiated) { try input.read() }.value
         while !loadFailed {
             let original = journal
             let prepared = try await Task.detached(priority: .userInitiated) { try original.preparingDesktopImport(data) }.value

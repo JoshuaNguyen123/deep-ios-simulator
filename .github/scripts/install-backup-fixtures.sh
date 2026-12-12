@@ -9,6 +9,31 @@ mkdir -p "$bundle"
 cat > "$dir/Fixtures.swift" <<'SWIFT'
 import SwiftUI
 
+struct OpenInButton: UIViewControllerRepresentable {
+    let name: String
+    final class Presenter: UIViewController {
+        let name: String
+        var sending: UIDocumentInteractionController?
+        init(_ name: String) { self.name=name; super.init(nibName:nil,bundle:nil) }
+        required init?(coder: NSCoder) { fatalError() }
+        override func loadView() {
+            let button = UIButton(type:.system)
+            button.setTitle("Open " + name, for:.normal)
+            button.addTarget(self,action:#selector(offer),for:.touchUpInside)
+            view = button
+        }
+        @objc func offer() {
+            let url = Bundle.main.url(forResource:name, withExtension:"json")!
+            let docs = UIDocumentInteractionController(url:url)
+            docs.uti = "public.json"
+            sending = docs
+            docs.presentOpenInMenu(from:view.bounds,in:view,animated:true)
+        }
+    }
+    func makeUIViewController(context:Context) -> Presenter { Presenter(name) }
+    func updateUIViewController(_ controller:Presenter,context:Context) { }
+}
+
 struct ExportPicker: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
         let files = ["Deep-starter", "Deep-archive"].map { name in
@@ -25,6 +50,8 @@ struct ExportPicker: UIViewControllerRepresentable {
     var body: some Scene {
         WindowGroup {
             VStack(spacing: 24) {
+                OpenInButton(name: "Deep-starter").frame(height: 44)
+                OpenInButton(name: "Deep-archive").frame(height: 44)
                 Button("Export samples") { saving = true }
                 Button("Copy starter text") {
                     UIPasteboard.general.string = try! String(contentsOf: Bundle.main.url(forResource: "Deep-starter", withExtension: "json")!, encoding: .utf8)

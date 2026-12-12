@@ -4,7 +4,7 @@ import Foundation
 struct DesktopBackupInput: Sendable {
     static let byteLimit = 32 * 1024 * 1024
     let name: String
-    let read: @Sendable () async throws -> Data
+    let read: @Sendable () throws -> Data
 
     // Files owns the lifetime of picker copies. Open every file in the delegate
     // callback so even the last selection survives removal of its temporary path.
