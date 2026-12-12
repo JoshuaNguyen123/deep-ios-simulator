@@ -112,13 +112,28 @@ final class FirstSessionTests: XCTestCase {
                 let title = cell(name).staticTexts.matching(NSPredicate(format: "label BEGINSWITH[c] %@", name)).firstMatch
                 XCTAssertTrue(title.waitForExistence(timeout: 6))
                 title.tap()
+                let selected = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                    cell(name).isSelected
+                }, object: nil)
+                XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 8), .completed)
             }
             select(first)
-            let open = picker.buttons["Open"]
-            XCTAssertTrue(open.waitForExistence(timeout: 10))
             if both { select("Deep archive") }
+            let open = picker.buttons["Open"]
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                open.exists && open.isEnabled && open.isHittable
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed)
             open.tap()
             let alert = app.alerts["Deep"]
+            // Files can leave the Open button on screen after its toolbar transitions.
+            // Reconfirm only a still-selected file, never repeat an import.
+            if !alert.waitForExistence(timeout: 5), picker.exists, open.exists,
+               open.isEnabled, open.isHittable, file.isSelected {
+                open.tap()
+            }
+            let closed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: picker)
+            XCTAssertEqual(XCTWaiter.wait(for: [closed], timeout: 15), .completed, app.debugDescription)
             XCTAssertTrue(alert.waitForExistence(timeout: 25), app.debugDescription)
             XCTAssertTrue(alert.staticTexts[receipt].exists, alert.debugDescription)
             alert.buttons["OK"].tap()
