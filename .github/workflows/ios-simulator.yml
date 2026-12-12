@@ -130,18 +130,9 @@ jobs:
             -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 600 \
             -only-testing:DeepUITests/FirstSessionTests/testImportFromFilesThenReopenOverlappingCopies \
             -resultBundlePath "$RUNNER_TEMP/Picker.xcresult" 2>&1 | tee "$RUNNER_TEMP/picker.log"; then
-            # Distinguish a simulator which cannot vend its own documents from
-            # an app error. Every receipt, selection and persistence failure is fatal.
             xcrun simctl spawn "$DEEP_TEST_DEVICE" log show --last 12m --style compact \
               --predicate '(process == "fileproviderd" OR subsystem BEGINSWITH "com.apple.DocumentManager") AND messageType == error' \
               > "$RUNNER_TEMP/provider.log"
-            if grep -q 'Files did not close' "$RUNNER_TEMP/picker.log" &&
-               grep -q 'FP -1005' "$RUNNER_TEMP/provider.log" &&
-               grep -q 'didPickDocumentURLs: with an empty array' "$RUNNER_TEMP/provider.log"; then
-              echo "::warning::Files check blocked. The simulator file provider could not resolve a document (FP -1005). See Picker.xcresult."
-              echo "Files check blocked by simulator FP -1005 before Deep received a URL." >> "$GITHUB_STEP_SUMMARY"
-              exit 0
-            fi
             exit 1
           fi
           xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Picker.xcresult" | jq -e '.passedTests == 1 and .skippedTests == 0'

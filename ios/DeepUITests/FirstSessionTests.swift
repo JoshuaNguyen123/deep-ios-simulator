@@ -98,7 +98,7 @@ final class FirstSessionTests: XCTestCase {
             return nil
         }
         func open(_ filename: String, _ receipt: String) throws {
-            exporter.activate()
+            exporter.launch()
             let button = exporter.buttons["Open " + filename]
             XCTAssertTrue(button.waitForExistence(timeout: 10))
             button.tap()
@@ -111,7 +111,11 @@ final class FirstSessionTests: XCTestCase {
             deep.tap()
             let receiver = XCUIApplication(bundleIdentifier: "com.example.DeepFocus")
             let alert = receiver.alerts["Deep"]
-            XCTAssertTrue(alert.waitForExistence(timeout: 30), receiver.debugDescription + exporter.debugDescription + system.debugDescription)
+            if !receiver.wait(for: .runningForeground, timeout: 10),
+               exporter.state == .runningForeground, let option = choice() {
+                option.tap()
+            }
+            XCTAssertTrue(alert.waitForExistence(timeout: 55), receiver.debugDescription + exporter.debugDescription + system.debugDescription)
             XCTAssertTrue(alert.staticTexts[receipt].exists, alert.debugDescription)
             alert.buttons["OK"].tap()
         }
@@ -137,13 +141,15 @@ final class FirstSessionTests: XCTestCase {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["DEEP_PICKER_FIXTURES"] == "1")
         let app = launch()
         let exporter = XCUIApplication(bundleIdentifier: "org.example.DeepFixtures")
-        exporter.launch()
-        app.activate()
         let history = app.tabBars.buttons["History"]
         history.tap()
         func paste(_ action: String, receipt: String) {
-            exporter.activate()
-            exporter.buttons[action].tap()
+            exporter.launch()
+            let copy = exporter.buttons[action]
+            XCTAssertTrue(copy.waitForExistence(timeout: 10))
+            copy.tap()
+            let status = action == "Copy starter text" ? "Copied text" : "Copied 2 documents"
+            XCTAssertTrue(exporter.staticTexts[status].waitForExistence(timeout: 8), exporter.debugDescription)
             app.activate()
             let button = app.buttons.matching(NSPredicate(format: "identifier == %@ OR label CONTAINS[c] %@",
                                                            "history.paste", "Paste")).firstMatch

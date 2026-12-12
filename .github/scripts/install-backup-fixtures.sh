@@ -47,9 +47,11 @@ struct ExportPicker: UIViewControllerRepresentable {
 
 @main struct Fixtures: App {
     @State private var saving = false
+    @State private var copied = ""
     var body: some Scene {
         WindowGroup {
             VStack(spacing: 24) {
+                Text(copied)
                 OpenInButton(name: "Deep-starter").frame(height: 44)
                 OpenInButton(name: "Deep-archive").frame(height: 44)
                 Button("Export samples") { saving = true }
@@ -57,12 +59,14 @@ struct ExportPicker: UIViewControllerRepresentable {
                     let url = Bundle.main.url(forResource: "Deep-starter", withExtension: "json")!
                     UIPasteboard.general.setItems([["public.utf8-plain-text": try! String(contentsOf: url, encoding: .utf8)]],
                                                  options: [.localOnly: true])
+                    copied = "Copied text"
                 }
                 Button("Copy both backups") {
                     let items = ["Deep-starter", "Deep-archive"].map { name in
                         ["public.json": try! Data(contentsOf: Bundle.main.url(forResource: name, withExtension: "json")!)]
                     }
                     UIPasteboard.general.setItems(items, options: [.localOnly: true])
+                    copied = "Copied \(UIPasteboard.general.numberOfItems) documents"
                 }
             }
             .sheet(isPresented: $saving) { ExportPicker() }
