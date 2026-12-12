@@ -125,15 +125,25 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.full_length_background && !inputs.monitor_callbacks }}
         run: |
           set -o pipefail
-          if ! TEST_RUNNER_DEEP_PICKER_FIXTURES=1 xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep \
-            -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" \
-            -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 600 \
-            -only-testing:DeepUITests/FirstSessionTests/testImportFromFilesThenReopenOverlappingCopies \
-            -resultBundlePath "$RUNNER_TEMP/Picker.xcresult" 2>&1 | tee "$RUNNER_TEMP/picker.log"; then
+          function test_files() {
+            TEST_RUNNER_DEEP_PICKER_FIXTURES=1 xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep \
+              -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" \
+              -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 600 \
+              -only-testing:DeepUITests/FirstSessionTests/testImportFromFilesThenReopenOverlappingCopies \
+              -resultBundlePath "$RUNNER_TEMP/Picker.xcresult" 2>&1 | tee -a "$RUNNER_TEMP/picker.log"
+          }
+          if ! test_files; then
             xcrun simctl spawn "$DEEP_TEST_DEVICE" log show --last 12m --style compact \
               --predicate '(process == "fileproviderd" OR subsystem BEGINSWITH "com.apple.DocumentManager") AND messageType == error' \
               > "$RUNNER_TEMP/provider.log"
-            exit 1
+            # Retry the entire journey with fresh document IDs only when the
+            # simulator failed to resolve its own selection before delivery.
+            grep -q 'Files did not close' "$RUNNER_TEMP/picker.log"
+            grep -q 'FP -1005' "$RUNNER_TEMP/provider.log"
+            grep -q 'didPickDocumentURLs: with an empty array' "$RUNNER_TEMP/provider.log"
+            echo "::warning::Files failed to resolve a local document. Retrying with new exports."
+            mv "$RUNNER_TEMP/Picker.xcresult" "$RUNNER_TEMP/Picker-first.xcresult"
+            test_files
           fi
           xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Picker.xcresult" | jq -e '.passedTests == 1 and .skippedTests == 0'
       - name: Preserve Files diagnostics
@@ -275,7 +285,7 @@ jobs:
             ${{ runner.temp }}/Deep.xcresult
             ${{ runner.temp }}/Deep-screenshots
             ${{ runner.temp }}/Transfers.xcresult
-            ${{ runner.temp }}/Picker.xcresult
+            ${{ runner.temp }}/Picker*.xcresult
             ${{ runner.temp }}/Picker-screenshots
             ${{ runner.temp }}/WidgetLinks.xcresult
             ${{ runner.temp }}/WidgetLinks-screenshots

@@ -36,8 +36,12 @@ struct OpenInButton: UIViewControllerRepresentable {
 
 struct ExportPicker: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
-        let files = ["Deep-starter", "Deep-archive"].map { name in
-            Bundle.main.url(forResource: name, withExtension: "json")!
+        let batch = ProcessInfo.processInfo.environment["DEEP_SAMPLE_BATCH"]!
+        let files = ["starter", "archive"].map { name in
+            let source = Bundle.main.url(forResource: "Deep-" + name, withExtension: "json")!
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent(batch + "-" + name + ".json")
+            try! Data(contentsOf: source).write(to: file)
+            return file
         }
         return UIDocumentPickerViewController(forExporting: files, asCopy: true)
     }

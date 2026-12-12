@@ -87,39 +87,29 @@ final class FirstSessionTests: XCTestCase {
         app.launch()
         app.terminate()
         let exporter = XCUIApplication(bundleIdentifier: "org.example.DeepFixtures")
-        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        let names = NSPredicate(format: "label IN %@", ["Deep", "Open in Deep", "Copy to Deep"])
-        func choice() -> XCUIElement? {
-            for owner in [exporter, system] {
-                if let row = owner.descendants(matching: .any).matching(names).allElementsBoundByIndex.first(where: { $0.isHittable }) {
-                    return row
-                }
-            }
-            return nil
-        }
-        func open(_ filename: String, _ receipt: String) throws {
+        func open(_ filename: String, _ receipt: String) {
             exporter.launch()
             let button = exporter.buttons["Open " + filename]
             XCTAssertTrue(button.waitForExistence(timeout: 10))
             button.tap()
-            let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in choice() != nil }, object: nil)
-            if XCTWaiter.wait(for: [ready], timeout: 6) != .completed {
-                let more = exporter.buttons["More"]
-                if more.exists && more.isHittable { more.tap() }
-            }
-            let deep = try XCTUnwrap(choice(), exporter.debugDescription)
-            deep.tap()
             let receiver = XCUIApplication(bundleIdentifier: "com.example.DeepFocus")
             let alert = receiver.alerts["Deep"]
-            if !receiver.wait(for: .runningForeground, timeout: 10),
-               exporter.state == .runningForeground, let option = choice() {
-                option.tap()
+            // iOS can remember the last destination. Only tap an actual share
+            // cell in the sending app, never the similarly named switcher card.
+            let deep = exporter.cells.matching(NSPredicate(format: "identifier == %@ AND label IN %@",
+                                                            "shareCell", ["Deep", "Open in Deep", "Copy to Deep"])).firstMatch
+            for _ in 0..<3 {
+                if receiver.state == .runningForeground { break }
+                if exporter.state == .runningForeground, deep.waitForExistence(timeout: 8), deep.isHittable {
+                    deep.tap()
+                }
+                if receiver.wait(for: .runningForeground, timeout: 10) { break }
             }
-            XCTAssertTrue(alert.waitForExistence(timeout: 55), receiver.debugDescription + exporter.debugDescription + system.debugDescription)
+            XCTAssertTrue(alert.waitForExistence(timeout: 45), receiver.debugDescription + exporter.debugDescription)
             XCTAssertTrue(alert.staticTexts[receipt].exists, alert.debugDescription)
             alert.buttons["OK"].tap()
         }
-        try open("Deep-starter", "Added 1 focus session.")
+        open("Deep-starter", "Added 1 focus session.")
         let row = app.buttons.matching(identifier: "history.entry").firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.tap()
@@ -130,9 +120,9 @@ final class FirstSessionTests: XCTestCase {
         app.navigationBars["Session note"].buttons["Save"].tap()
         XCTAssertTrue(row.waitForExistence(timeout: 8))
         app.terminate()
-        try open("Deep-archive", "Added 1 focus session. Updated desktop details for 1 saved session.")
+        open("Deep-archive", "Added 1 focus session. Updated desktop details for 1 saved session.")
         app.terminate()
-        try open("Deep-archive", "Your journal is up to date with this backup.")
+        open("Deep-archive", "Your journal is up to date with this backup.")
         XCTAssertTrue(row.waitForExistence(timeout: 8))
         XCTAssertTrue(row.label.contains("Check the appendix."))
     }
@@ -190,6 +180,10 @@ final class FirstSessionTests: XCTestCase {
         // Use Files' own local storage and export dialog. Documents in a
         // terminated fixture app can remain listed after becoming unavailable.
         let exporter = XCUIApplication(bundleIdentifier: "org.example.DeepFixtures")
+        let batch = String(UUID().uuidString.prefix(5))
+        let starter = batch + "-starter"
+        let archive = batch + "-archive"
+        exporter.launchEnvironment["DEEP_SAMPLE_BATCH"] = batch
         exporter.launch()
         exporter.buttons["Export samples"].tap()
         let save = exporter.navigationBars["FullDocumentManagerViewControllerNavigationBar"].buttons["Save"]
@@ -214,7 +208,7 @@ final class FirstSessionTests: XCTestCase {
             let downloads = cell("Downloads")
             let file = cell(first)
             for _ in 0..<8 {
-                if file.exists && file.isHittable && cell("Deep-archive").exists && cell("Deep-starter").exists { break }
+                if file.exists && file.isHittable && cell(archive).exists && cell(starter).exists { break }
                 if location.exists && location.isHittable { location.tap() }
                 else if downloads.exists && downloads.isHittable { downloads.tap() }
                 else if picker.buttons["On My iPhone"].exists { picker.buttons["On My iPhone"].tap() }
@@ -235,7 +229,7 @@ final class FirstSessionTests: XCTestCase {
                 XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 8), .completed)
             }
             select(first)
-            if both { select("Deep-archive") }
+            if both { select(archive) }
             let open = picker.buttons["Open"]
             let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
                 open.exists && open.isEnabled && open.isHittable
@@ -256,17 +250,17 @@ final class FirstSessionTests: XCTestCase {
             alert.buttons["OK"].tap()
         }
 
-        choose("Deep-archive", receipt: "Added 2 focus sessions.")
+        choose(archive, receipt: "Added 2 focus sessions.")
         app.terminate()
         app.launch()
         history.tap()
-        choose("Deep-archive", receipt: "Your journal is up to date with this backup.")
+        choose(archive, receipt: "Your journal is up to date with this backup.")
 
         app.terminate()
         app.launchEnvironment["DEEP_UI_TEST_JOURNAL"] = UUID().uuidString
         app.launch()
         history.tap()
-        choose("Deep-starter", receipt: "Added 1 focus session.")
+        choose(starter, receipt: "Added 1 focus session.")
         let row = app.buttons.matching(identifier: "history.entry").firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 8))
         row.tap()
@@ -275,11 +269,11 @@ final class FirstSessionTests: XCTestCase {
         note.typeText("Check the appendix.")
         waitForText("Check the appendix.", in: note)
         app.navigationBars["Session note"].buttons["Save"].tap()
-        choose("Deep-starter", both: true, receipt: "Added 1 focus session. Updated desktop details for 1 saved session.")
+        choose(starter, both: true, receipt: "Added 1 focus session. Updated desktop details for 1 saved session.")
         app.terminate()
         app.launch()
         history.tap()
-        choose("Deep-starter", both: true, receipt: "Your journal is up to date with these backups.")
+        choose(starter, both: true, receipt: "Your journal is up to date with these backups.")
         XCTAssertTrue(row.waitForExistence(timeout: 8))
         XCTAssertTrue(row.label.contains("Check the appendix."))
     }
