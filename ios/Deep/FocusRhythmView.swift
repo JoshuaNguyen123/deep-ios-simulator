@@ -1,4 +1,5 @@
 import SwiftUI
+import Darwin
 
 private func clockLabel(_ hour: Int) -> String {
     var style = Date.FormatStyle.dateTime.hour()
@@ -37,8 +38,10 @@ private struct RhythmClock: View {
             let center = CGPoint(x: size.width / 2, y: size.height / 2)
             let maxCount = Double(max(1, bins.max() ?? 0))
             func point(_ index: Double, _ radius: CGFloat) -> CGPoint {
-                let angle = index * .pi / 48
-                return CGPoint(x: center.x + sin(angle) * r * radius, y: center.y - cos(angle) * r * radius)
+                let angle = index * Double.pi / 48
+                let dx = CGFloat(Darwin.sin(angle))
+                let dy = CGFloat(Darwin.cos(angle))
+                return CGPoint(x: center.x + dx * r * radius, y: center.y - dy * r * radius)
             }
             func stroke(_ a: CGPoint, _ b: CGPoint, _ color: Color, _ width: CGFloat) {
                 var path = Path()
@@ -50,7 +53,7 @@ private struct RhythmClock: View {
             let inner: CGFloat = miniature ? 0.48 : 0.62
             for i in 0..<96 {
                 let chosen = (i - first + 96) % 96 < 8
-                let amount = CGFloat(sqrt(Double(bins[i]) / maxCount))
+                let amount = CGFloat(Darwin.sqrt(Double(bins[i]) / maxCount))
                 let strength: CGFloat = i % 4 == 0 ? 0.085 : 0.032
                 let length = bins[i] > 0 ? 0.12 + amount * (0.97 - inner - 0.12) : strength
                 let color: Color = chosen ? FocusStyle.sunlight :
@@ -256,10 +259,10 @@ private struct FocusRhythmView: View {
                 .overlay {
                     GeometryReader { box in
                         Color.clear.contentShape(Circle()).onTapGesture { point in
-                            let dx = point.x - box.size.width / 2, dy = point.y - box.size.height / 2
-                            guard hypot(dx, dy) > box.size.width * 0.17 else { return }
-                            let angle = atan2(dx, -dy)
-                            selected = (Int(floor(angle * 12 / .pi)) + 24) % 24
+                            let dx = Double(point.x - box.size.width / 2), dy = Double(point.y - box.size.height / 2)
+                            guard Darwin.hypot(dx, dy) > Double(box.size.width) * 0.17 else { return }
+                            let angle = Darwin.atan2(dx, -dy)
+                            selected = (Int((angle * 12 / Double.pi).rounded(.down)) + 24) % 24
                         }
                     }
                 }
