@@ -1186,6 +1186,7 @@ final class FirstSessionTests: XCTestCase {
         let note = app.descendants(matching: .any).matching(identifier: "review.nextStep").firstMatch
         note.tap()
         note.typeText("Check the citation for the second source.")
+        waitForText("Check the citation for the second source.", in: note)
         photograph(app, "Leave yourself a next step")
         let save = app.buttons["Save for next time"]
         if !save.isHittable { app.swipeUp() }
@@ -1365,13 +1366,18 @@ final class FirstSessionTests: XCTestCase {
         app.buttons["Session options"].tap()
         app.buttons["Finish session"].tap()
         let note = app.descendants(matching: .any).matching(identifier: "review.nextStep").firstMatch
-        if !note.isHittable { app.swipeUp() }
+        // With large text, a full landscape flick can skip right over the field.
+        for _ in 0..<8 where !note.exists || !note.isHittable {
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.74))
+            let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.43))
+            from.press(forDuration: 0.1, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+        XCTAssertTrue(note.isHittable)
         note.tap()
         note.typeText("Compare both abstracts.")
         let done = app.buttons["Done editing note"]
         if done.exists && done.isHittable { done.tap() }
-        let save = app.buttons["Save for next time"]
-        if !save.isHittable { app.swipeUp() }
+        let save = app.navigationBars.buttons["Save for next time"]
         XCTAssertTrue(save.isHittable)
         photograph(app, "Save a pickup note in landscape with large text")
         save.tap()

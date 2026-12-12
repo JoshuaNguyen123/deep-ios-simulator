@@ -615,11 +615,6 @@ private struct ReviewSession: View {
                 }
             }
             Section {
-                Button { save(markDone: false) } label: {
-                    Text("Save for next time").font(.headline).frame(maxWidth: .infinity, minHeight: 36)
-                }
-                .nativeActionStyle(prominent: true).controlSize(.large).buttonBorderShape(.capsule)
-                .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
                 Button("Finish task") { save(markDone: true) }
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .listRowBackground(Color.clear)
@@ -629,6 +624,12 @@ private struct ReviewSession: View {
         .disabled(requestingReminder)
         .scrollDismissesKeyboard(.interactively)
         .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Save") { save(markDone: false) }
+                    .accessibilityLabel("Save for next time")
+                    .accessibilityHint("Saves the session and keeps the task open")
+                    .disabled(requestingReminder)
+            }
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
                 Button("Done") { writingNote = false }
