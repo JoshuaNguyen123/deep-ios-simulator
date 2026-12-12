@@ -234,6 +234,18 @@ struct FocusInsightsView: View {
                         InsightGroups(report: report, openFocus: openFocus)
                     } label: { InsightActionLabel("Tasks and subjects", symbol: "list.bullet") }
                     .accessibilityIdentifier("insights.work")
+                    NavigationLink {
+                        FocusHeatmap(report: report, calendar: calendar, openFocus: openFocus)
+                    } label: { InsightActionLabel("Focus heatmap", symbol: "square.grid.3x3.fill") }
+                    .accessibilityIdentifier("insights.heatmap")
+                    NavigationLink {
+                        FocusQualityView(report: report, comparisonPeriod: referencePeriod, openFocus: openFocus)
+                    } label: { InsightActionLabel("Focus quality", symbol: "waveform.path.ecg") }
+                    .accessibilityIdentifier("insights.quality")
+                    NavigationLink {
+                        MoodTrendView(trend: report.moodTrend, calendar: calendar, openFocus: openFocus)
+                    } label: { InsightActionLabel("Mood trend", symbol: "face.smiling") }
+                    .accessibilityIdentifier("insights.mood")
                 }
             }
         }
@@ -275,14 +287,18 @@ struct FocusInsightsView: View {
         .accessibilityAddTraits(item == period ? .isSelected : [])
     }
 
-    private func comparison(_ delta: Int) -> String {
-        let reference: String
+    private var referencePeriod: String {
         switch period {
         case let .year(date):
             let year = calendar.dateInterval(of: .year, for: date)!
-            reference = "the same period in " + InsightPeriod.yearTitle(containing: year.start.addingTimeInterval(-1), calendar: calendar)
-        default: reference = "the previous \(period == .week ? 7 : (period == .month ? 30 : 90)) days"
+            return "the same period in " + InsightPeriod.yearTitle(containing: year.start.addingTimeInterval(-1), calendar: calendar)
+        case .all: return ""
+        default: return "the previous \(period == .week ? 7 : (period == .month ? 30 : 90)) days"
         }
+    }
+
+    private func comparison(_ delta: Int) -> String {
+        let reference = referencePeriod
         if abs(delta) < 60 { return "About the same as \(reference)" }
         return "\(durationLabel(abs(delta))) \(delta > 0 ? "more" : "less") than \(reference)"
     }
@@ -700,10 +716,11 @@ struct SessionHistoryLink: View {
                     Text(entry.verifiedRuns == nil ? "About \(durationLabel(creditedSeconds)) in this hour" : "\(durationLabel(creditedSeconds)) in this hour")
                         .font(.footnote).foregroundStyle(FocusStyle.supportingText)
                 }
-                if showDesktopDetails, let context = entry.desktopContext {
-                    let mood = context.mood.map { "Mood \($0)/10" }
-                    let interruptions = context.interruptions.map { $0 == 1 ? "1 interruption" : "\($0.formatted()) interruptions" }
-                    Text([mood, interruptions].compactMap { $0 }.joined(separator: " · "))
+                if showDesktopDetails {
+                    let mood = entry.moodRating.map { "Mood \($0)/10" }
+                    let interruptions = entry.desktopContext?.interruptions.map { $0 == 1 ? "1 interruption" : "\($0.formatted()) interruptions" }
+                    let pauses = entry.resumedPauses.map { $0 == 1 ? "1 pause" : "\($0.formatted()) pauses" }
+                    Text([mood, interruptions, pauses].compactMap { $0 }.joined(separator: " · "))
                         .font(.footnote).foregroundStyle(FocusStyle.supportingText)
                 }
             }
@@ -800,6 +817,9 @@ private struct InsightPatterns: View {
                     LabeledContent("First session", value: clockTime(start))
                     LabeledContent("Last finish", value: clockTime(end))
                     if let peak = report.peakHour { LabeledContent("Busiest hour", value: clockTime(peak * 60)) }
+                    if let day = report.bestWeekday {
+                        LabeledContent("Best day by average", value: calendar.weekdaySymbols[day])
+                    }
                 } header: { Text("Typical focus day") } footer: {
                     Text("Start and finish are the median of your active days in this period.")
                 }

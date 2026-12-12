@@ -1572,3 +1572,69 @@ final class FirstSessionTests: XCTestCase {
         XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "history.entry").count, 1)
     }
 }
+
+final class FocusAnalyticsTests: XCTestCase {
+    func testExploreHeatmapQualityAndMood() throws {
+        continueAfterFailure = false
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: Date())
+        var sessions: [[String: Any]] = []
+        for index in 1...6 {
+            let date = try XCTUnwrap(calendar.date(byAdding: .day, value: -index, to: today))
+            for hour in [9, 17] {
+                let start = try XCTUnwrap(calendar.date(bySettingHour: hour, minute: 0, second: 0, of: date))
+                let morning = hour == 9
+                sessions.append(["id": "sample-\(index)-\(hour)", "task": morning ? "Writing — First draft" : "Research — Field notes",
+                                 "startedAt": Int(start.timeIntervalSince1970 * 1000),
+                                 "durationSeconds": morning ? 1800 : 3600, "interruptions": morning ? 0 : 2,
+                                 "mood": morning ? 9 - index % 2 : 4 + index % 3])
+            }
+        }
+        let data = try JSONSerialization.data(withJSONObject: ["version": 3, "dailyItems": [], "sessions": sessions] as [String: Any])
+        let app = XCUIApplication()
+        app.launchEnvironment["DEEP_UI_TEST_JOURNAL"] = UUID().uuidString
+        app.launchEnvironment["DEEP_UI_TEST_BACKUP"] = try XCTUnwrap(String(data: data, encoding: .utf8))
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        app.tabBars.buttons["History"].tap()
+        app.buttons["history.insights"].tap()
+        func open(_ id: String) {
+            let link = app.buttons["insights." + id]
+            _ = link.waitForExistence(timeout: 4)
+            for _ in 0..<3 where !link.isHittable { app.swipeUp() }
+            link.tap()
+        }
+        func element(_ id: String) -> XCUIElement {
+            app.descendants(matching: .any).matching(identifier: id).firstMatch
+        }
+        func capture(_ name: String) {
+            let screenshot = XCTAttachment(screenshot: app.screenshot())
+            screenshot.name = name
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+        }
+        open("heatmap")
+        let grid = element("insights.heatmap.grid")
+        XCTAssertTrue(grid.waitForExistence(timeout: 8))
+        capture("Focus heatmap")
+        grid.coordinate(withNormalizedOffset: CGVector(dx: 0.28, dy: 0.35)).tap()
+        XCTAssertTrue(element("heatmap.total").label.contains("0 sec"))
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        open("quality")
+        let clean = element("quality.desktop.clean")
+        XCTAssertTrue(clean.waitForExistence(timeout: 8))
+        XCTAssertTrue(clean.label.contains("6 of 12"), clean.label)
+        capture("Focus quality")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        open("mood")
+        XCTAssertTrue(app.navigationBars["Mood trend"].waitForExistence(timeout: 8))
+        let last = app.buttons["insights.session.sample-1-17"]
+        for _ in 0..<3 where !last.isHittable { app.swipeUp() }
+        XCTAssertTrue(last.label.contains("Mood 5/10"), last.label)
+        app.swipeDown()
+        capture("Mood trend")
+        for _ in 0..<3 where !last.isHittable { app.swipeUp() }
+        last.tap()
+        XCTAssertTrue(app.navigationBars["Session note"].waitForExistence(timeout: 8))
+    }
+}

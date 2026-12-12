@@ -100,6 +100,7 @@ struct FocusEntry: Codable, Identifiable, Equatable {
     var subject: String? = nil
     var runs: [FocusRun]? = nil
     var desktopContext: DesktopSessionContext? = nil
+    var localMood: Int? = nil
 
     var verifiedRuns: [FocusRun]? {
         guard let runs, !runs.isEmpty else { return nil }
@@ -451,6 +452,12 @@ struct Journal: Codable, Equatable {
         sessions[index].note = text.isEmpty ? nil : text
     }
 
+    mutating func updateMood(id: String, rating: Int?) {
+        guard let index = sessions.firstIndex(where: { $0.id == id }),
+              rating.map({ (1...10).contains($0) }) ?? true else { return }
+        sessions[index].localMood = rating
+    }
+
     func matchingSessions(query: String, notesOnly: Bool) -> [FocusEntry] {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty || notesOnly else { return sessions }
@@ -489,9 +496,10 @@ struct Journal: Codable, Equatable {
 
     mutating func finish(at now: Date) { active?.finish(at: now) }
 
-    mutating func save(sessionID: String, note: String, markDone: Bool, pickupAt: Date? = nil, at now: Date) {
+    mutating func save(sessionID: String, note: String, markDone: Bool, pickupAt: Date? = nil, mood: Int? = nil, at now: Date) {
         guard let focus = active, focus.id == sessionID, focus.endDate(at: now) != nil else { return }
         var entry = focus.entry(at: now, note: note)
+        if let mood, (1...10).contains(mood) { entry.localMood = mood }
         if !markDone, let pickupAt, pickupAt > now { entry.pickupAt = pickupAt }
         clearPickupReminders(for: focus.taskID)
         sessions.append(entry)

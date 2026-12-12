@@ -546,6 +546,7 @@ private struct ReviewSession: View {
     @Binding var tab: AppTab
     @SessionNoteDraft private var note: String
     @FocusState private var writingNote: Bool
+    @State private var mood: Int?
     @State private var wantsPickupReminder = false
     @State private var pickupDate: Date = {
         let calendar = Calendar.current
@@ -593,6 +594,7 @@ private struct ReviewSession: View {
                     .contentShape(Rectangle())
                     .simultaneousGesture(TapGesture().onEnded { writingNote = true })
                     .accessibilityIdentifier("review.nextStep")
+                MoodPicker(rating: $mood)
                 Toggle("Remind me to continue", isOn: $wantsPickupReminder)
                     .accessibilityIdentifier("review.pickupReminder")
                 if wantsPickupReminder {
@@ -629,7 +631,7 @@ private struct ReviewSession: View {
         guard !requestingReminder else { return }
         func commit(pickupAt: Date? = nil) -> Bool {
             guard store.journal.active?.id == focus.id,
-                  store.change({ $0.save(sessionID: focus.id, note: note, markDone: markDone, pickupAt: pickupAt, at: .now) }),
+                  store.change({ $0.save(sessionID: focus.id, note: note, markDone: markDone, pickupAt: pickupAt, mood: mood, at: .now) }),
                   store.journal.active == nil else { return false }
             tab = .today
             return true

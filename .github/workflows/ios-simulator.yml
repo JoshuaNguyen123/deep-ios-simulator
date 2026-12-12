@@ -101,6 +101,24 @@ jobs:
             -derivedDataPath "$derived" -parallel-testing-enabled NO -test-timeouts-enabled YES \
             -default-test-execution-time-allowance 240 -only-testing:DeepUITests/ScreenTimePickerTests \
             -resultBundlePath "$RUNNER_TEMP/ScreenTime.xcresult"
+      - name: Exercise Insights with a desktop journal
+        if: ${{ !inputs.full_length_background && !inputs.monitor_callbacks }}
+        run: |
+          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep \
+            -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" \
+            -parallel-testing-enabled NO -only-testing:DeepUITests/FocusAnalyticsTests \
+            -resultBundlePath "$RUNNER_TEMP/Analytics.xcresult"
+          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Analytics.xcresult" | jq -e '.passedTests >= 1 and .failedTests == 0'
+      - name: Export Insights screenshots
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.full_length_background && !inputs.monitor_callbacks }}
+        run: |
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/Analytics.xcresult" --output-path "$RUNNER_TEMP/Analytics-screenshots"
+      - name: Keep Insights screenshots
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.full_length_background && !inputs.monitor_callbacks }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: insights-${{ matrix.appearance }}
+          path: ${{ runner.temp }}/Analytics-screenshots
       - name: Verify pasted exports and Open in Deep with real JSON documents
         id: export
         if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.full_length_background && !inputs.monitor_callbacks }}

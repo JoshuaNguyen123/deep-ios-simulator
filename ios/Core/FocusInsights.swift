@@ -91,25 +91,18 @@ struct FocusInsights {
         let entries: [FocusEntry]
         let ratedSessions: Int
         let meanMood: Double?
-        let countedSessions: Int
-        let interruptionsPerHour: Double?
+        let quality: FocusQuality?
+        var countedSessions: Int { quality?.current.samples.count ?? entries.filter { $0.seconds >= 300 && $0.desktopContext?.interruptions != nil }.count }
+        var interruptionsPerHour: Double? { quality?.current.rate }
 
-        init?(_ selected: [FocusEntry]) {
+        init?(_ selected: [FocusEntry], previous: [FocusEntry], calendar: Calendar) {
             let recorded = selected.filter { $0.desktopContext != nil }
             let moods = recorded.compactMap { $0.desktopContext?.mood }
-            let counted = recorded.filter { $0.seconds >= 300 && $0.desktopContext?.interruptions != nil }
-            guard moods.count >= 5 || counted.count >= 5 else { return nil }
+            quality = FocusQuality(source: .desktop, selected: recorded, previous: previous, calendar: calendar)
+            guard moods.count >= 5 || quality != nil else { return nil }
             entries = recorded
             ratedSessions = moods.count
             meanMood = moods.count >= 5 ? Double(moods.reduce(0, +)) / Double(moods.count) : nil
-            countedSessions = counted.count
-            if counted.count >= 5 {
-                let interruptions = counted.reduce(0.0) { $0 + Double($1.desktopContext?.interruptions ?? 0) }
-                let seconds = counted.reduce(0.0) { $0 + Double($1.seconds) }
-                interruptionsPerHour = interruptions * 3600 / seconds
-            } else {
-                interruptionsPerHour = nil
-            }
         }
     }
 
@@ -172,7 +165,10 @@ struct FocusInsights {
     let buckets: [Bucket]
     let estimatedSessions: Int
     let timerStretches: StretchSummary?
+    let timerSessionCount: Int
     let desktopPatterns: DesktopPatterns?
+    let phoneQuality: FocusQuality?
+    let moodTrend: MoodTrend?
     let taskPace: TaskPace?
     let hourly: [Int]
     let hoursByWeekday: [[Int]]
@@ -186,6 +182,23 @@ struct FocusInsights {
         guard entries.count >= 5, activeDays >= 3, let maximum = hourly.max(),
               let peak = hourly.firstIndex(of: maximum), hourly.lastIndex(of: maximum) == peak else { return nil }
         return peak
+    }
+
+    var bestWeekday: Int? {
+        guard entries.count >= 5, activeDays >= 3, let maximum = weekdayAverages.max(),
+              let day = weekdayAverages.firstIndex(of: maximum), weekdayAverages.lastIndex(of: maximum) == day else { return nil }
+        return day
+    }
+
+    func peakCell(firstWeekday: Int) -> (weekday: Int, hour: Int) {
+        var best = (weekday: firstWeekday - 1, hour: 0)
+        for offset in 0..<7 {
+            let day = (firstWeekday - 1 + offset) % 7
+            for hour in 0..<24 where hoursByWeekday[day][hour] > hoursByWeekday[best.weekday][best.hour] {
+                best = (day, hour)
+            }
+        }
+        return best
     }
 
     var averageBlock: Int { entries.isEmpty ? 0 : Int((Double(seconds) / Double(entries.count)).rounded()) }
@@ -214,11 +227,14 @@ struct FocusInsights {
         let selected = valid.filter { $0.startedAt >= bounds.start && $0.startedAt < bounds.end }
             .sorted { $0.startedAt > $1.startedAt }
         entries = selected
-        desktopPatterns = DesktopPatterns(selected)
-        seconds = selected.reduce(0) { $0 + $1.seconds }
-        previousSeconds = bounds.previous.map { prior in
-            valid.reduce(0) { $0 + ($1.startedAt >= prior.start && $1.startedAt < prior.end ? $1.seconds : 0) }
+        let prior = bounds.previous.map { prior in
+            valid.filter { $0.startedAt >= prior.start && $0.startedAt < prior.end }
         }
+        desktopPatterns = DesktopPatterns(selected, previous: prior ?? [], calendar: calendar)
+        phoneQuality = FocusQuality(source: .phone, selected: selected, previous: prior ?? [], calendar: calendar)
+        moodTrend = MoodTrend(selected, calendar: calendar)
+        seconds = selected.reduce(0) { $0 + $1.seconds }
+        previousSeconds = prior?.reduce(0) { $0 + $1.seconds }
         let byDay = Dictionary(grouping: selected) { calendar.startOfDay(for: $0.startedAt) }
         activeDays = byDay.count
         if case .year = period, byDay.count >= 5 {
@@ -324,6 +340,7 @@ struct FocusInsights {
         }
         creditsByWeekdayHour = credits
         estimatedSessions = estimated
+        timerSessionCount = stretches.sessions
         timerStretches = stretches.sessions >= 5 ? stretches : nil
         func minute(_ date: Date) -> Int {
             calendar.component(.hour, from: date) * 60 + calendar.component(.minute, from: date)

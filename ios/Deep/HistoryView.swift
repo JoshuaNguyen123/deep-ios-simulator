@@ -251,6 +251,7 @@ private struct SessionNoteEditor: View {
     // The editor owns the live text. Defaults is a recovery copy, never a
     // competing source of text while the keyboard is delivering keystrokes.
     @State private var draft: String?
+    @State private var mood: Int?
     let entry: FocusEntry
 
     let openFocus: () -> Void
@@ -261,6 +262,7 @@ private struct SessionNoteEditor: View {
         self.entry = entry
         self.openFocus = openFocus
         self.discardsOnDisappear = discardsOnDisappear
+        _mood = State(initialValue: entry.localMood)
         _draft = State(initialValue: UserDefaults.standard.string(forKey: InterruptedHistoryEdit.textKey(entry.id)))
     }
 
@@ -319,6 +321,7 @@ private struct SessionNoteEditor: View {
                     Button {
                         let saved = store.change { journal in
                             journal.updateSessionNote(id: entry.id, note: note)
+                            journal.updateMood(id: entry.id, rating: mood)
                             journal.startPlannedTask(id, from: entry.id, at: .now)
                         }
                         if saved, store.journal.active?.taskID == id {
@@ -341,6 +344,10 @@ private struct SessionNoteEditor: View {
                 if let stretches = entry.recordedStretches, stretches.count > 1 {
                     RecordedIntervals(stretches: stretches)
                 }
+                LabeledContent {
+                    MoodPicker(rating: $mood, original: entry.desktopContext?.mood).labelsHidden()
+                        .accessibilityLabel("Mood")
+                } label: { Text("Mood") }
                 if let context = entry.desktopContext {
                     DisclosureGroup("Desktop details") {
                         VStack(spacing: 10) {
@@ -366,9 +373,12 @@ private struct SessionNoteEditor: View {
         }
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                if note.trimmingCharacters(in: .whitespacesAndNewlines) != (entry.note ?? "") {
+                if note.trimmingCharacters(in: .whitespacesAndNewlines) != (entry.note ?? "") || mood != entry.localMood {
                     Button("Save") {
-                        if store.change({ $0.updateSessionNote(id: entry.id, note: note) }) {
+                        if store.change({ journal in
+                            journal.updateSessionNote(id: entry.id, note: note)
+                            journal.updateMood(id: entry.id, rating: mood)
+                        }) {
                             clearDraft()
                             dismiss()
                         }
