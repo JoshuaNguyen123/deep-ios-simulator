@@ -4,6 +4,16 @@ Open the shield on Today or Focus before a session, or choose **Session options 
 
 After relaunch, Deep checks a saved grant when a running session needs it. A pause or finish can still release the selection during that check. If you revoked access, open **App blocking** to reconnect and choose apps again. [Apple’s authorization lifecycle](https://developer.apple.com/documentation/familycontrols/authorizationcenter/authorizationstatus)
 
+## Track off-task time
+
+On iOS 17.4 or later, open **App blocking → Track time**. Allow Screen Time access and choose the apps, categories or websites that you consider off task. Saving a nonempty selection enables tracking. If you already block a selection, switching to **Track time** makes it available immediately. Turn off **Track during focus** to keep the selection without monitoring it.
+
+Deep uses [Screen Time events](https://developer.apple.com/documentation/deviceactivity/deviceactivityevent/init(applications:categories:webdomains:threshold:includespastactivity:)) for combined usage. iOS can associate apps with related websites. Returning to Deep updates the timer label. Review, History and **Insights → Focus quality → Off-task time** show the minimum reported time. This stays separate from total timer time, pauses and the share card.
+
+The first threshold is one minute. Longer sessions use larger steps after eight minutes. Visits accumulate within each running interval. Pausing, extending the timer or changing the selection starts a new interval with a fresh counter. Only completed milestones carry over. Time before registration and callbacks after the timer expires are excluded. With less than one minute left, a new monitor cannot start. Short visits and delayed reports may be missed. Deep keeps the opaque selection on the device and saves only the confirmed minutes with a session.
+
+On a signed iPhone, start a 25-minute timer with **Track time** selected. Use an unselected app, then a selected app for over two minutes. Return to verify the timer continues, the selected app stays usable and the reported minimum reflects the selected usage. Pause and use that app again. Verify paused usage does not count after resuming. Switch tasks and check that only the first entry carries the minutes. Confirm the period total in Focus quality, revoke access and check that the timer still runs.
+
 ## Try the simulator build
 
 A passing pull request or manual **iPhone simulator** workflow uploads **Deep-iPhone-Simulator** from the light-appearance run. Unzip the artifact and its inner `Deep-Simulator.zip`. With a compatible iPhone simulator booted on a Mac, install and open the app from the folder containing `Deep.app`.

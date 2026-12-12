@@ -37,12 +37,19 @@ struct FocusView: View {
                         }
                         .safeAreaInset(edge: .bottom) {
                             if blocking.checkingAccess {
-                                ProgressView("Checking app blocking").font(.footnote)
+                                ProgressView("Checking Screen Time").font(.footnote)
                             } else if let problem = blocking.problem {
                                 Button { sheet = .blocking } label: { Text(problem).font(.footnote).frame(minHeight: 44) }
                                     .padding(.horizontal)
                                     .accessibilityIdentifier("focus.blockingIssue")
                                     .accessibilityHint("Open app blocking settings")
+                            } else if blocking.tracking, blocking.reading?.segment != nil,
+                                      let minutes = blocking.minutes(for: focus.id) {
+                                Button { sheet = .blocking } label: {
+                                    Label(minutes == 0 ? "Tracking off-task time" : "Off task · " + offTaskLabel(minutes),
+                                          systemImage: "hourglass")
+                                        .font(.footnote).frame(minHeight: 44)
+                                }
                             } else if blocking.armedFocus == focus {
                                 Button { sheet = .blocking } label: {
                                     Label("App blocking on", systemImage: "shield.fill")
@@ -171,7 +178,7 @@ private struct SessionTimer: View {
         let seconds = Int(ceil(remaining))
         let progress = focus.completedFraction(at: date)
         let scenery = showHorizon && verticalSize != .compact && !typeSize.isAccessibilitySize
-        let hasFooter = blocking.checkingAccess || blocking.problem != nil || blocking.armedFocus == focus
+        let hasFooter = blocking.reading?.segment != nil || blocking.checkingAccess || blocking.problem != nil || blocking.armedFocus == focus
         GeometryReader { viewport in
             let fraction: CGFloat = showClockFace ? 0.25 : 0.39
             let artHeight = scenery ? min(viewport.size.height * fraction, viewport.size.width * 0.84) : 0
@@ -541,6 +548,7 @@ private struct SwitchTaskView: View {
 }
 
 private struct ReviewSession: View {
+    @EnvironmentObject private var blocking: AppBlocking
     @EnvironmentObject private var store: JournalStore
     let focus: ActiveFocus
     @Binding var tab: AppTab
@@ -574,6 +582,9 @@ private struct ReviewSession: View {
                 }
                 .padding(.vertical, 8).listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())
+                if let minutes = blocking.minutes(for: focus.id) {
+                    LabeledContent("Off-task time", value: offTaskLabel(minutes))
+                }
                 if focus.canExtend {
                     Button("Keep going for 5 minutes") {
                         store.change { journal in

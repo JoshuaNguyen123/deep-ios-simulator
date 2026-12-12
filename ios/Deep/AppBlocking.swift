@@ -9,6 +9,11 @@ import UIKit
 final class AppBlocking: ObservableObject {
     @Published private(set) var selection: FamilyActivitySelection
     @Published private(set) var enabled: Bool
+    @Published private(set) var tracking: Bool
+    @Published private(set) var reading: OffTaskLedger.Reading?
+    private static let trackingKey = "deep.trackInsteadOfBlock"
+    private static let monitorKey = "deep.offTaskMonitoring"
+    private static let selectionVersionKey = "deep.selectionVersion"
     @Published private(set) var problem: String?
     @Published private(set) var checkingAccess = false
     private var accessRecovery = FocusAccessRecovery()
@@ -25,12 +30,15 @@ final class AppBlocking: ObservableObject {
         let data = UserDefaults.standard.data(forKey: Self.selectionKey)
         selection = data.flatMap { try? JSONDecoder().decode(FamilyActivitySelection.self, from: $0) } ?? FamilyActivitySelection()
         enabled = UserDefaults.standard.bool(forKey: Self.enabledKey)
+        tracking = UserDefaults.standard.bool(forKey: Self.trackingKey)
+        reading = try? FocusShieldStore.ledger().snapshot()
     }
 
     func save(_ value: FamilyActivitySelection) {
         do {
             let data = try JSONEncoder().encode(value)
             UserDefaults.standard.set(data, forKey: Self.selectionKey)
+            if selection != value { UserDefaults.standard.set(UUID().uuidString, forKey: Self.selectionVersionKey) }
             selection = value
             setEnabled(!value.isEmptySelection)
         } catch { problem = "Deep couldn’t save the selection. Please choose the apps again." }
@@ -73,13 +81,91 @@ final class AppBlocking: ObservableObject {
         }
     }
 
+    func setTracking(_ value: Bool) {
+        tracking = value
+        UserDefaults.standard.set(value, forKey: Self.trackingKey)
+        problem = nil
+    }
+
+    func minutes(for id: String) -> Int? {
+        reading?.sessionID == id ? reading?.minutes : nil
+    }
+
+    private func stopTracking(keeping id: String?) {
+        guard reading != nil || UserDefaults.standard.bool(forKey: Self.monitorKey) else { return }
+        do {
+            reading = try FocusShieldStore.ledger().stop(keeping: id)
+        } catch {
+            reading = nil
+            Logger(subsystem: "Deep", category: "Screen Time").error("Could not close off-task recording.")
+        }
+        let ours = center.activities.filter { $0.rawValue.hasPrefix(OffTaskLedger.prefix) }
+        if !ours.isEmpty { center.stopMonitoring(ours) }
+        UserDefaults.standard.removeObject(forKey: Self.monitorKey)
+    }
+
+    @available(iOS 17.4, *)
+    private func track(_ id: String, window: FocusShieldWindow) {
+        do {
+            let ledger = try FocusShieldStore.ledger()
+            reading = try ledger.snapshot()
+            let version = UserDefaults.standard.string(forKey: Self.selectionVersionKey) ?? "initial"
+            // Returning from another app must not reset a partially reached threshold.
+            if reading?.sessionID == id, let segment = reading?.segment,
+               segment.selectionID == version, segment.deadline == window.deadline,
+               center.activities.contains(DeviceActivityName(segment.owner)) {
+                problem = nil
+                return
+            }
+            stopTracking(keeping: id)
+            let start = Date()
+            let thresholds = OffTaskLedger.thresholds(seconds: window.deadline.timeIntervalSince(start))
+            guard !thresholds.isEmpty else {
+                problem = "Tracking needs at least a minute left on the timer."
+                return
+            }
+            var events: [DeviceActivityEvent.Name: DeviceActivityEvent] = [:]
+            for minute in thresholds {
+                events[DeviceActivityEvent.Name(String(minute))] = DeviceActivityEvent(
+                    applications: selection.applicationTokens, categories: selection.categoryTokens,
+                    webDomains: selection.webDomainTokens, threshold: DateComponents(minute: minute),
+                    includesPastActivity: false)
+            }
+            // Short schedules start in the past to satisfy the iOS minimum.
+            // Only the actual running interval is eligible for these events.
+            let schedule = DeviceActivitySchedule(intervalStart: window.start, intervalEnd: window.end, repeats: false)
+            let name = DeviceActivityName(OffTaskLedger.prefix + UUID().uuidString)
+            UserDefaults.standard.set(true, forKey: Self.monitorKey)
+            try center.startMonitoring(name, during: schedule, events: events)
+            let segment = OffTaskLedger.Reading.Segment(owner: name.rawValue, selectionID: version,
+                                                       start: start, deadline: window.deadline)
+            try ledger.start(sessionID: id, segment: segment)
+            reading = try ledger.snapshot()
+            problem = nil
+        } catch {
+            stopTracking(keeping: id)
+            problem = "Off-task tracking couldn’t start. Your timer is still running."
+        }
+    }
+
     func sync(_ focus: ActiveFocus?, authorized: Bool) {
+        if tracking, enabled, authorized, !selection.isEmptySelection, let focus,
+           let window = FocusShieldWindow(focus, at: .now) {
+            if needsCleanup { clear() }
+            if #available(iOS 17.4, *) {
+                track(focus.id, window: window)
+            } else {
+                problem = "Off-task tracking requires iOS 17.4 or later."
+            }
+            return
+        }
+        stopTracking(keeping: focus?.id)
         guard enabled, authorized, !selection.isEmptySelection, let window = FocusShieldWindow(focus, at: .now) else {
             if needsCleanup { clear() }
             if enabled && authorized && selection.isEmptySelection {
-                problem = "Your saved app selection is unavailable. Choose apps again to use blocking."
+                problem = "Your saved app selection is unavailable. Choose apps again."
             } else if enabled, !authorized, FocusShieldWindow(focus, at: .now) != nil {
-                problem = "App blocking is off. Open App blocking to allow Screen Time access."
+                problem = "Allow Screen Time access to use the selected apps."
             } else {
                 problem = nil
             }
@@ -185,9 +271,23 @@ struct BlockingSettings: View {
     var body: some View {
         NavigationStack {
             Form {
+                if #available(iOS 17.4, *) {
+                    Section {
+                        Picker("During focus", selection: Binding(get: { blocking.tracking }, set: blocking.setTracking)) {
+                            Text("Block apps").tag(false)
+                            Text("Track time").tag(true)
+                        }.pickerStyle(.segmented)
+                    } header: { Text("During focus") } footer: {
+                        if blocking.tracking {
+                            Text("Keep selected apps available. Screen Time reports usage in steps of a minute or more while the timer runs. Brief visits can go unreported.")
+                        } else {
+                            Text("Prevent access to selected apps until you pause or finish.")
+                        }
+                    }
+                }
                 Section {
                     if blocking.enabled || (access.authorizationStatus == .approved && !blocking.selection.isEmptySelection) {
-                        Toggle("Block during focus", isOn: Binding(get: { blocking.enabled }, set: blocking.setEnabled))
+                        Toggle(blocking.tracking ? "Track during focus" : "Block during focus", isOn: Binding(get: { blocking.enabled }, set: blocking.setEnabled))
                     }
                     if access.authorizationStatus == .approved {
                         selectedItems("Apps", blocking.selection.applicationTokens) { Label($0) }
@@ -208,14 +308,18 @@ struct BlockingSettings: View {
                         }
                     }
                 } footer: {
-                    Text("Screen Time shields the apps, categories and websites you select while a focus timer runs. Pausing or finishing releases them.")
+                    if blocking.tracking {
+                        Text("Choose apps, categories or sites you consider off task. Apple may group related apps and sites. Deep keeps only the reported minutes in your local session history.")
+                    } else {
+                        Text("Choose apps, categories or websites to block during focus.")
+                    }
                 }
                 if let text = message ?? blocking.problem {
                     Section {
                         Text(text).accessibilityIdentifier("blocking.message")
                         if blocking.problem != nil, access.authorizationStatus == .approved,
                            !blocking.selection.isEmptySelection, FocusShieldWindow(journal.journal.active, at: .now) != nil {
-                            Button("Retry blocking") { blocking.sync(journal.journal.active, authorized: access.authorizationStatus == .approved) }
+                            Button("Retry") { blocking.sync(journal.journal.active, authorized: access.authorizationStatus == .approved) }
                         }
                     }
                 }
@@ -278,7 +382,7 @@ struct BlockingSettings: View {
                 blocking.forgetRevokedSelection()
                 message = "Screen Time access wasn’t granted. Your timer still works, and you can allow access here later."
             case .authenticationMethodUnavailable?:
-                message = "Screen Time needs an iPhone passcode to allow app blocking. Set a passcode in Settings, then try again."
+                message = "Screen Time needs an iPhone passcode to allow access. Set a passcode in Settings, then try again."
             case .restricted?:
                 message = "This iPhone restricts Screen Time access for Deep. You can continue using the timer."
             case .networkError?:

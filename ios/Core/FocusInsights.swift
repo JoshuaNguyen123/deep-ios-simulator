@@ -166,6 +166,8 @@ struct FocusInsights {
     let estimatedSessions: Int
     let timerStretches: StretchSummary?
     let timerSessionCount: Int
+    let trackedEntries: [FocusEntry]
+    let offTaskMinutes: Int
     let desktopPatterns: DesktopPatterns?
     let phoneQuality: FocusQuality?
     let moodTrend: MoodTrend?
@@ -227,6 +229,8 @@ struct FocusInsights {
         let selected = valid.filter { $0.startedAt >= bounds.start && $0.startedAt < bounds.end }
             .sorted { $0.startedAt > $1.startedAt }
         entries = selected
+        trackedEntries = selected.filter { $0.offTaskMinutes != nil }
+        offTaskMinutes = trackedEntries.reduce(0) { $0 + max(0, min($1.offTaskMinutes ?? 0, $1.seconds / 60)) }
         let prior = bounds.previous.map { prior in
             valid.filter { $0.startedAt >= prior.start && $0.startedAt < prior.end }
         }

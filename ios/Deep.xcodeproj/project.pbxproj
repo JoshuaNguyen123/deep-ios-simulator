@@ -130,8 +130,14 @@
 		4529E2C978154C085764E8DA /* FocusShieldLease.swift in Sources */ = {
 			isa = PBXBuildFile; fileRef = 89ADE438C5BC9C90129AE555;
 		};
+		ADDBC291516A43F3B0D88AA9 /* OffTaskLedger.swift in Sources */ = {
+			isa = PBXBuildFile; fileRef = C846AB355432472A8793D455;
+		};
 		8537AC91ECE9813AB980EE42 /* FocusShieldLease.swift in Sources */ = {
 			isa = PBXBuildFile; fileRef = 89ADE438C5BC9C90129AE555;
+		};
+		59B39E3C4D3D43FFAE3BD0A0 /* OffTaskLedger.swift in Sources */ = {
+			isa = PBXBuildFile; fileRef = C846AB355432472A8793D455;
 		};
 		6AF8127A050631E082A617B1 /* FocusShieldWindow.swift in UI test Sources */ = {
 			isa = PBXBuildFile; fileRef = 2B70ECAD85EFC90123781234;
@@ -161,6 +167,10 @@
 		E1513F34C9C3CF1D72B4E50C /* FocusShieldLease.swift in monitor tests */ = {
 			isa = PBXBuildFile;
 			fileRef = 89ADE438C5BC9C90129AE555;
+		};
+		69E88F918C2A4F58A82BE76C /* OffTaskLedger.swift in monitor tests */ = {
+			isa = PBXBuildFile;
+			fileRef = C846AB355432472A8793D455;
 		};
 /* End PBXBuildFile section */
 
@@ -394,6 +404,9 @@
 		89ADE438C5BC9C90129AE555 /* FocusShieldLease.swift */ = {
 			isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusShieldLease.swift; sourceTree = "<group>";
 		};
+		C846AB355432472A8793D455 /* OffTaskLedger.swift */ = {
+			isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OffTaskLedger.swift; sourceTree = "<group>";
+		};
 		E760D98BD54601D1A3775500 /* FocusGap.swift */ = {
 			isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusGap.swift; sourceTree = "<group>";
 		};
@@ -484,6 +497,7 @@
 				2B70ECAD85EFC90123781234,
 				E760D98BD54601D1A3775500,
 				89ADE438C5BC9C90129AE555,
+				C846AB355432472A8793D455,
 			);
 			sourceTree = "<group>";
 			path = Core;
@@ -746,6 +760,7 @@
 				7834CBEF2390ACC12278E336,
 				622E51ACC05077AAB519824A,
 				4529E2C978154C085764E8DA,
+				ADDBC291516A43F3B0D88AA9,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -764,6 +779,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				8537AC91ECE9813AB980EE42,
+				59B39E3C4D3D43FFAE3BD0A0,
 				68957037D5695BCAC6843994,
 				4DC3AF4AE184EA3B52E1A7CC,
 
@@ -792,6 +808,7 @@
 				C056348C0F6F8B1FA3543B45,
 				B3945F335063502688BA4529,
 				E1513F34C9C3CF1D72B4E50C,
+				69E88F918C2A4F58A82BE76C,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -49,6 +49,50 @@ private extension LengthBand {
     }
 }
 
+func offTaskLabel(_ minutes: Int) -> String {
+    minutes > 0 ? "At least " + durationLabel(minutes * 60) : "No full minute reported"
+}
+
+private struct OffTaskSection: View {
+    let report: FocusInsights
+    let openFocus: () -> Void
+    @State private var settings = false
+
+    var body: some View {
+        let entries = report.trackedEntries
+        Section {
+            if !entries.isEmpty {
+                NavigationLink {
+                    List(entries) { entry in
+                        VStack(alignment: .leading, spacing: 6) {
+                            SessionHistoryLink(entry: entry, openFocus: openFocus)
+                            Text(offTaskLabel(entry.offTaskMinutes ?? 0))
+                                .font(.subheadline).foregroundStyle(.secondary)
+                        }
+                    }.navigationTitle("Off-task time")
+                } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(offTaskLabel(report.offTaskMinutes)).font(.title2.bold()).monospacedDigit()
+                        Text(entries.count == 1 ? "1 tracked session" : "\(entries.count) tracked sessions")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }.padding(.vertical, 4)
+                }
+                .accessibilityIdentifier("insights.offTask")
+            }
+            Button { settings = true } label: {
+                Label("Screen Time settings", systemImage: "hourglass")
+            }.accessibilityIdentifier("quality.screenTime")
+        } header: { Text("Off-task time") } footer: {
+            if entries.isEmpty {
+                Text("Choose Track time to measure use of selected apps during focus.")
+            } else {
+                Text("Screen Time reports usage in steps. Short visits may be missed. Timer totals stay unchanged.")
+            }
+        }
+        .sheet(isPresented: $settings) { BlockingSettings() }
+    }
+}
+
 struct FocusQualityView: View {
     let report: FocusInsights
     let comparisonPeriod: String
@@ -56,6 +100,9 @@ struct FocusQualityView: View {
 
     var body: some View {
         List {
+            if !report.trackedEntries.isEmpty {
+                OffTaskSection(report: report, openFocus: openFocus)
+            }
             if let phone = report.phoneQuality {
                 QualitySection(quality: phone, comparisonPeriod: comparisonPeriod, openFocus: openFocus)
             }
@@ -64,22 +111,20 @@ struct FocusQualityView: View {
             }
             if report.phoneQuality == nil && report.desktopPatterns?.quality == nil {
                 Section {
-                    ProgressView(value: Double(report.timerSessionCount), total: 5)
-                        .tint(FocusStyle.metal)
-                    Text("\(report.timerSessionCount) of 5 iPhone sessions")
-                        .font(.headline)
-                    Text("Save five sessions of at least five minutes with the timer, or select a longer period. Desktop sessions with recorded interruptions are measured separately.")
-                        .foregroundStyle(FocusStyle.supportingText)
-                } header: { Text("Building your baseline") }
-            }
-            if let trend = report.moodTrend, trend.highest != nil {
-                Section {
-                    MoodFinding(trend: trend, openFocus: openFocus)
-                } header: { Text("Mood by time of day") } footer: {
-                    Text("Compares ratings from sessions lasting at least five minutes.")
+                    LabeledContent("iPhone sessions", value: "\(report.timerSessionCount) of 5")
+                    ProgressView(value: Double(report.timerSessionCount), total: 5).accessibilityHidden(true)
+                } footer: {
+                    Text("Save five sessions of at least five minutes to see pause patterns. Desktop interruptions are counted separately.")
                 }
             }
+            if let trend = report.moodTrend, trend.highest != nil {
+                Section("Mood") { MoodFinding(trend: trend, openFocus: openFocus) }
+            }
+            if report.trackedEntries.isEmpty {
+                OffTaskSection(report: report, openFocus: openFocus)
+            }
         }
+        .tint(.blue)
         .navigationTitle("Focus quality")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -89,6 +134,7 @@ private struct QualitySection: View {
     let quality: FocusQuality
     let comparisonPeriod: String
     let openFocus: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var phone: Bool { quality.source == .phone }
     private var event: String { phone ? "pauses" : "interruptions" }
@@ -97,72 +143,82 @@ private struct QualitySection: View {
     var body: some View {
         let summary = quality.current
         let clean = quality.uninterrupted.count
+        let fraction = Double(clean) / Double(summary.samples.count)
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+            : AnyLayout(HStackLayout(spacing: 16))
         Section {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("\(clean) of \(summary.samples.count) without \(event)")
-                    .font(.system(.title3, design: .serif, weight: .semibold))
-                ProgressView(value: Double(clean), total: Double(summary.samples.count))
-                    .tint(FocusStyle.metal).accessibilityHidden(true)
-                HStack {
-                    Text("\(durationLabel(summary.seconds)) focused")
-                    Spacer()
-                    Text((Double(clean) / Double(summary.samples.count)).formatted(.percent.precision(.fractionLength(0))))
-                }.font(.subheadline).foregroundStyle(FocusStyle.supportingText)
+            layout {
+                ZStack {
+                    Circle().stroke(Color.secondary.opacity(0.14), lineWidth: 8)
+                    Circle().trim(from: 0, to: fraction)
+                        .stroke(Color.blue, style: StrokeStyle(lineWidth: 8, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                    Text(fraction.formatted(.percent.precision(.fractionLength(0))))
+                        .font(.headline).dynamicTypeSize(...DynamicTypeSize.xLarge)
+                        .monospacedDigit().minimumScaleFactor(0.7)
+                }
+                .frame(width: 68, height: 68).padding(5)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(phone ? "Without pauses" : "Uninterrupted").font(.headline)
+                    Text("\(clean) of \(summary.samples.count) sessions").foregroundStyle(.secondary)
+                    Text("\(durationLabel(summary.seconds)) total").font(.subheadline).foregroundStyle(.secondary)
+                }
             }
             .padding(.vertical, 6)
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("quality.\(phone ? "phone" : "desktop").clean")
-            VStack(alignment: .leading, spacing: 6) {
-                LabeledContent(phone ? "Pauses per focus hour" : "Interruptions per focus hour",
-                               value: rateText(summary.rate))
+            VStack(alignment: .leading, spacing: 5) {
+                LabeledContent(phone ? "Pauses per hour" : "Interruptions per hour", value: rateText(summary.rate))
                 if let previous = quality.previousRate {
                     Text("\(summary.rate < previous ? "Down" : "Up") from \(rateText(previous)) in \(comparisonPeriod)")
-                        .font(.subheadline).foregroundStyle(FocusStyle.supportingText)
+                        .font(.subheadline).foregroundStyle(.secondary)
                 }
             }
             if let entry = quality.longest {
                 NavigationLink {
                     SessionNoteDestination(entryID: entry.id, openFocus: openFocus)
                 } label: {
-                    MetadataRow(value: durationLabel(entry.seconds)) { Text("Longest without \(event)") }
+                    LabeledContent("Longest without \(event)", value: durationLabel(entry.seconds))
                 }
             }
-            sampleLink(title: "All measured sessions", summary: summary)
-        } header: { Text(title) } footer: {
-            Text(phone
-                 ? "Counts gaps between recorded timer runs in sessions of at least five minutes."
-                 : "Uses desktop counts from sessions of at least five minutes. These can include pauses, time away and temporary unblocks.")
-        }
+            sampleLink(title: "All sessions", summary: summary)
+        } header: { Text(title) }
 
         Section {
             if let (part, group) = quality.bestPart {
-                sampleLink(title: part.title, summary: group, finding: true)
+                sampleLink(title: part.title, summary: group, icon: "clock")
             }
             if let (length, group) = quality.bestLength {
-                sampleLink(title: length.title, summary: group, finding: true)
+                sampleLink(title: length.title, summary: group, icon: "timer")
             }
             if quality.bestPart == nil && quality.bestLength == nil {
-                Text("No clear difference by start time or session length yet.")
-                    .foregroundStyle(FocusStyle.supportingText)
+                Text("No clear pattern yet").foregroundStyle(.secondary)
             }
-        } header: { Text("What works · \(title)") } footer: {
-            Text("Each group needs five sessions and two hours of focus. A pattern appears when the rate is at least 25% below average across two or more eligible groups.")
-        }
+            DisclosureGroup("How this works") {
+                Text(phone ? "A pause is a gap between timer runs. Only sessions of five minutes or longer count."
+                           : "Desktop interruptions can include pauses, time away and temporary unblocks. Only sessions of five minutes or longer count.")
+                Text("We compare groups with at least five sessions and two hours of focus. A pattern appears when there are at least five \(event) overall and a group’s rate is 25% or more below average.")
+            }.font(.subheadline).foregroundStyle(.secondary)
+        } header: { Text("Fewer \(event)") }
     }
 
-    private func sampleLink(title: String, summary: FocusQuality.Summary, finding: Bool = false) -> some View {
+    private func sampleLink(title: String, summary: FocusQuality.Summary, icon: String? = nil) -> some View {
         NavigationLink {
             List(summary.samples, id: \.entry.id) { sample in
                 SessionHistoryLink(entry: sample.entry, showDesktopDetails: true, openFocus: openFocus)
             }.navigationTitle(title)
         } label: {
-            VStack(alignment: .leading, spacing: 6) {
-                MetadataRow(value: summary.samples.count.formatted()) { Text(title) }
-                if finding {
-                    Text("\(rateText(summary.rate)) \(event) per hour · \(rateText(quality.current.rate)) overall")
-                        .font(.subheadline).foregroundStyle(FocusStyle.supportingText)
-                }
-            }.padding(.vertical, 3)
+            if let icon {
+                Label {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(title)
+                        Text("\(rateText(summary.rate)) per hour, \(rateText(quality.current.rate)) overall")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
+                } icon: { Image(systemName: icon).foregroundStyle(.blue) }
+            } else {
+                LabeledContent(title, value: summary.samples.count.formatted())
+            }
         }
     }
 }
@@ -179,9 +235,9 @@ private struct MoodFinding: View {
                 }.navigationTitle(group.part.title)
             } label: {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Highest mood · \(group.part.title)").font(.headline)
-                    Text("\(decimal(group.average))/10 across \(group.entries.count) sessions · \(decimal(group.overall)) overall")
-                        .font(.subheadline).foregroundStyle(FocusStyle.supportingText)
+                    Text("\(group.part.title) had the highest ratings").font(.headline)
+                    Text("\(decimal(group.average)) of 10, compared with \(decimal(group.overall)) overall")
+                        .font(.subheadline).foregroundStyle(Color.secondary)
                 }
             }
         }
@@ -200,27 +256,32 @@ struct MoodTrendView: View {
                 let day = selectedDay(in: trend)
                 Section {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Average mood · \(trend.entries.count) ratings")
-                            .font(.subheadline).foregroundStyle(FocusStyle.supportingText)
-                        Text("\(decimal(trend.average)) / 10")
-                            .font(.system(.largeTitle, design: .serif, weight: .medium))
-                        graph(trend, day: day)
-                        if let day {
-                            LabeledContent(day.id.formatted(date: .abbreviated, time: .omitted),
-                                           value: "\(decimal(day.average)) / 10")
-                                .font(.headline)
-                            Text("7-day average · \(day.count) ratings")
-                                .font(.subheadline).foregroundStyle(FocusStyle.supportingText)
+                        Text("Average mood").font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                        HStack(alignment: .firstTextBaseline, spacing: 5) {
+                            Text(decimal(trend.average)).font(.largeTitle.bold()).monospacedDigit()
+                            Text("of 10").font(.title3.weight(.medium)).foregroundStyle(.secondary)
                         }
+                        graph(trend, day: day)
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 20) { legend }
+                            VStack(alignment: .leading) { legend }
+                        }.font(.caption).foregroundStyle(.secondary)
                     }.padding(.vertical, 6)
-                } footer: {
-                    Text("Each dot is a rating. The line averages ratings from that day and the six days before it within this period. Touch the chart to inspect a day.")
+                    if let day {
+                        LabeledContent {
+                            Text(decimal(day.average)).font(.headline).monospacedDigit().foregroundStyle(.indigo)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(day.id, format: .dateTime.month().day().year())
+                                Text(day.count == 1 ? "1 rating in 7 days" : "\(day.count) ratings in 7 days")
+                                    .font(.subheadline).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
                 }
                 if trend.highest != nil {
                     Section {
                         MoodFinding(trend: trend, openFocus: openFocus)
-                    } footer: {
-                        Text("Compares times of day with five or more rated sessions lasting at least five minutes each.")
                     }
                 }
                 if let day {
@@ -241,8 +302,20 @@ struct MoodTrendView: View {
                     .listRowBackground(Color.clear)
             }
         }
+        .tint(.indigo)
         .navigationTitle("Mood trend")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    @ViewBuilder private var legend: some View {
+        HStack(spacing: 5) {
+            Circle().fill(Color.secondary.opacity(0.65)).frame(width: 7, height: 7)
+            Text("Ratings")
+        }
+        HStack(spacing: 5) {
+            Capsule().fill(.indigo).frame(width: 16, height: 3)
+            Text("7-day average")
+        }
     }
 
     private func selectedDay(in trend: MoodTrend) -> MoodTrend.Day? {
@@ -257,26 +330,28 @@ struct MoodTrendView: View {
                 if let value = entry.moodRating {
                     PointMark(x: .value("Day", entry.startedAt, unit: .day, calendar: calendar),
                               y: .value("Rating", Double(value)))
-                        .symbolSize(34).foregroundStyle(FocusStyle.slate.opacity(0.55))
+                        .symbolSize(34).foregroundStyle(Color.secondary.opacity(0.52))
                 }
             }
             ForEach(trend.days) { item in
                 LineMark(x: .value("Day", item.id, unit: .day, calendar: calendar),
                          y: .value("7-day average", item.average))
-                    .foregroundStyle(FocusStyle.metal)
+                    .foregroundStyle(.indigo)
             }
             if let day {
                 RuleMark(x: .value("Day", day.id, unit: .day, calendar: calendar))
-                    .foregroundStyle(FocusStyle.supportingText.opacity(0.45))
+                    .foregroundStyle(Color.secondary.opacity(0.45))
                 PointMark(x: .value("Day", day.id, unit: .day, calendar: calendar),
                           y: .value("7-day average", day.average))
-                    .symbolSize(62).foregroundStyle(FocusStyle.metal)
+                    .symbolSize(70).foregroundStyle(.indigo)
             }
         }
         .chartYScale(domain: 1.0...10.0)
         .chartYAxis { AxisMarks(values: [1, 4, 7, 10]) }
         .chartXAxis { AxisMarks(values: .automatic(desiredCount: 3)) }
-        .chartXSelection(value: $selection)
+        .chartXSelection(value: Binding<Date?>(get: { selection }, set: { value in
+            if let value { selection = value }
+        }))
         .frame(height: 185).padding(.vertical, 8)
         .accessibilityLabel("Mood ratings and seven-day average")
         .accessibilityIdentifier("insights.moodChart")
@@ -308,34 +383,39 @@ struct FocusHeatmap: View {
         List {
             Section {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Focus in this hour").font(.subheadline).foregroundStyle(FocusStyle.supportingText)
-                    Text(durationLabel(total)).font(.system(.largeTitle, design: .serif, weight: .medium))
+                    Text("\(calendar.weekdaySymbols[weekday]), \(hourLabel(hour))")
+                        .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                    Text(durationLabel(total)).font(.largeTitle.bold()).monospacedDigit()
                         .accessibilityIdentifier("heatmap.total")
                     grid(maximum: maximum)
-                    HStack(spacing: 5) {
-                        Text("Less")
+                    HStack(spacing: 4) {
+                        Text("0")
                         ForEach(0...4, id: \.self) { level in
-                            RoundedRectangle(cornerRadius: 3).fill(color(level)).frame(width: 16, height: 12)
+                            RoundedRectangle(cornerRadius: 3).fill(color(level)).frame(width: 18, height: 10)
                         }
-                        Text("More")
-                    }.font(.caption).foregroundStyle(FocusStyle.supportingText)
+                        Text(durationLabel(maximum))
+                    }.font(.caption).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .trailing).accessibilityHidden(true)
                 }.padding(.vertical, 6)
-                Picker("Day", selection: $weekday) {
-                    ForEach(days, id: \.self) { day in Text(calendar.weekdaySymbols[day]).tag(day) }
-                }.pickerStyle(.menu)
-                Picker("Hour", selection: $hour) {
-                    ForEach(0..<24, id: \.self) { index in Text(hourLabel(index)).tag(index) }
-                }.pickerStyle(.menu)
+                let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading))
+                    : AnyLayout(HStackLayout())
+                layout {
+                    Picker("Weekday", selection: $weekday) {
+                        ForEach(days, id: \.self) { day in Text(calendar.weekdaySymbols[day]).tag(day) }
+                    }
+                    if !typeSize.isAccessibilitySize { Spacer() }
+                    Picker("Hour", selection: $hour) {
+                        ForEach(0..<24, id: \.self) { index in Text(hourLabel(index)).tag(index) }
+                    }
+                }.pickerStyle(.menu).labelsHidden().buttonStyle(.borderless)
             } footer: {
-                Text("Tap a cell or choose a weekday and hour. Time is split across the hours it covered. Recorded pauses are excluded.")
                 if report.estimatedSessions > 0 {
-                    Text("Hourly time is estimated for \(report.estimatedSessions) sessions without recorded intervals.")
+                    Text("Hourly totals include estimates for sessions without timer intervals.")
                 }
             }
-            Section("\(calendar.weekdaySymbols[weekday]) · \(hourLabel(hour))") {
+            Section("Sessions") {
                 if total == 0 {
-                    Text("No focus time in this hour").foregroundStyle(FocusStyle.supportingText)
+                    Text("No focus time in this hour").foregroundStyle(Color.secondary)
                 } else {
                     ForEach(report.contributions(duringHour: hour, weekday: weekday)) { credit in
                         SessionHistoryLink(entry: credit.entry, creditedSeconds: credit.seconds, openFocus: openFocus)
@@ -343,19 +423,20 @@ struct FocusHeatmap: View {
                 }
             }
         }
+        .tint(.blue)
         .navigationTitle("Focus heatmap")
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    private func hourLabel(_ hour: Int) -> String {
-        var format = Date.FormatStyle.dateTime.hour().minute()
+    private func hourLabel(_ hour: Int, hourOnly: Bool = false) -> String {
+        var format = hourOnly ? Date.FormatStyle.dateTime.hour() : Date.FormatStyle.dateTime.hour().minute()
         // A fixed clock in UTC avoids missing hours on local DST transition dates.
         format.timeZone = TimeZone(secondsFromGMT: 0)!
         return Date(timeIntervalSince1970: Double(hour * 3600)).formatted(format)
     }
 
     private func color(_ level: Int) -> Color {
-        level == 0 ? Color.secondary.opacity(0.12) : FocusStyle.metal.opacity(Double(level) * 0.24)
+        level == 0 ? Color(uiColor: .tertiarySystemFill) : Color.blue.opacity(Double(level) * 0.25)
     }
 
     private func grid(maximum: Int) -> some View {
@@ -364,14 +445,14 @@ struct FocusHeatmap: View {
                 Color.clear.frame(width: 1, height: 1)
                 HStack(spacing: 0) {
                     ForEach([0, 6, 12, 18], id: \.self) { tick in
-                        Text(String(format: "%02d", tick)).frame(maxWidth: .infinity, alignment: .leading)
+                        Text(hourLabel(tick, hourOnly: true)).frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }.environment(\.layoutDirection, .leftToRight)
             }
             ForEach(days, id: \.self) { day in
                 GridRow {
                     Text(typeSize.isAccessibilitySize ? calendar.veryShortWeekdaySymbols[day] : calendar.shortWeekdaySymbols[day])
-                        .foregroundStyle(weekday == day ? FocusStyle.metal : FocusStyle.supportingText)
+                        .foregroundStyle(weekday == day ? Color.blue : Color.secondary)
                         .gridColumnAlignment(.leading)
                     GeometryReader { geometry in
                         let width = geometry.size.width / 24
@@ -382,7 +463,8 @@ struct FocusHeatmap: View {
                                 RoundedRectangle(cornerRadius: 2).fill(color(level))
                                     .overlay {
                                         if day == weekday && index == hour {
-                                            RoundedRectangle(cornerRadius: 2).strokeBorder(Color.primary, lineWidth: 2)
+                                            RoundedRectangle(cornerRadius: 3).strokeBorder(Color.primary, lineWidth: 2)
+                                                .padding(-1)
                                         }
                                     }
                                     .padding(.horizontal, 0.7).frame(width: width)

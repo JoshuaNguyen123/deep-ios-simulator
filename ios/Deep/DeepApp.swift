@@ -49,6 +49,11 @@ final class JournalStore: ObservableObject {
         var next = journal
         do {
             try edit(&next)
+            // Finalize alongside the note on both Save and Switch task, before
+            // the next session can take ownership of the shared monitor.
+            if let id = journal.active?.id, id != next.active?.id {
+                next.attachOffTaskTime(try? FocusShieldStore.ledger().snapshot(), to: id)
+            }
             guard next != journal else { return true }
             try commit(next)
             return true
@@ -256,6 +261,7 @@ struct RootView: View {
                 syncBlocking()
             }
             .onChange(of: blocking.selection) { _, _ in syncBlocking() }
+            .onChange(of: blocking.tracking) { _, _ in syncBlocking() }
             .onChange(of: blocking.enabled) { _, _ in syncBlocking() }
             .onChange(of: incomingURL) { _, _ in openPendingURL() }
             .onChange(of: notifications.openedPickupID) { _, _ in openPendingPickup() }

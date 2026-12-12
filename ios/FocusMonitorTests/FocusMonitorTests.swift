@@ -7,6 +7,26 @@ import XCTest
 #endif
 
 final class FocusMonitorTests: XCTestCase {
+    func testOffTaskCallbackInHostAppGroupIgnoresOldMonitorAndClosedSession() throws {
+        #if targetEnvironment(simulator)
+        let ledger = try FocusShieldStore.ledger()
+        let owner = OffTaskLedger.prefix + UUID().uuidString
+        try ledger.start(sessionID: "fixture", segment: .init(owner: owner, selectionID: "sample",
+                         start: Date().addingTimeInterval(-400), deadline: Date().addingTimeInterval(600)))
+        defer { try? ledger.stop(keeping: nil) }
+        let monitor = FocusMonitor()
+        monitor.eventDidReachThreshold(.init("2"), activity: DeviceActivityName(owner))
+        monitor.eventDidReachThreshold(.init("5"), activity: DeviceActivityName(OffTaskLedger.prefix + "stale"))
+        monitor.eventDidReachThreshold(.init("1"), activity: DeviceActivityName(owner))
+        XCTAssertEqual(try ledger.snapshot()?.minutes, 2)
+        try ledger.stop(keeping: "fixture")
+        monitor.eventDidReachThreshold(.init("3"), activity: DeviceActivityName(owner))
+        XCTAssertEqual(try ledger.snapshot()?.minutes, 2)
+        #else
+        throw XCTSkip("Uses a disposable simulator App Group.")
+        #endif
+    }
+
     func testMonitorRecognizesOnlyTheCurrentOwnerInTheHostAppGroup() throws {
         let lease = try FocusShieldStore.lease()
         let owner = FocusShieldStore.activityPrefix + UUID().uuidString

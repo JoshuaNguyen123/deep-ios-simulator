@@ -141,6 +141,10 @@ struct HistoryView: View {
                             let subject = subjectMatch(for: entry, term: history.term)
                             Text("\(entry.startedAt, style: .time) · \(durationLabel(entry.seconds))\(subject.map { " · " + $0 } ?? "")")
                                 .font(.subheadline).foregroundStyle(FocusStyle.supportingText)
+                            if let minutes = entry.offTaskMinutes, minutes > 0 {
+                                Label("Off task · " + offTaskLabel(minutes), systemImage: "hourglass")
+                                    .font(.subheadline).foregroundStyle(.secondary)
+                            }
                             if let note = entry.note {
                                 Text(note)
                                     .font(.callout).foregroundStyle(FocusStyle.supportingText)
@@ -340,6 +344,9 @@ private struct SessionNoteEditor: View {
                             store.change { $0.cancelPickupReminder(entryID: entry.id) }
                         }
                     }
+                }
+                if let minutes = entry.offTaskMinutes {
+                    LabeledContent("Off-task time", value: offTaskLabel(minutes))
                 }
                 if let stretches = entry.recordedStretches, stretches.count > 1 {
                     RecordedIntervals(stretches: stretches)

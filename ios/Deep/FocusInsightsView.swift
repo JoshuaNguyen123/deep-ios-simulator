@@ -90,7 +90,7 @@ struct FocusInsightsView: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
         }
-        .tint(FocusStyle.slate)
+        .tint(.blue)
         .sheet(isPresented: $choosingPeriod) { periodPicker }
         .sheet(item: $shareReport) { FocusShareView(report: $0) }
     }
@@ -120,7 +120,7 @@ struct FocusInsightsView: View {
                     }
                     Text(durationLabel(report.seconds))
                         .fixedSize(horizontal: false, vertical: true)
-                        .font(.system(.largeTitle, design: .serif, weight: .medium))
+                        .font(.largeTitle.bold()).monospacedDigit()
                         .accessibilityLabel("Focused time, \(durationLabel(report.seconds))")
                         .accessibilityIdentifier("insights.total")
                     if let previous = report.previousSeconds, previous > 0 {
@@ -337,7 +337,7 @@ private struct InsightTimeline: View {
                         y: .value(unit, Double(bucket.seconds) / (inHours ? 3600 : 60)),
                         width: .ratio(0.68))
                     .cornerRadius(2)
-                    .foregroundStyle(index == highlighted ? FocusStyle.metal : FocusStyle.slate)
+                    .foregroundStyle(index == highlighted ? Color.primary : Color.blue)
                     .accessibilityLabel(label(bucket.date, compact: false))
                     .accessibilityValue(durationLabel(bucket.seconds))
                 if index == highlighted {

@@ -1574,6 +1574,32 @@ final class FirstSessionTests: XCTestCase {
 }
 
 final class FocusAnalyticsTests: XCTestCase {
+    func testChooseTrackingWithoutChangingTimerOrRequestingPermission() throws {
+        guard #available(iOS 17.4, *) else { throw XCTSkip("Tracking needs iOS 17.4") }
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["DEEP_UI_TEST_JOURNAL"] = UUID().uuidString
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        app.buttons["App blocking"].tap()
+        let track = app.segmentedControls.buttons["Track time"]
+        XCTAssertTrue(track.waitForExistence(timeout: 8))
+        track.tap()
+        let selected = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in track.isSelected }, object: track)
+        XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 6), .completed)
+        XCTAssertTrue(app.buttons["Allow Screen Time access"].exists || app.buttons["Choose apps"].exists)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "Off-task settings"
+        shot.lifetime = .keepAlways
+        add(shot)
+        app.navigationBars["App blocking"].buttons["Done"].tap()
+        app.buttons["App blocking"].tap()
+        XCTAssertTrue(track.waitForExistence(timeout: 8))
+        XCTAssertTrue(track.isSelected)
+        app.segmentedControls.buttons["Block apps"].tap()
+        app.navigationBars["App blocking"].buttons["Done"].tap()
+    }
+
     func testExploreHeatmapQualityAndMood() throws {
         continueAfterFailure = false
         let calendar = Calendar.current
@@ -1582,11 +1608,12 @@ final class FocusAnalyticsTests: XCTestCase {
         for index in 1...6 {
             let date = try XCTUnwrap(calendar.date(byAdding: .day, value: -index, to: today))
             for hour in [9, 17] {
-                let start = try XCTUnwrap(calendar.date(bySettingHour: hour, minute: 0, second: 0, of: date))
                 let morning = hour == 9
+                let actualHour = morning ? [9, 8, 10, 9, 8, 10][index - 1] : [17, 19, 18, 17, 20, 18][index - 1]
+                let start = try XCTUnwrap(calendar.date(bySettingHour: actualHour, minute: (index % 3) * 20, second: 0, of: date))
                 sessions.append(["id": "sample-\(index)-\(hour)", "task": morning ? "Writing — First draft" : "Research — Field notes",
                                  "startedAt": Int(start.timeIntervalSince1970 * 1000),
-                                 "durationSeconds": morning ? 1800 : 3600, "interruptions": morning ? 0 : 2,
+                                 "durationSeconds": morning ? 1800 + index * 120 : 3600 + index * 240, "interruptions": morning ? 0 : 2,
                                  "mood": morning ? 9 - index % 2 : 4 + index % 3])
             }
         }

@@ -40,7 +40,7 @@ struct FocusShieldLease {
         }
     }
 
-    private func withLock(_ action: (URL) throws -> Void) throws {
+    func withLock(_ action: (URL) throws -> Void) throws {
         let file = open(directory.appendingPathComponent("focus-shield.lock").path, O_CREAT | O_RDWR, 0o600)
         guard file >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         defer { close(file) }

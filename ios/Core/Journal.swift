@@ -101,6 +101,8 @@ struct FocusEntry: Codable, Identifiable, Equatable {
     var runs: [FocusRun]? = nil
     var desktopContext: DesktopSessionContext? = nil
     var localMood: Int? = nil
+    // nil means unmeasured. Zero means Screen Time reported no full minute.
+    var offTaskMinutes: Int? = nil
 
     var verifiedRuns: [FocusRun]? {
         guard let runs, !runs.isEmpty else { return nil }
@@ -444,6 +446,12 @@ struct Journal: Codable, Equatable {
     mutating func cancelPickupReminder(entryID: String) {
         guard let index = sessions.firstIndex(where: { $0.id == entryID }) else { return }
         sessions[index].pickupAt = nil
+    }
+
+    mutating func attachOffTaskTime(_ reading: OffTaskLedger.Reading?, to sessionID: String) {
+        guard let reading, reading.sessionID == sessionID,
+              let index = sessions.lastIndex(where: { $0.id == sessionID }) else { return }
+        sessions[index].offTaskMinutes = max(0, min(reading.minutes, sessions[index].seconds / 60))
     }
 
     mutating func updateSessionNote(id: String, note: String) {
