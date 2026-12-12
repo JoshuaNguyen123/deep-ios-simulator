@@ -119,7 +119,7 @@ final class FirstSessionTests: XCTestCase {
             if both { select("Deep archive") }
             open.tap()
             let alert = app.alerts["Deep"]
-            XCTAssertTrue(alert.waitForExistence(timeout: 25))
+            XCTAssertTrue(alert.waitForExistence(timeout: 25), app.debugDescription)
             XCTAssertTrue(alert.staticTexts[receipt].exists, alert.debugDescription)
             alert.buttons["OK"].tap()
         }

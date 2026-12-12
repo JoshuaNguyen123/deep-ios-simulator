@@ -153,6 +153,8 @@ private struct SessionTimer: View {
     let focus: ActiveFocus
     let date: Date
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.verticalSizeClass) private var verticalSize
+    @EnvironmentObject private var blocking: AppBlocking
     let showClockFace: Bool
     let showHorizon: Bool
     let pickup: String?
@@ -168,10 +170,11 @@ private struct SessionTimer: View {
         let remaining = focus.remaining(at: date)
         let seconds = Int(ceil(remaining))
         let progress = focus.completedFraction(at: date)
+        let scenery = showHorizon && verticalSize != .compact && !typeSize.isAccessibilitySize
+        let hasFooter = blocking.checkingAccess || blocking.problem != nil || blocking.armedFocus == focus
         GeometryReader { viewport in
-            let landscape = viewport.size.width > viewport.size.height
-            let artHeight = showHorizon && !landscape && !typeSize.isAccessibilitySize
-                ? min(viewport.size.height * 0.39, viewport.size.width * 0.84) : 0
+            let fraction: CGFloat = showClockFace ? 0.25 : 0.39
+            let artHeight = scenery ? min(viewport.size.height * fraction, viewport.size.width * 0.84) : 0
             let diameter = min(max(0, viewport.size.width - 48), min(digits * 3, 350))
             ScrollView {
                 VStack(spacing: 0) {
@@ -185,6 +188,7 @@ private struct SessionTimer: View {
             }
             .scrollBounceBehavior(.basedOnSize)
         }
+        .ignoresSafeArea(.container, edges: scenery && !hasFooter ? .bottom : [])
     }
 
     private func controls(seconds: Int, progress: Double, diameter: CGFloat) -> some View {

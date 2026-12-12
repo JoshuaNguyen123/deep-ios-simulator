@@ -12,7 +12,6 @@ struct HistoryView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.scenePhase) private var scenePhase
     @State private var choosingFile = false
-    @State private var selection: [DesktopBackupInput] = []
     @State private var query = ""
     @State private var notesOnly = false
     @State private var showingInsights = false
@@ -91,15 +90,13 @@ struct HistoryView: View {
                 }
             }
         }
-        .sheet(isPresented: $choosingFile, onDismiss: {
-            // Present the receipt only after Files has left the screen.
-            let inputs = selection
-            selection = []
-            Task { await store.importBackups(inputs) }
-        }) {
+        .sheet(isPresented: $choosingFile) {
             BackupPicker { inputs in
-                selection = inputs
                 choosingFile = false
+                guard !inputs.isEmpty else { return }
+                // Keep the delegate's exact selection across dismissal. A separate
+                // onDismiss callback can still see the pre-presentation state.
+                Task { await store.importBackups(inputs) }
             }
         }
     }

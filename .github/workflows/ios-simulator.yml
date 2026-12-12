@@ -109,24 +109,32 @@ jobs:
             -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 240 \
             -resultBundlePath "$RUNNER_TEMP/Monitor.xcresult"
           xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Monitor.xcresult" | jq -e '.passedTests >= 1 and .failedTests == 0'
+      - name: Open single and overlapping desktop backups in Files
+        id: picker
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.appearance == 'light' && !inputs.full_length_background && !inputs.monitor_callbacks }}
+        run: |
+          bash .github/scripts/install-backup-fixtures.sh "$DEEP_TEST_DEVICE"
+          set -o pipefail
+          TEST_RUNNER_DEEP_PICKER_FIXTURES=1 xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep \
+            -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" \
+            -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 600 \
+            -only-testing:DeepUITests/FirstSessionTests/testImportFromFilesThenReopenOverlappingCopies \
+            -resultBundlePath "$RUNNER_TEMP/Picker.xcresult" 2>&1 | tee "$RUNNER_TEMP/picker.log"
+          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Picker.xcresult" | jq -e '.passedTests == 1 and .skippedTests == 0'
+      - name: Keep the document picker failure log
+        if: failure() && steps.picker.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: picker-failure
+          path: ${{ runner.temp }}/picker.log
       - name: Test focus, history and accessibility
-        if: ${{ !inputs.full_length_background && !inputs.monitor_callbacks }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.full_length_background && !inputs.monitor_callbacks }}
         run: |
           xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep \
             -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 300 -maximum-test-execution-time-allowance 360 \
             -parallel-testing-enabled NO -only-testing:DeepUITests/FirstSessionTests -skip-testing:DeepUITests/FirstSessionTests/testWidgetLinkContinuesExactSavedEntryAndProtectsRunningSession \
             -resultBundlePath "$RUNNER_TEMP/Deep.xcresult"
-      - name: Open single and overlapping desktop backups in Files
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.appearance == 'light' && !inputs.full_length_background && !inputs.monitor_callbacks }}
-        run: |
-          bash .github/scripts/install-backup-fixtures.sh "$DEEP_TEST_DEVICE"
-          TEST_RUNNER_DEEP_PICKER_FIXTURES=1 xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep \
-            -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" \
-            -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 600 \
-            -only-testing:DeepUITests/FirstSessionTests/testImportFromFilesThenReopenOverlappingCopies \
-            -resultBundlePath "$RUNNER_TEMP/Picker.xcresult"
-          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Picker.xcresult" | jq -e '.passedTests == 1 and .skippedTests == 0'
       - name: Verify the Apple planning round trip
         if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.full_length_background && !inputs.monitor_callbacks }}
         run: |
