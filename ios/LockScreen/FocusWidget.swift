@@ -8,7 +8,7 @@ private struct ActivityTime: View {
 
     var body: some View {
         if stale {
-            Text("0:00")
+            Text("Done")
         } else if let end = state.deadline {
             // A system-rendered countdown continues while the app is suspended.
             let start = end.addingTimeInterval(-Double(max(1, state.seconds)))
@@ -55,26 +55,32 @@ struct FocusWidget: Widget {
             }
             .widgetURL(FocusActivity.openFocus)
         } dynamicIsland: { context in
-            DynamicIsland {
-                DynamicIslandExpandedRegion(.leading) { Image(systemName: "timer") }
-                DynamicIslandExpandedRegion(.trailing) {
-                    ActivityTime(state: context.state, stale: context.isStale).monospacedDigit()
+            let paused = context.state.deadline == nil
+            let icon = context.isStale ? "checkmark.circle.fill" : (paused ? "pause.fill" : "timer")
+            let status: LocalizedStringKey = context.isStale ? "Ready to save" : (paused ? "Paused" : "In focus")
+            return DynamicIsland {
+                DynamicIslandExpandedRegion(.leading) {
+                    Label(status, systemImage: icon).lineLimit(1).minimumScaleFactor(0.7)
                 }
-                DynamicIslandExpandedRegion(.bottom) { Text(context.attributes.title).lineLimit(2).privacySensitive() }
+                DynamicIslandExpandedRegion(.trailing) {
+                    ActivityTime(state: context.state, stale: context.isStale)
+                        .monospacedDigit().lineLimit(1).minimumScaleFactor(0.65)
+                }
             } compactLeading: {
-                Image(systemName: context.state.deadline == nil ? "pause.fill" : "timer")
+                Image(systemName: icon).accessibilityLabel(Text(status))
             } compactTrailing: {
                 ActivityTime(state: context.state, stale: context.isStale)
-                    .monospacedDigit().frame(maxWidth: 60)
+                    .monospacedDigit().lineLimit(1).minimumScaleFactor(0.55).frame(maxWidth: 60)
             } minimal: {
-                Image(systemName: "timer")
+                Image(systemName: icon).accessibilityLabel(Text(status))
             }
             .widgetURL(FocusActivity.openFocus)
         }
     }
 
     private func displayState(_ context: ActivityViewContext<FocusActivity>) -> PickupWidgetState {
-        let title = context.attributes.title
+        // Ignore titles carried by activities created before the privacy update.
+        let title = ""
         let state = context.state
         if context.isStale { return .review(title: title) }
         if let end = state.deadline {
@@ -127,7 +133,7 @@ private struct PickupProvider: TimelineProvider {
             return PickupEntry(date: now, state: .running(title: "Review field notes",
                                                          until: now.addingTimeInterval(1065), targetSeconds: 1500))
         }
-        return PickupEntry(date: .now, state: .ready(entryID: "", title: "Revise the introduction", note: "Compare the two sources."))
+        return PickupEntry(date: .now, state: .ready(entryID: "", title: "", note: nil))
     }
 
     func getSnapshot(in context: Context, completion: @escaping (PickupEntry) -> Void) {
@@ -170,7 +176,7 @@ private struct TimerWidgetContent: View {
             FocusDisplay(state: state, layout: .compact)
                 .containerBackground(.clear, for: .widget)
         } else {
-            FocusDisplay(state: state, layout: .tile)
+            FocusDisplay(state: state, layout: .tile, allowsHomeTitle: showsBackground)
                 .foregroundStyle(showsBackground ? Color.white : Color.primary)
                 .containerBackground(for: .widget) { DisplayRidge() }
         }
@@ -191,35 +197,43 @@ private struct PickupHomeWidget: Widget {
 }
 
 private struct PickupWidgetView: View {
-    @Environment(\.widgetFamily) private var family
+    @Environment(\.showsWidgetContainerBackground) private var showsBackground
+    @Environment(\.redactionReasons) private var redaction
     let state: PickupWidgetState
 
     var body: some View {
         switch state {
         case .empty:
-            content("Deep", title: "Ready to focus", note: nil, action: "Open Deep", icon: "arrow.up.right")
-        case let .ready(_, title, note):
-            content("Pick up next", title: title, note: note, action: "Continue", icon: "play.fill")
-        case let .running(title, _, _):
-            content("In focus", title: title, note: nil, action: "Return to timer", icon: "timer")
+            content("Deep", fallback: Text("Ready to focus"), action: "Open Deep", icon: "arrow.up.right")
+        case let .ready(_, title, _):
+            content("Pick up next", title: title, fallback: Text("Last unfinished task"),
+                    action: "Continue", icon: "play.fill")
+        case let .running(title, deadline, _):
+            content("In focus", title: title, fallback: Text("Ends \(deadline, style: .time)"),
+                    action: "Return to timer", icon: "timer")
         case let .paused(title, _, _):
-            content("Paused", title: title, note: nil, action: "Return to timer", icon: "pause.fill")
+            content("Paused", title: title, fallback: Text("Focus session"),
+                    action: "Return to timer", icon: "pause.fill")
         case let .review(title):
-            content("Session complete", title: title, note: nil, action: "Review session", icon: "checkmark")
+            content("Session complete", title: title, fallback: Text("Ready to save"),
+                    action: "Review session", icon: "checkmark")
         }
     }
 
-    private func content(_ status: LocalizedStringKey, title: String, note: String?, action: LocalizedStringKey,
-                         icon: String) -> some View {
+    private func content(_ status: LocalizedStringKey, title: String = "", fallback: Text,
+                         action: LocalizedStringKey, icon: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(status).font(.caption).foregroundStyle(.secondary)
-            Text(title).font(.headline).lineLimit(2).privacySensitive()
-            if let note, !note.isEmpty {
-                Text(note).font(.caption).foregroundStyle(.secondary).lineLimit(family == .systemSmall ? 2 : 3).privacySensitive()
-            }
+            Text(status).font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.75)
+            Group {
+                if !title.isEmpty, showsBackground, !redaction.contains(.privacy) {
+                    Text(title).privacySensitive()
+                } else {
+                    fallback
+                }
+            }.font(.headline).lineLimit(2).minimumScaleFactor(0.75)
             Spacer(minLength: 2)
             Label(action, systemImage: icon).font(.caption.weight(.semibold))
-                .foregroundStyle(.tint).widgetAccentable()
+                .foregroundStyle(.tint).widgetAccentable().lineLimit(1).minimumScaleFactor(0.75)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .accessibilityElement(children: .combine)

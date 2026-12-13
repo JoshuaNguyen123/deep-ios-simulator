@@ -51,7 +51,7 @@ struct FocusScene: Hashable, Decodable {
         return result
     }
 
-    static let ridge = FocusScene(rawValue: "BlueHour", title: "Blue Hour", aspect: 1.5, crop: 0.36, category: "Mountains")
+    static let ridge = FocusScene(rawValue: "BlueHour", title: "Lake Fucino", aspect: 1200.0 / 630, crop: 0.30, artist: "Joseph Bidauld", category: "Mountains")
     static let photo = FocusScene(rawValue: "Photo", title: "My photo", aspect: 1, crop: 0.5)
 
     // Keep stable asset keys for previously saved choices. Crop is the fraction

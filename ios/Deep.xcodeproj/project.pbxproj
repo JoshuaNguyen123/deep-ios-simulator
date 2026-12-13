@@ -163,6 +163,12 @@
 		038F9FF8AD532C1702CE696D /* PrivacyInfo.xcprivacy in Resources */ = {
 			isa = PBXBuildFile; fileRef = AB81C55CD338A15281E556BA;
 		};
+		E58FA3E3535E4ABEA186B64A /* PrivacyInfo.xcprivacy in DeepLockScreen */ = {
+			isa = PBXBuildFile; fileRef = 81A8F18F741B46C5AD51D298;
+		};
+		1134F55C3D054B419739ADCD /* PrivacyInfo.xcprivacy in DeepFocusMonitor */ = {
+			isa = PBXBuildFile; fileRef = 81A8F18F741B46C5AD51D298;
+		};
 		5F2750DA367EEFA946B13A5A /* FocusMonitorTests.swift in monitor tests */ = {
 			isa = PBXBuildFile;
 			fileRef = 3F04DCCF3B9DCADD58FCA99D;
@@ -443,6 +449,9 @@
 		AB81C55CD338A15281E556BA /* PrivacyInfo.xcprivacy */ = {
 			isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>";
 		};
+		81A8F18F741B46C5AD51D298 /* Shared/PrivacyInfo.xcprivacy */ = {
+			isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>";
+		};
 		3F04DCCF3B9DCADD58FCA99D /* FocusMonitorTests.swift */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
@@ -516,6 +525,7 @@
 			children = (
 				733AA03FDD44BF8E5018A0A8,
 				26E5E6F9696C2DE4929162D3,
+				81A8F18F741B46C5AD51D298,
 			);
 			sourceTree = "<group>";
 			path = Shared;
@@ -759,6 +769,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				E58FA3E3535E4ABEA186B64A,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -766,6 +777,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				1134F55C3D054B419739ADCD,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

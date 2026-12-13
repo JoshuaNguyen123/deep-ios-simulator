@@ -7,7 +7,9 @@ struct TodayView: View {
     @EnvironmentObject private var planning: ApplePlanning
     @Environment(\.scenePhase) private var scenePhase
     @Binding var tab: AppTab
+    #if !DEEP_PERSONAL
     @State private var configuringBlocking = false
+    #endif
     @State private var adding = false
     @EnvironmentObject private var appearance: AppearanceStore
     @State private var customizing = false
@@ -194,7 +196,9 @@ struct TodayView: View {
                             .accessibilityIdentifier("today.appearance")
                     }
                     ToolbarItemGroup(placement: .topBarTrailing) {
+                        #if !DEEP_PERSONAL
                         Button { configuringBlocking = true } label: { Label("App blocking", systemImage: "shield") }
+                        #endif
                         Button { adding = true } label: {
                             Label("Add a task", systemImage: "plus")
                                 .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
@@ -214,6 +218,13 @@ struct TodayView: View {
                 }
             }
             .onDisappear { savedQuickTitle = quickTitle }
+            .onReceive(NotificationCenter.default.publisher(for: .deepJournalErased)) { _ in
+                savedQuickTitle = ""
+                quickTitle = ""
+                dismissedPickup = ""
+                daily = nil
+                calendarEvents = []
+            }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active { reloadCalendar() }
                 else if restoredTitle { savedQuickTitle = quickTitle }
@@ -225,7 +236,9 @@ struct TodayView: View {
                 if scenePhase == .active { reloadCalendar() }
             }
             .sheet(isPresented: $customizing) { AppearanceSheet(store: appearance) }
+            #if !DEEP_PERSONAL
             .sheet(isPresented: $configuringBlocking) { BlockingSettings() }
+            #endif
             .sheet(isPresented: $adding) {
                 AddTaskView(initialTitle: quickTitle, openFocus: { tab = .focus }) { quickTitle = "" }.presentationDragIndicator(.visible)
             }

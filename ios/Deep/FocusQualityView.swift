@@ -56,6 +56,7 @@ func offTaskLabel(_ minutes: Int) -> String {
     minutes > 0 ? "At least " + durationLabel(minutes * 60) : "No full minute reported"
 }
 
+#if !DEEP_PERSONAL
 private struct OffTaskSection: View {
     let report: FocusInsights
     let openFocus: () -> Void
@@ -95,6 +96,7 @@ private struct OffTaskSection: View {
         .sheet(isPresented: $settings) { BlockingSettings() }
     }
 }
+#endif
 
 struct FocusQualityView: View {
     let report: FocusInsights
@@ -103,9 +105,11 @@ struct FocusQualityView: View {
 
     var body: some View {
         List {
+            #if !DEEP_PERSONAL
             if !report.trackedEntries.isEmpty {
                 OffTaskSection(report: report, openFocus: openFocus)
             }
+            #endif
             if let phone = report.phoneQuality {
                 QualitySection(quality: phone, comparisonPeriod: comparisonPeriod, openFocus: openFocus)
             }
@@ -123,9 +127,11 @@ struct FocusQualityView: View {
             if let trend = report.moodTrend, trend.highest != nil {
                 Section("Mood") { MoodFinding(trend: trend, openFocus: openFocus) }
             }
+            #if !DEEP_PERSONAL
             if report.trackedEntries.isEmpty {
                 OffTaskSection(report: report, openFocus: openFocus)
             }
+            #endif
         }
         .tint(FocusStyle.slate)
         .navigationTitle("Focus quality")
@@ -253,19 +259,19 @@ struct MoodTrendView: View {
     let calendar: Calendar
     let openFocus: () -> Void
     @State private var selection: Date?
+    @Environment(\.dynamicTypeSize) private var typeSize
     @AppStorage("deep.moodWords") private var useWords = false
 
     var body: some View {
         List {
             Section {
-                Picker("Mood input", selection: $useWords) {
-                    Text("Numbers (1–10)").tag(false)
-                    Text("Words").tag(true)
+                if typeSize.isAccessibilitySize {
+                    moodInput.pickerStyle(.inline)
+                } else {
+                    moodInput.pickerStyle(.segmented)
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
                 }
-                .pickerStyle(.segmented)
-                .accessibilityIdentifier("insights.moodInput")
-                .listRowInsets(EdgeInsets())
-                .listRowBackground(Color.clear)
             } header: {
                 Text("Mood input")
             } footer: {
@@ -324,6 +330,14 @@ struct MoodTrendView: View {
         .tint(FocusStyle.metal)
         .navigationTitle("Mood trend")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var moodInput: some View {
+        Picker("Mood input", selection: $useWords) {
+            Text("Numbers (1–10)").tag(false)
+            Text("Words").tag(true)
+        }
+        .accessibilityIdentifier("insights.moodInput")
     }
 
     @ViewBuilder private var legend: some View {

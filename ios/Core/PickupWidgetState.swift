@@ -31,7 +31,8 @@ enum PickupWidgetState: Codable, Equatable {
 
     static func entryID(in url: URL) -> String? {
         guard url.scheme?.lowercased() == "deepfocus", url.host?.lowercased() == "continue",
-              let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
+              url.user == nil, url.password == nil, url.port == nil, url.fragment == nil,
+              url.path.isEmpty, let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
               items.count == 1, items[0].name == "entry", let id = items[0].value, !id.isEmpty else { return nil }
         return id
     }

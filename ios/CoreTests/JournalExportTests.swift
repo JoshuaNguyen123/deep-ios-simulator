@@ -62,3 +62,33 @@ final class JournalExportTests: XCTestCase {
         XCTAssertEqual(String(decoding: csv, as: UTF8.self).components(separatedBy: "\r\n").count, 2)
     }
 }
+
+final class JournalDraftFileTests: XCTestCase {
+    func testInterruptedEditsRecoverSeparatelyAndClearOnErase() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let target = directory.appendingPathComponent("recovery.json")
+        let file = JournalDraftFile(url: target)
+        XCTAssertEqual(try file.contents(), [:])
+        try file.update(["note": "First step", "reflection": "What I learned"])
+        try file.update(["note": "Second step"])
+        XCTAssertEqual(try JournalDraftFile(url: target).contents(), ["note": "Second step", "reflection": "What I learned"])
+        try file.update([:], removing: ["reflection"])
+        XCTAssertEqual(try file.contents(), ["note": "Second step"])
+        try file.clear()
+        try file.clear()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: target.path))
+    }
+
+    func testImportedIdentifiersAreKeysAndCannotBecomeFilePaths() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let target = root.appendingPathComponent("data/recovery.json")
+        let draft = JournalDraftFile(url: target)
+        try draft.update(["../sample": "Text", "other": "Keep"])
+        XCTAssertEqual(try draft.contents()["../sample"], "Text")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("sample").path))
+        try draft.update([:], removing: ["../sample", "other"])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: target.path))
+    }
+}

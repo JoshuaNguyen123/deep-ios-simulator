@@ -29,6 +29,42 @@ extension XCTestCase {
 }
 
 final class FirstSessionTests: XCTestCase {
+    func testPrivateJournalControlsKeepEraseExplicit() throws {
+        let fixture = """
+        {"version":3,"dailyItems":[],"sessions":[{"id":"sample","task":"Private reading","startedAt":1765015200000,"durationSeconds":900,"notes":"Only in Deep."}]}
+        """
+        let app = launch(backup: fixture)
+        let history = app.tabBars.buttons["History"]
+        history.tap()
+        if !app.navigationBars["History"].waitForExistence(timeout: 5) { history.tap() }
+        let privacy = app.buttons["history.privacy"]
+        XCTAssertTrue(privacy.waitForExistence(timeout: 12))
+        privacy.tap()
+        let export = app.buttons["privacy.export"]
+        XCTAssertTrue(export.waitForExistence(timeout: 10))
+        photograph(app, "Data and privacy")
+        export.tap()
+        XCTAssertTrue(app.buttons["export.json"].waitForExistence(timeout: 8))
+        app.navigationBars["Export my data"].buttons["Done"].tap()
+        XCTAssertTrue(export.waitForExistence(timeout: 8))
+        let erase = app.buttons["privacy.erase"]
+        for _ in 0..<6 where !erase.isHittable { app.swipeUp() }
+        XCTAssertTrue(erase.isHittable)
+        erase.tap()
+        let confirm = app.buttons["Erase journal permanently"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 6))
+        app.buttons["Cancel"].firstMatch.tap()
+        XCTAssertTrue(erase.waitForExistence(timeout: 6))
+        erase.tap()
+        XCTAssertTrue(confirm.waitForExistence(timeout: 6))
+        confirm.tap()
+        XCTAssertTrue(app.staticTexts["No sessions yet"].waitForExistence(timeout: 10))
+        app.terminate()
+        app.launch()
+        history.tap()
+        XCTAssertTrue(app.staticTexts["No sessions yet"].waitForExistence(timeout: 10))
+    }
+
     private func photograph(_ app: XCUIApplication, _ name: String) {
         let image = XCTAttachment(screenshot: app.screenshot())
         image.name = name

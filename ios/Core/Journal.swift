@@ -374,21 +374,26 @@ struct Journal: Codable, Equatable {
         tasks.filter { !$0.done && $0.day == day }
     }
 
-    var pickupWidgetState: PickupWidgetState {
+    // Only publish a title after explicit opt-in. Widget taps look up private
+    // notes and checklist steps in the journal after the app has opened.
+    var pickupWidgetState: PickupWidgetState { pickupWidgetState(showTitles: false) }
+
+    func pickupWidgetState(showTitles: Bool) -> PickupWidgetState {
         if let active {
+            let title = showTitles ? active.title : ""
             switch active.clock {
             case let .running(until):
-                return .running(title: active.title, until: until, targetSeconds: active.targetSeconds)
+                return .running(title: title, until: until, targetSeconds: active.targetSeconds)
             case let .paused(remaining):
-                return .paused(title: active.title, seconds: Int(ceil(remaining)), targetSeconds: active.targetSeconds)
-            case .finished: return .review(title: active.title)
+                return .paused(title: title, seconds: Int(ceil(remaining)), targetSeconds: active.targetSeconds)
+            case .finished: return .review(title: title)
             }
         }
         let openIDs = Set(tasks.lazy.filter { !$0.done }.map(\.id))
         let openEntries = sessions.lazy.filter { $0.taskID.map(openIDs.contains) == true }
         guard let entry = openEntries.first(where: { $0.id == lastUnfinishedEntryID }) ?? openEntries.max(by: { $0.endedAt < $1.endedAt }),
               let task = tasks.first(where: { $0.id == entry.taskID }) else { return .empty }
-        return .ready(entryID: entry.id, title: task.title, note: entry.note ?? task.steps.first(where: { !$0.done })?.text)
+        return .ready(entryID: entry.id, title: showTitles ? task.title : "", note: nil)
     }
 
     mutating func continueFromWidget(entryID: String, at now: Date) {
@@ -620,6 +625,10 @@ struct JournalFile {
         }
         let book = try JSONDecoder().decode(Journal.self, from: data)
         guard book.version == 1 else { throw CocoaError(.fileReadUnknown) }
+        #if os(iOS)
+        // Upgrade journals written by earlier builds without rewriting their contents.
+        try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: url.path)
+        #endif
         return book
     }
 
@@ -629,7 +638,40 @@ struct JournalFile {
 
     func store(encoded: Data) throws {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try encoded.write(to: url, options: .atomic)
+        try encoded.write(to: url, options: [.atomic, .completeFileProtection])
+    }
+}
+
+/// Short-lived text for crash recovery. Keys are dictionary entries, never filenames.
+struct JournalDraftFile {
+    let url: URL
+
+    func contents() throws -> [String: String] {
+        do { return try JSONDecoder().decode([String: String].self, from: Data(contentsOf: url)) }
+        catch CocoaError.fileReadNoSuchFile { return [:] }
+    }
+
+    func update(_ changes: [String: String], removing keys: [String] = []) throws {
+        var values = try contents()
+        for key in keys { values[key] = nil }
+        values.merge(changes) { _, new in new }
+        if values.isEmpty {
+            try clear()
+            return
+        }
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONEncoder().encode(values).write(to: url, options: [.atomic, .completeFileProtection])
+        #if os(iOS)
+        var file = url
+        var policy = URLResourceValues()
+        policy.isExcludedFromBackup = true
+        try file.setResourceValues(policy)
+        #endif
+    }
+
+    func clear() throws {
+        do { try FileManager.default.removeItem(at: url) }
+        catch CocoaError.fileNoSuchFile { }
     }
 }
 

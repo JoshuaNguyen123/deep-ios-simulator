@@ -1,5 +1,5 @@
 import Foundation
-#if os(iOS)
+#if os(iOS) && !DEEP_PERSONAL
 import DeviceActivity
 #endif
 
@@ -27,7 +27,7 @@ struct FocusShieldWindow {
         releaseWindowEnd = calendar.dateComponents(units, from: endDate.addingTimeInterval(16 * 60))
     }
 
-    #if os(iOS)
+    #if os(iOS) && !DEEP_PERSONAL
     func registration(at now: Date) -> (schedule: DeviceActivitySchedule, releasesAtStart: Bool)? {
         guard deadline > now else { return nil }
         let current = DeviceActivitySchedule(intervalStart: start, intervalEnd: end, repeats: false)

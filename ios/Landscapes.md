@@ -6,7 +6,9 @@ The three additional landscapes are public-domain paintings by Albert Bierstadt 
 - [Looking Down Yosemite Valley, California](https://commons.wikimedia.org/wiki/File:Looking_Down_Yosemite-Valley.jpg)
 - [Sunrise on the Matterhorn](https://commons.wikimedia.org/wiki/File:Sunrise_on_the_Matterhorn_MET_DT218107.jpg)
 
-The original Blue Hour image remains the default. The optional Photos picker provides only the image the user selects. Deep downsamples it to a local background, strips image metadata, and keeps it outside the journal. Choosing a built-in landscape and saving removes the stored personal image.
+The default landscape is Joseph Bidauld’s [Lake Fucino and the Abruzzi Mountains](https://www.metmuseum.org/art/collection/search/438624), ca. 1789. The [Met record](https://collectionapi.metmuseum.org/public/collection/v1/objects/438624) confirms public-domain status. The unmodified [1200 × 630 image](https://collectionapi.metmuseum.org/api/collection/v1/iiif/438624/799434/main-image) is available under [CC0](https://www.metmuseum.org/about-the-met/policies-and-documents/open-access). SHA-256 `7b81a494003cc98e254aadc8e90ddb1c20eaf491a2c0cfec0c66cda94b825f2a`. Deep retains the original asset key so existing preferences still load.
+
+The optional Photos picker provides only the image the user selects. Deep downsamples it to a local background, strips image metadata, and keeps it outside the journal. Choosing a built-in landscape and saving removes the stored personal image.
 
 ## Museum collection
 
