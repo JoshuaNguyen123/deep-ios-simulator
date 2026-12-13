@@ -1,0 +1,41 @@
+name: Verify unsigned iPhone archive
+on:
+  push:
+    branches: [deep/device-build-check]
+permissions:
+  contents: read
+jobs:
+  archive:
+    runs-on: macos-26
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile the release app for physical iPhones without signing or uploading it
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcodebuild -project ios/Deep.xcodeproj -scheme Deep -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/Build" \
+            -archivePath "$RUNNER_TEMP/Deep.xcarchive" CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" archive
+      - name: Check architectures, identifiers, versions and resources
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/Deep.xcarchive/Products/Applications/Deep.app"
+          plist=/usr/libexec/PlistBuddy
+          bundle=$("$plist" -c 'Print :CFBundleIdentifier' "$app/Info.plist")
+          for product in "$app" "$app/PlugIns/DeepLockScreen.appex" "$app/PlugIns/DeepFocusMonitor.appex"; do
+            executable=$("$plist" -c 'Print :CFBundleExecutable' "$product/Info.plist")
+            xcrun lipo -verify_arch arm64 "$product/$executable"
+            test "$("$plist" -c 'Print :MinimumOSVersion' "$product/Info.plist")" = 17.0
+            test "$("$plist" -c 'Print :DeepAppGroup' "$product/Info.plist")" = "group.$bundle"
+            plutil -lint "$product/PrivacyInfo.xcprivacy"
+            test "$("$plist" -c 'Print :NSPrivacyTracking' "$product/PrivacyInfo.xcprivacy")" = false
+            echo "Verified arm64 $executable"
+          done
+          test "$("$plist" -c 'Print :CFBundleIdentifier' "$app/PlugIns/DeepLockScreen.appex/Info.plist")" = "$bundle.LockScreen"
+          test "$("$plist" -c 'Print :CFBundleIdentifier' "$app/PlugIns/DeepFocusMonitor.appex/Info.plist")" = "$bundle.FocusMonitor"
+          test -f "$app/Assets.car"
+          test -f "$app/Landscapes/Catalog.json"
+          test "$(find "$app/Landscapes" -name '*.jpg' | wc -l | tr -d ' ')" -ge 154
+          du -sh "$app"
