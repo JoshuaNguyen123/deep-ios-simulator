@@ -10,13 +10,18 @@ struct FocusDisplay: View {
     let layout: Layout
     // A still preview freezes both the timer and the progress track at one instant.
     var snapshotDate: Date? = nil
+    // Only a Home Screen tile can ask for a title. A redacted, backgroundless
+    // or compact presentation must not reuse a Home Screen title.
+    var allowsHomeTitle = false
+    @Environment(\.redactionReasons) private var redaction
 
     static let sky = Color(red: 0.105, green: 0.108, blue: 0.10)
     static let sun = Color(red: 1, green: 0.79, blue: 0.53)
 
     private var task: String? {
+        guard layout == .tile, allowsHomeTitle, !redaction.contains(.privacy) else { return nil }
         switch state {
-        case let .running(title, _, _), let .paused(title, _, _), let .review(title): return title
+        case let .running(title, _, _), let .paused(title, _, _), let .review(title): return title.isEmpty ? nil : title
         case .ready, .empty: return nil
         }
     }
@@ -102,7 +107,12 @@ struct FocusDisplay: View {
         if let task {
             Text(task).privacySensitive()
         } else {
-            Text("Open Deep to focus")
+            switch state {
+            case let .running(_, deadline, _): Text("Ends \(deadline, style: .time)")
+            case .paused: Text("Open Deep to resume")
+            case .review: Text("Session complete")
+            case .ready, .empty: Text("Open Deep to focus")
+            }
         }
     }
 
@@ -117,7 +127,7 @@ struct FocusDisplay: View {
                     readout.font(.system(.title3, design: .rounded, weight: .semibold))
                         .monospacedDigit().lineLimit(1).minimumScaleFactor(0.55)
                 }
-                title.font(.caption).lineLimit(1)
+                title.font(.caption).lineLimit(1).minimumScaleFactor(0.75)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
@@ -126,18 +136,19 @@ struct FocusDisplay: View {
                 heading
                 readout.font(.system(size: 44, weight: .medium, design: .rounded))
                     .monospacedDigit().lineLimit(1).minimumScaleFactor(0.45)
-                title.font(.subheadline.weight(.medium)).lineLimit(2)
+                title.font(.subheadline.weight(.medium)).lineLimit(2).minimumScaleFactor(0.75)
                 Spacer(minLength: 0)
                 progress
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
         case .lockScreen, .fullScreen:
             let full = layout == .fullScreen
             VStack(alignment: .leading, spacing: 9) {
                 HStack(alignment: .center, spacing: 12) {
                     VStack(alignment: .leading, spacing: 3) {
                         heading
-                        title.font(.system(.headline, design: .serif, weight: .semibold))
+                        title.font(.headline)
                             .lineLimit(2).minimumScaleFactor(0.8)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -151,6 +162,7 @@ struct FocusDisplay: View {
             .foregroundStyle(.white)
             .padding(.horizontal, 18).padding(.vertical, 16)
             .background { DisplayRidge() }
+            .accessibilityElement(children: .combine)
         }
     }
 }

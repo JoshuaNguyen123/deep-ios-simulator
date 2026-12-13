@@ -214,6 +214,13 @@ struct TodayView: View {
                 }
             }
             .onDisappear { savedQuickTitle = quickTitle }
+            .onReceive(NotificationCenter.default.publisher(for: .deepJournalErased)) { _ in
+                savedQuickTitle = ""
+                quickTitle = ""
+                dismissedPickup = ""
+                daily = nil
+                calendarEvents = []
+            }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active { reloadCalendar() }
                 else if restoredTitle { savedQuickTitle = quickTitle }

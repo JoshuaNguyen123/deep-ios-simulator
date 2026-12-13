@@ -9,7 +9,12 @@ monitor="$app/PlugIns/DeepFocusMonitor.appex"
 widget="$app/PlugIns/DeepLockScreen.appex"
 plist=/usr/libexec/PlistBuddy
 
-plutil -lint "$app/PrivacyInfo.xcprivacy"
+for product in "$app" "$monitor" "$widget"; do
+  plutil -lint "$product/PrivacyInfo.xcprivacy"
+  test "$("$plist" -c 'Print :NSPrivacyTracking' "$product/PrivacyInfo.xcprivacy")" = false
+done
+test -f "$app/Landscapes/Catalog.json"
+test "$(find "$app/Landscapes" -name '*.jpg' | wc -l | tr -d ' ')" -ge 154
 test -x "$app/Deep"
 test -x "$monitor/DeepFocusMonitor"
 test -x "$widget/DeepLockScreen"

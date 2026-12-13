@@ -646,17 +646,22 @@ private struct TaskSessionHistory: View {
 /// A pickup note belongs to the active block, including after its window is destroyed.
 @propertyWrapper
 struct SessionNoteDraft: DynamicProperty {
-    @AppStorage private var saved: String?
+    @State private var saved: String?
+    private let storageKey: String
     @SceneStorage private var previousSceneDraft: String
 
     init(sessionID: String) {
-        _saved = AppStorage(Self.key(sessionID))
+        storageKey = Self.key(sessionID)
+        _saved = State(initialValue: DraftRecovery.string(forKey: Self.key(sessionID)))
         _previousSceneDraft = SceneStorage(wrappedValue: "", "review-note-" + sessionID)
     }
 
     var wrappedValue: String {
         get { saved ?? previousSceneDraft }
-        nonmutating set { saved = newValue }
+        nonmutating set {
+            saved = newValue
+            DraftRecovery.set(newValue, forKey: storageKey)
+        }
     }
 
     var projectedValue: Binding<String> {
@@ -667,13 +672,13 @@ struct SessionNoteDraft: DynamicProperty {
 
     func preservePreviousDraft() {
         guard !previousSceneDraft.isEmpty else { return }
-        if saved == nil { saved = previousSceneDraft }
+        if saved == nil { wrappedValue = previousSceneDraft }
         previousSceneDraft = ""
     }
 
     static func discard(sessionID: String) {
-        UserDefaults.standard.removeObject(forKey: key(sessionID))
-        UserDefaults.standard.removeObject(forKey: key("reflection." + sessionID))
+        DraftRecovery.removeObject(forKey: key(sessionID))
+        DraftRecovery.removeObject(forKey: key("reflection." + sessionID))
     }
 }
 
@@ -883,4 +888,63 @@ private struct ReviewSession: View {
             }
         }
     }
+}
+
+// Read old preference keys only for migration. JournalDraftFile uses iOS
+// complete protection and excludes these transient edits from device backups.
+enum DraftRecovery {
+    private static let prefixes = ["deep.historyNoteDraft.", "deep.reviewDraft."]
+    static let file: JournalDraftFile = {
+        var directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        #if DEBUG
+        if let id = ProcessInfo.processInfo.environment["DEEP_UI_TEST_JOURNAL"].flatMap(UUID.init(uuidString:)) {
+            directory = FileManager.default.temporaryDirectory.appendingPathComponent(id.uuidString)
+        }
+        #endif
+        return JournalDraftFile(url: directory.appendingPathComponent("Deep/recovery.json"))
+    }()
+
+    static func migrate() {
+        let defaults = UserDefaults.standard
+        let old = defaults.dictionaryRepresentation().filter { item in
+            prefixes.contains(where: { item.key.hasPrefix($0) })
+        }.compactMapValues { $0 as? String }
+        guard !old.isEmpty, let current = try? file.contents() else { return }
+        do {
+            try file.update(old.filter { current[$0.key] == nil })
+            for key in old.keys { defaults.removeObject(forKey: key) }
+        } catch { /* Retry at the next launch if the device is locked. */ }
+    }
+
+    static func string(forKey key: String) -> String? {
+        (try? file.contents()[key]) ?? UserDefaults.standard.string(forKey: key)
+    }
+
+    static func set(_ value: String, forKey key: String) {
+        do {
+            try file.update([key: value])
+            UserDefaults.standard.removeObject(forKey: key)
+        } catch {
+            // The live editor still owns the text. Don't fall back to writing it in preferences.
+            NotificationCenter.default.post(name: .deepDraftUnavailable, object: nil)
+        }
+    }
+
+    static func removeObject(forKey key: String) {
+        UserDefaults.standard.removeObject(forKey: key)
+        try? file.update([:], removing: [key])
+    }
+
+    static func erase() throws {
+        try file.clear()
+        let defaults = UserDefaults.standard
+        for key in defaults.dictionaryRepresentation().keys where prefixes.contains(where: { key.hasPrefix($0) }) {
+            defaults.removeObject(forKey: key)
+        }
+    }
+}
+
+extension Notification.Name {
+    static let deepDraftUnavailable = Notification.Name("DeepDraftUnavailable")
+    static let deepJournalErased = Notification.Name("DeepJournalErased")
 }

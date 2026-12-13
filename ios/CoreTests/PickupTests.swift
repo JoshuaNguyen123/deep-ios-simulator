@@ -18,29 +18,54 @@ final class PickupTests: XCTestCase {
         let first = try save("Write", note: "First source", in: &journal, at: now)
         let latest = try save("Write", note: "Second source", in: &journal, at: now.addingTimeInterval(10))
         journal = try JSONDecoder().decode(Journal.self, from: JSONEncoder().encode(journal))
-        XCTAssertEqual(journal.pickupWidgetState, .ready(entryID: latest.id, title: "Write", note: "Second source"))
+        XCTAssertEqual(journal.pickupWidgetState, .ready(entryID: latest.id, title: "", note: nil))
         journal.continueFromWidget(entryID: first.id, at: now)
         XCTAssertNil(journal.active)
         journal.updateSessionNote(id: latest.id, note: "Updated source")
-        XCTAssertEqual(journal.pickupWidgetState, .ready(entryID: latest.id, title: "Write", note: "Updated source"))
+        XCTAssertEqual(journal.pickupWidgetState, .ready(entryID: latest.id, title: "", note: nil))
         journal.continueFromWidget(entryID: latest.id, at: now)
         XCTAssertEqual(journal.active?.pickupEntryID, latest.id)
         XCTAssertEqual(journal.active?.taskID, latest.taskID)
         XCTAssertNil(journal.sessions.last?.pickupAt)
+        XCTAssertEqual(journal.sessions.last?.note, "Updated source")
         XCTAssertEqual(journal.sessions.first?.pickupAt, first.pickupAt)
         let active = journal.active
         journal.continueFromWidget(entryID: first.id, at: now)
         XCTAssertEqual(journal.active, active)
         journal.pauseOrResume(at: now)
-        XCTAssertEqual(journal.pickupWidgetState, .paused(title: "Write", seconds: 1500, targetSeconds: 1500))
+        XCTAssertEqual(journal.pickupWidgetState, .paused(title: "", seconds: 1500, targetSeconds: 1500))
         journal.finish(at: now)
-        XCTAssertEqual(journal.pickupWidgetState, .review(title: "Write"))
+        XCTAssertEqual(journal.pickupWidgetState, .review(title: ""))
         journal.save(sessionID: try XCTUnwrap(active?.id), note: "", markDone: true, pickupAt: now.addingTimeInterval(3600), at: now)
         XCTAssertNil(journal.sessions.last?.pickupAt)
-        XCTAssertEqual(journal.pickupWidgetState, .ready(entryID: first.id, title: "Write", note: "First source"))
+        XCTAssertEqual(journal.pickupWidgetState, .ready(entryID: first.id, title: "", note: nil))
         journal.completePlannedTask(try XCTUnwrap(first.taskID))
         XCTAssertNil(journal.sessions.first?.pickupAt)
         XCTAssertEqual(journal.pickupWidgetState, .empty)
+    }
+
+    func testPublicWidgetDataOmitsJournalTextUnlessTitlesAreRequested() throws {
+        var journal = Journal()
+        let entry = try save("Private task", note: "Private note", in: &journal, at: now)
+        journal.updateReflection(id: entry.id, text: "Personal reflection")
+        XCTAssertEqual(journal.pickupWidgetState, .ready(entryID: entry.id, title: "", note: nil))
+        XCTAssertEqual(journal.pickupWidgetState(showTitles: true), .ready(entryID: entry.id, title: "Private task", note: nil))
+        journal.continueFromWidget(entryID: entry.id, at: now)
+        XCTAssertEqual(journal.active?.title, "Private task")
+        let deadline = now.addingTimeInterval(1500)
+        XCTAssertEqual(journal.pickupWidgetState, .running(title: "", until: deadline, targetSeconds: 1500))
+        XCTAssertEqual(journal.pickupWidgetState(showTitles: true), .running(title: "Private task", until: deadline, targetSeconds: 1500))
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(journal.pickupWidgetState), as: UTF8.self).contains("Private"))
+        journal.finish(at: now)
+        XCTAssertEqual(journal.pickupWidgetState, .review(title: ""))
+    }
+
+    func testWidgetLinksRejectExtraAuthorityAndRoutingInformation() throws {
+        for raw in ["deepfocus://continue?entry=one&entry=two", "deepfocus://continue/path?entry=one",
+                    "deepfocus://guest@continue?entry=one", "deepfocus://continue:443?entry=one",
+                    "deepfocus://continue?entry=one#ignored"] {
+            XCTAssertNil(PickupWidgetState.entryID(in: try XCTUnwrap(URL(string: raw))))
+        }
     }
 
     func testCancelOrSkipReminderKeepsExactNoteAndOneSavedEntry() throws {
@@ -62,7 +87,7 @@ final class PickupTests: XCTestCase {
         let journal = try JSONDecoder().decode(Journal.self, from: Data(json.utf8))
         XCTAssertNil(journal.sessions[0].pickupAt)
         let state = journal.pickupWidgetState
-        XCTAssertEqual(state, .ready(entryID: "a&b/? #", title: "Draft", note: "Try again"))
+        XCTAssertEqual(state, .ready(entryID: "a&b/? #", title: "", note: nil))
         XCTAssertEqual(PickupWidgetState.entryID(in: state.url), journal.sessions[0].id)
         XCTAssertNil(PickupWidgetState.entryID(in: PickupWidgetState.empty.url))
         XCTAssertNil(PickupWidgetState.entryID(in: try XCTUnwrap(URL(string: "deepfocus://continue?entry="))))
@@ -77,7 +102,7 @@ final class PickupTests: XCTestCase {
         journal.finish(at: now)
         let id = try XCTUnwrap(journal.active?.id)
         journal.save(sessionID: id, note: "", markDone: false, at: now)
-        XCTAssertEqual(journal.pickupWidgetState, .ready(entryID: id, title: "Write", note: nil))
+        XCTAssertEqual(journal.pickupWidgetState, .ready(entryID: id, title: "", note: nil))
         journal.continueFromWidget(entryID: id, at: now)
         XCTAssertEqual(journal.pickup(for: try XCTUnwrap(journal.tasks.first)), "Write")
     }
@@ -123,20 +148,20 @@ final class PickupTests: XCTestCase {
         journal.addTask(title: "Write", minutes: 25, steps: [], startImmediately: true, now: now)
         let deadline = now.addingTimeInterval(1500)
         let initial = journal.pickupWidgetState
-        XCTAssertEqual(initial, .running(title: "Write", until: deadline, targetSeconds: 1500))
+        XCTAssertEqual(initial, .running(title: "", until: deadline, targetSeconds: 1500))
         XCTAssertEqual(initial.timeline(at: now).map { $0.0 }, [now, deadline])
-        XCTAssertEqual(initial.timeline(at: deadline).map { $0.1 }, [.review(title: "Write")])
+        XCTAssertEqual(initial.timeline(at: deadline).map { $0.1 }, [.review(title: "")])
         journal.pauseOrResume(at: now.addingTimeInterval(90.2))
         let paused = journal.pickupWidgetState
-        XCTAssertEqual(paused, .paused(title: "Write", seconds: 1410, targetSeconds: 1500))
+        XCTAssertEqual(paused, .paused(title: "", seconds: 1410, targetSeconds: 1500))
         XCTAssertEqual(paused.timeline(at: deadline).map { $0.1 }, [paused])
         journal.active?.extendFiveMinutes(at: deadline)
-        XCTAssertEqual(journal.pickupWidgetState, .paused(title: "Write", seconds: 1710, targetSeconds: 1800))
+        XCTAssertEqual(journal.pickupWidgetState, .paused(title: "", seconds: 1710, targetSeconds: 1800))
         journal.pauseOrResume(at: deadline)
         let resumed = journal.pickupWidgetState.timeline(at: deadline)
         XCTAssertEqual(resumed.count, 2)
         XCTAssertEqual(try XCTUnwrap(resumed.last?.0).timeIntervalSince(deadline), 1709.8, accuracy: 0.01)
-        XCTAssertEqual(resumed.last?.1, .review(title: "Write"))
+        XCTAssertEqual(resumed.last?.1, .review(title: ""))
         XCTAssertEqual(journal.pickupWidgetState.url.absoluteString, "deepfocus://focus")
     }
 

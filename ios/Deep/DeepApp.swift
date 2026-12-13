@@ -21,6 +21,7 @@ final class JournalStore: ObservableObject {
         }
         #endif
         file = JournalFile(url: directory.appendingPathComponent("Deep/journal.json"))
+        DraftRecovery.migrate()
         reload()
         #if DEBUG
         // Seed only a fresh, isolated UI-test journal through the real backup importer.
@@ -36,10 +37,11 @@ final class JournalStore: ObservableObject {
     func reload() {
         do {
             journal = try file.load()
-            publishWidget()
             loadFailed = false
+            publishWidget()
         } catch {
             loadFailed = true
+            publishWidget()
         }
     }
 
@@ -72,8 +74,10 @@ final class JournalStore: ObservableObject {
         publishWidget()
     }
 
-    private func publishWidget() {
-        if (try? PickupWidgetFile.writeIfChanged(journal.pickupWidgetState)) == true {
+    func publishWidget() {
+        let showTitles = UserDefaults.standard.bool(forKey: "deep.widgetTitles")
+        let state: PickupWidgetState = loadFailed ? .empty : journal.pickupWidgetState(showTitles: showTitles)
+        if (try? PickupWidgetFile.writeIfChanged(state)) == true {
             WidgetCenter.shared.reloadTimelines(ofKind: PickupWidgetState.kind)
             WidgetCenter.shared.reloadTimelines(ofKind: PickupWidgetState.timerKind)
         }
@@ -166,10 +170,40 @@ enum AppTab: Hashable { case today, focus, history }
 final class FocusNotificationDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate, ObservableObject {
     @Published var openedSessionID: String?
     @Published var openedPickupID: String?
+    private var privacyCover: UIView?
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        // Cover presented editors as well as the root view before iOS takes
+        // an app-switcher snapshot. No journal text is used for the cover.
+        NotificationCenter.default.addObserver(self, selector: #selector(coverWindow(_:)),
+            name: UIScene.willDeactivateNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(revealWindow(_:)),
+            name: UIScene.didActivateNotification, object: nil)
         return true
+    }
+
+    @objc private func coverWindow(_ notification: Notification) {
+        guard let scene = notification.object as? UIWindowScene, let window = scene.keyWindow,
+              window.windowLevel == .normal, privacyCover == nil else { return }
+        let cover = UIView(frame: window.bounds)
+        cover.backgroundColor = .systemBackground
+        cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        cover.isUserInteractionEnabled = false
+        cover.accessibilityElementsHidden = true
+        let emblem = UIImageView(image: UIImage(systemName: "leaf"))
+        emblem.contentMode = .scaleAspectFit
+        emblem.tintColor = .secondaryLabel
+        emblem.frame = CGRect(x: cover.bounds.midX - 20, y: cover.bounds.midY - 20, width: 40, height: 40)
+        emblem.autoresizingMask = [.flexibleLeftMargin, .flexibleRightMargin, .flexibleTopMargin, .flexibleBottomMargin]
+        cover.addSubview(emblem)
+        window.addSubview(cover)
+        privacyCover = cover
+    }
+
+    @objc private func revealWindow(_ notification: Notification) {
+        privacyCover?.removeFromSuperview()
+        privacyCover = nil
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
@@ -205,6 +239,9 @@ struct DeepApp: App {
             RootView(incomingURL: $incomingURL)
                 .environmentObject(store)
                 .environmentObject(notifications)
+                .onReceive(NotificationCenter.default.publisher(for: .deepDraftUnavailable)) { _ in
+                    store.message = "The draft couldn’t be saved for recovery. Save your changes before leaving Deep."
+                }
                 .onOpenURL { incomingURL = $0 }
         }
     }
@@ -217,6 +254,7 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Binding var incomingURL: URL?
     @AppStorage("deep.focusAlerts") private var alertsEnabled = false
+    @AppStorage("deep.widgetTitles") private var widgetTitles = false
     @State private var tab: AppTab = .today
     @State private var signals = SessionSignals()
     @ObservedObject private var screenTime = AuthorizationCenter.shared
@@ -319,6 +357,7 @@ struct RootView: View {
                 if scenePhase == .active { planning.refresh(store) }
             }
             .onChange(of: alertsEnabled) { _, _ in reconcile() }
+            .onChange(of: widgetTitles) { _, _ in store.publishWidget() }
             .onChange(of: scenePhase) { _, phase in if phase == .active {
                 reconcile()
                 planning.refresh(store)

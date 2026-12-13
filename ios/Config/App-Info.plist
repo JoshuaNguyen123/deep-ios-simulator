@@ -51,9 +51,9 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCalendarsFullAccessUsageDescription</key>
-	<string>Show upcoming events in your plan so you can choose when to focus.</string>
+	<string>Deep reads your event titles and times to show your schedule and suggest open focus periods. It does not change your calendar.</string>
 	<key>NSRemindersFullAccessUsageDescription</key>
-	<string>Sync task titles, planned dates and completion with the Reminders list you choose.</string>
+	<string>Deep reads and updates task titles, planned dates and completion status in the list you choose. New reminders link back to their tasks in Deep.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>

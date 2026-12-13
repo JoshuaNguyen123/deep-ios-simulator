@@ -253,19 +253,19 @@ struct MoodTrendView: View {
     let calendar: Calendar
     let openFocus: () -> Void
     @State private var selection: Date?
+    @Environment(\.dynamicTypeSize) private var typeSize
     @AppStorage("deep.moodWords") private var useWords = false
 
     var body: some View {
         List {
             Section {
-                Picker("Mood input", selection: $useWords) {
-                    Text("Numbers (1–10)").tag(false)
-                    Text("Words").tag(true)
+                if typeSize.isAccessibilitySize {
+                    moodInput.pickerStyle(.inline)
+                } else {
+                    moodInput.pickerStyle(.segmented)
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
                 }
-                .pickerStyle(.segmented)
-                .accessibilityIdentifier("insights.moodInput")
-                .listRowInsets(EdgeInsets())
-                .listRowBackground(Color.clear)
             } header: {
                 Text("Mood input")
             } footer: {
@@ -324,6 +324,14 @@ struct MoodTrendView: View {
         .tint(FocusStyle.metal)
         .navigationTitle("Mood trend")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var moodInput: some View {
+        Picker("Mood input", selection: $useWords) {
+            Text("Numbers (1–10)").tag(false)
+            Text("Words").tag(true)
+        }
+        .accessibilityIdentifier("insights.moodInput")
     }
 
     @ViewBuilder private var legend: some View {

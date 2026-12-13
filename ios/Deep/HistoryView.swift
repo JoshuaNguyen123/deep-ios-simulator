@@ -1,6 +1,7 @@
 import Charts
 import SwiftUI
 import UniformTypeIdentifiers
+import UserNotifications
 
 struct HistoryView: View {
     @Binding var path: [String]
@@ -16,6 +17,7 @@ struct HistoryView: View {
     @State private var notesOnly = false
     @State private var showingInsights = false
     @State private var showingExport = false
+    @State private var showingPrivacy = false
     @State private var history: HistoryResults?
 
     var body: some View {
@@ -50,6 +52,12 @@ struct HistoryView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .navigationTitle("History")
+            .onReceive(NotificationCenter.default.publisher(for: .deepJournalErased)) { _ in
+                history = nil
+                query = ""
+                notesOnly = false
+                path.removeAll()
+            }
             .onChange(of: path) { previous, next in
                 if !next.isEmpty { showingInsights = false }
                 if next.isEmpty, scenePhase == .active, let id = previous.last {
@@ -59,6 +67,7 @@ struct HistoryView: View {
             .onChange(of: isVisible) { _, visible in
                 if !visible { showingInsights = false }
             }
+            .sheet(isPresented: $showingPrivacy) { JournalPrivacyView() }
             .sheet(isPresented: $showingExport) { JournalExportView(report: nil) }
             .sheet(isPresented: $showingInsights) {
                 FocusInsightsView(entries: store.journal.sessions, tasks: store.journal.tasks, calendar: localCalendar) {
@@ -89,6 +98,11 @@ struct HistoryView: View {
                     }
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button { showingPrivacy = true } label: {
+                        Label("Data & privacy", systemImage: "hand.raised")
+                    }
+                    .accessibilityIdentifier("history.privacy")
+                    .accessibilityHint("Privacy policy, exports and journal controls")
                     if store.importing {
                         ProgressView().accessibilityLabel("Importing desktop backup")
                     } else {
@@ -247,14 +261,14 @@ enum InterruptedHistoryEdit {
     static func reflectionKey(_ id: String) -> String { "deep.historyNoteDraft.reflection." + id }
 
     static func discard(_ id: String) {
-        let defaults = UserDefaults.standard
+        let defaults = DraftRecovery.self
         defaults.removeObject(forKey: textKey(id))
         defaults.removeObject(forKey: reflectionKey(id))
         if defaults.string(forKey: entryKey) == id { defaults.removeObject(forKey: entryKey) }
     }
 
     static func entry(in journal: Journal) -> String? {
-        let defaults = UserDefaults.standard
+        let defaults = DraftRecovery.self
         guard let id = defaults.string(forKey: entryKey),
               let entry = journal.sessions.first(where: { $0.id == id }) else { return nil }
         if let draft = defaults.string(forKey: textKey(id)), draft != (entry.note ?? "") { return id }
@@ -267,7 +281,7 @@ private struct SessionNoteEditor: View {
     @EnvironmentObject private var store: JournalStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
-    // The editor owns the live text. Defaults is a recovery copy, never a
+    // The editor owns the live text. The protected file is a recovery copy, never a
     // competing source of text while the keyboard is delivering keystrokes.
     @State private var draft: String?
     @State private var reflection: String
@@ -283,8 +297,8 @@ private struct SessionNoteEditor: View {
         self.openFocus = openFocus
         self.discardsOnDisappear = discardsOnDisappear
         _mood = State(initialValue: entry.localMood)
-        _draft = State(initialValue: UserDefaults.standard.string(forKey: InterruptedHistoryEdit.textKey(entry.id)))
-        _reflection = State(initialValue: UserDefaults.standard.string(forKey: InterruptedHistoryEdit.reflectionKey(entry.id))
+        _draft = State(initialValue: DraftRecovery.string(forKey: InterruptedHistoryEdit.textKey(entry.id)))
+        _reflection = State(initialValue: DraftRecovery.string(forKey: InterruptedHistoryEdit.reflectionKey(entry.id))
                             ?? entry.reflection ?? "")
     }
 
@@ -294,11 +308,11 @@ private struct SessionNoteEditor: View {
         Binding(get: { note }, set: { text in
             if text == (entry.note ?? "") {
                 draft = nil
-                UserDefaults.standard.removeObject(forKey: InterruptedHistoryEdit.textKey(entry.id))
+                DraftRecovery.removeObject(forKey: InterruptedHistoryEdit.textKey(entry.id))
                 if reflection == (entry.reflection ?? "") { clearDraft() }
             } else {
                 draft = text
-                let defaults = UserDefaults.standard
+                let defaults = DraftRecovery.self
                 defaults.set(text, forKey: InterruptedHistoryEdit.textKey(entry.id))
                 if defaults.string(forKey: InterruptedHistoryEdit.entryKey) != entry.id {
                     defaults.set(entry.id, forKey: InterruptedHistoryEdit.entryKey)
@@ -323,7 +337,7 @@ private struct SessionNoteEditor: View {
                         .frame(minHeight: 44, alignment: .leading)
                         .accessibilityIdentifier("history.reflection")
                         .onChange(of: reflection) { _, text in
-                            let defaults = UserDefaults.standard
+                            let defaults = DraftRecovery.self
                             if text == (entry.reflection ?? "") {
                                 defaults.removeObject(forKey: InterruptedHistoryEdit.reflectionKey(entry.id))
                                 if draft == nil { clearDraft() }
@@ -687,6 +701,96 @@ private struct BackupPicker: UIViewControllerRepresentable {
 
         func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
             completion([])
+        }
+    }
+}
+
+private struct JournalPrivacyView: View {
+    @EnvironmentObject private var store: JournalStore
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage("deep.widgetTitles") private var showWidgetTitles = false
+    @State private var exporting = false
+    @State private var confirmingErase = false
+    @State private var eraseError = false
+
+    private var canErase: Bool {
+        store.journal.active == nil && !store.importing && !store.loadFailed
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Button { exporting = true } label: {
+                        InsightActionLabel("Export my data", symbol: "square.and.arrow.up")
+                    }
+                    .accessibilityIdentifier("privacy.export")
+                    Toggle("Show task names in Home Screen widgets", isOn: $showWidgetTitles)
+                        .accessibilityIdentifier("privacy.widgetTitles")
+                } footer: {
+                    Text("Names are hidden by default. Anyone who can see a widget may see a name if you enable this. Notes and reflections stay out of widgets.")
+                }
+                Section {
+                    Text("Deep works without an account. The developer does not collect, sell or track your activity. Your journal, ratings and drafts are stored on this iPhone. Your device backup settings may include app data.")
+                    Text("Focus summaries, growth and mood trends are calculated on your device. Deep doesn’t send them to a server or an AI service.")
+                } header: {
+                    Text("Privacy policy")
+                }
+                Section("Optional connections") {
+                    Text("Calendar shows upcoming events in Plan. Reminders can sync task titles, dates, completion and a link to the task with a list you choose. That list’s account and anyone it’s shared with may see those changes.")
+                    Text("Screen Time can restrict chosen apps during focus and record time away. Deep stores the selection on this device. You can stop blocking or clear the selection in App blocking.")
+                    Text("Notifications give generic reminders. Live Activities can show timer status on the Lock Screen and paired Apple Watch. Manage permissions in iOS Settings.")
+                    Text("If you choose a background photo, Deep keeps a resized copy. Choose a built-in landscape and tap Done to remove the copy.")
+                    Link(destination: URL(string: UIApplication.openSettingsURLString)!) {
+                        InsightActionLabel("Open iPhone Settings", symbol: "gear")
+                    }
+                }
+                Section("Copies and sharing") {
+                    Text("An imported backup adds entries to this journal. Exports contain private text. If you choose a cloud drive or share a file, that service or recipient gets the copy you send.")
+                }
+                Section {
+                    Button("Erase journal", role: .destructive) { confirmingErase = true }
+                        .disabled(!canErase)
+                        .accessibilityIdentifier("privacy.erase")
+                } header: {
+                    Text("Retention and deletion")
+                } footer: {
+                    Text("Your journal stays until you erase it or delete Deep. Erasing clears tasks, sessions, drafts and reminders scheduled by Deep, and disconnects Calendar and Reminders. It leaves appearance settings, your original photos, Apple Reminders, backups and exported files alone. Finish or discard an active session first.")
+                }
+            }
+            .navigationTitle("Data & privacy")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+            .sheet(isPresented: $exporting) { JournalExportView(report: nil) }
+            .confirmationDialog("Erase this iPhone’s journal?", isPresented: $confirmingErase, titleVisibility: .visible) {
+                Button("Erase journal permanently", role: .destructive) { eraseJournal() }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("All tasks, sessions, notes, reflections and ratings in Deep will be lost. You can export a copy before erasing. This can’t be undone.")
+            }
+            .alert("Couldn’t finish erasing", isPresented: $eraseError) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("Some local data may remain. Unlock your device and try erasing again.")
+            }
+        }
+    }
+
+    private func eraseJournal() {
+        guard canErase else { return }
+        guard store.change({ $0 = Journal() }) else { eraseError = true; return }
+        showWidgetTitles = false
+        UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
+        UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+        NotificationCenter.default.post(name: .deepJournalErased, object: nil)
+        do {
+            try DraftRecovery.erase()
+            try FocusShieldStore.ledger().stop(keeping: nil)
+            dismiss()
+        } catch {
+            eraseError = true
         }
     }
 }
