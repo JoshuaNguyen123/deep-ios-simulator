@@ -43,6 +43,13 @@ final class FirstSessionTests: XCTestCase {
         let export = app.buttons["privacy.export"]
         XCTAssertTrue(export.waitForExistence(timeout: 10))
         photograph(app, "Data and privacy")
+        let recovery = app.buttons["privacy.restore"]
+        XCTAssertTrue(recovery.waitForExistence(timeout: 5))
+        recovery.tap()
+        XCTAssertTrue(app.buttons["restore.choose"].waitForExistence(timeout: 8))
+        photograph(app, "Restore from file")
+        app.navigationBars["Restore from file"].buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(export.waitForExistence(timeout: 6))
         export.tap()
         XCTAssertTrue(app.buttons["export.json"].waitForExistence(timeout: 8))
         app.navigationBars["Export my data"].buttons["Done"].tap()
@@ -51,9 +58,14 @@ final class FirstSessionTests: XCTestCase {
         for _ in 0..<6 where !erase.isHittable { app.swipeUp() }
         XCTAssertTrue(erase.isHittable)
         erase.tap()
-        let confirm = app.buttons["Erase journal permanently"].firstMatch
+        let alert = app.alerts.firstMatch
+        let confirm = alert.buttons["Erase journal permanently"].firstMatch
         XCTAssertTrue(confirm.waitForExistence(timeout: 6))
-        app.buttons["Cancel"].firstMatch.tap()
+        let cancel = alert.buttons["Cancel"].firstMatch
+        XCTAssertTrue(cancel.isHittable)
+        photograph(app, "Confirm erasure")
+        cancel.tap()
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 6))
         XCTAssertTrue(erase.waitForExistence(timeout: 6))
         erase.tap()
         XCTAssertTrue(confirm.waitForExistence(timeout: 6))

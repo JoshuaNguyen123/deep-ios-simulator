@@ -8,7 +8,7 @@ extension FocusEntry {
 
     // A gap between verified stretches is a pause followed by a resume.
     // Unrecorded time in legacy entries is never treated as an interruption.
-    var resumedPauses: Int? { recordedStretches.map { $0.count - 1 } }
+    var resumedPauses: Int? { recordedStretches.map { $0.count - 1 } ?? importedPauseCount }
 }
 
 enum DayPart: Int, CaseIterable {

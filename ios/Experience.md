@@ -34,11 +34,19 @@ Use the package tests for time boundaries, sparse data, note persistence, select
 
 Manually verify VoiceOver order and adjustment, Switch Control, Reduce Motion, Increase Contrast, haptics and real Screen Time delivery on signed hardware. Check energy use with Instruments over a full session. Screenshots cannot certify those properties or measure retention.
 
+## Keeping a journal private
+
+Open **History → Data & privacy** for the privacy policy, title visibility, file export and journal deletion. Export all dates as JSON or save sessions as CSV. Both files contain readable personal data. Choose **Restore from file** on the privacy screen and select a full Deep for iPhone JSON backup to replace the local journal after review. A restored timer is paused at the export time. A full restore clears recovery drafts and notification schedules, and disconnects Calendar and Reminders. Reconnect them by choice. A sessions CSV adds missing sessions and leaves existing tasks and history in place. Use the separate desktop import to merge desktop backups. Finish or discard any active timer before erasing the journal. Erasure disconnects planning accounts, cancels scheduled Deep reminders, and clears saved tasks, entries and drafts. It leaves original Apple Reminders, device backups and previously exported files. Save a built-in landscape to remove a selected photo. Clear any Screen Time selection separately in App blocking.
+
 ## Following a session away from Deep
+
+These interfaces belong to the full native app. The [Personal Team build](Personal/README.md) includes local alerts and omits the extensions.
+
+- **Home Screen** — Add the small or medium **Pick up where you left off** widget. It offers a shortcut to the most recent unfinished task or the current timer. The small **Focus timer** widget opens the timer without starting a new one.
 
 - **Lock Screen** — Allow Live Activities for Deep, then start a session on the iPhone. The live countdown appears automatically when iOS allows it. For a pinned rectangular timer, customize the Lock Screen and choose Deep › Focus timer.
 - **StandBy** — With StandBy enabled, charge the locked iPhone on its side. In the widget view, touch and hold a stack, then add Deep › Focus timer. The same small widget works on the Home Screen. iOS can also expand the active Live Activity in StandBy.
 - **Apple Watch** — On a watchOS 11 or newer Watch paired to an iPhone running iOS 18 or newer, allow Live Activities in the Smart Stack settings. Open the Smart Stack during an iPhone session. The compact view mirrors the iPhone timer. Controls remain on iPhone. No separate Watch app is needed.
-- **Privacy and timing** — Task titles use the system’s sensitive content treatment. The timer widget never shows pickup notes. Tapping the pinned timer opens the current session or Today without starting work. iOS schedules widget refreshes, so a state change can take a moment to arrive. The running countdown uses a deadline and a system timer. It needs no per-second background updates.
+- **Privacy and timing** — Task titles are hidden by default. Home Screen names require opt-in and use the system’s sensitive content treatment. Notes, reflections and ratings are excluded from widget snapshots. Live Activities, Lock Screen timers and notification text use generic labels. Tapping the pinned timer opens the current session or Today without starting work. iOS schedules widget refreshes, so a state change can take a moment to arrive. The running countdown uses a deadline and a system timer. It needs no per-second background updates.
 
 The display layout tests render the SwiftUI views with example times. Validate actual presentation on locked and charging hardware and a paired Watch. Check foreground and background expiry, pausing, resuming, adding five minutes, saving, privacy redaction and StandBy night mode. Include a session over one hour and a long title.

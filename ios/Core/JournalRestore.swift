@@ -1,0 +1,188 @@
+import Foundation
+
+enum RecoveryIssue: LocalizedError {
+    case invalid, busy, changed, empty
+    var errorDescription: String? {
+        switch self {
+        case .invalid: return "Choose a full journal JSON exported from Deep for iPhone or a Deep sessions CSV."
+        case .busy: return "Finish or discard the current timer and wait for any import to finish."
+        case .changed: return "Your journal changed. Choose the file again to review the latest counts."
+        case .empty: return "There are no tasks or sessions to restore."
+        }
+    }
+}
+
+/// A validated proposal. No write occurs until the exact preview is confirmed.
+struct JournalRecovery {
+    let original: Journal
+    let result: Journal
+    let exportedAt: Date?
+    let skipped: Int
+    var replaces: Bool { exportedAt != nil }
+    var sessionCount: Int { result.sessions.count - (replaces ? 0 : original.sessions.count) }
+
+    func apply(to journal: inout Journal) throws {
+        guard journal == original else { throw RecoveryIssue.changed }
+        journal = result
+    }
+
+    static func valid(_ date: Date) -> Bool {
+        date.timeIntervalSince1970.isFinite && date >= .distantPast && date <= .distantFuture
+    }
+
+    private struct File: Decodable {
+        let format: String
+        let version: Int
+        let timestampUnit: String
+        let exportedAt: Date
+        let journal: Journal
+    }
+
+    init(_ data: Data, current: Journal) throws {
+        guard current.active == nil else { throw RecoveryIssue.busy }
+        guard data.count <= DesktopBackupInput.byteLimit else { throw BackupError.tooLarge }
+        guard let text = String(data: data, encoding: .utf8) else { throw RecoveryIssue.invalid }
+        original = current
+        let stripped = text.drop(while: { $0 == "\u{FEFF}" || $0.isWhitespace })
+        if stripped.first == "{" {
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .millisecondsSince1970
+            guard let file = try? decoder.decode(File.self, from: Data(stripped.utf8)),
+                  file.format == "Deep Journal", file.version == 1, file.journal.version == 1,
+                  file.timestampUnit == "milliseconds since 1970 UTC", Self.valid(file.exportedAt)
+            else { throw RecoveryIssue.invalid }
+            var next = file.journal
+            guard !next.tasks.isEmpty || !next.sessions.isEmpty else { throw RecoveryIssue.empty }
+            let taskIDs = Set(next.tasks.map(\.id))
+            let sessionIDs = Set(next.sessions.map(\.id))
+            guard taskIDs.count == next.tasks.count, sessionIDs.count == next.sessions.count,
+                  next.tasks.count + next.sessions.count <= 100_000,
+                  next.tasks.allSatisfy({ !$0.id.isEmpty && !$0.title.isEmpty && (1...720).contains($0.minutes) }),
+                  next.sessions.allSatisfy(Self.validEntry),
+                  next.windowTrial.map({ (0..<24).contains($0.hour) && Self.valid($0.firstDay) }) ?? true
+            else { throw RecoveryIssue.invalid }
+            if var active = next.active {
+                guard !active.id.isEmpty, !sessionIDs.contains(active.id),
+                      next.tasks.contains(where: { $0.id == active.taskID && !$0.done })
+                else { throw RecoveryIssue.invalid }
+                try active.freezeForRestore(at: file.exportedAt)
+                next.active = active
+            }
+            // An imported document cannot grant access to a list or schedule alerts.
+            next.calendarEnabled = nil
+            next.reminders = nil
+            for i in next.sessions.indices { next.sessions[i].pickupAt = nil }
+            result = next
+            exportedAt = file.exportedAt
+            skipped = 0
+        } else {
+            var next = current
+            let entries = try Self.sessionsCSV(stripped)
+            guard !entries.isEmpty else { throw RecoveryIssue.empty }
+            var seen = Set(current.sessions.map(SessionKey.init))
+            let additions = entries.filter { seen.insert(SessionKey($0)).inserted }
+            if !additions.isEmpty {
+                next.sessions.append(contentsOf: additions)
+                next.sessions.sort { $0.startedAt > $1.startedAt }
+            }
+            result = next
+            exportedAt = nil
+            skipped = entries.count - additions.count
+        }
+    }
+
+    private static func validEntry(_ e: FocusEntry) -> Bool {
+        !e.id.isEmpty && valid(e.startedAt) && valid(e.endedAt) && e.endedAt >= e.startedAt &&
+        (0...31_622_400).contains(e.seconds) &&
+        (e.targetSeconds.map { (1...31_622_400).contains($0) } ?? true) &&
+        (e.localMood.map { (1...10).contains($0) } ?? true) &&
+        (e.desktopContext?.mood.map { (1...10).contains($0) } ?? true) &&
+        (e.desktopContext?.interruptions.map { (0...1_000_000).contains($0) } ?? true) &&
+        (e.offTaskMinutes.map { (0...527_040).contains($0) } ?? true) &&
+        (e.importedPauseCount.map { (0...1_000_000).contains($0) } ?? true) &&
+        (e.runs?.allSatisfy { valid($0.start) && valid($0.end) && $0.start <= $0.end } ?? true)
+    }
+
+    private struct SessionKey: Hashable {
+        let firstMillisecond: Int64
+        let seconds: Int
+        let subject, task: String
+        init(_ entry: FocusEntry) {
+            firstMillisecond = Int64((entry.startedAt.timeIntervalSince1970 * 1000).rounded())
+            seconds = entry.seconds
+            subject = entry.insightSubject ?? ""
+            task = FocusEntry.taskHeading(for: entry.title).task
+        }
+    }
+
+    private static func sessionsCSV(_ source: Substring) throws -> [FocusEntry] {
+        let header = "Started UTC,Ended UTC,Task,Subject,Seconds,Target seconds,Mood (1-10),Reflection,Next step,Pauses,Interruptions,Off-task minutes"
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        func number(_ value: String) throws -> Int? {
+            if value.isEmpty { return nil }
+            guard let n = Int(value), n >= 0 else { throw RecoveryIssue.invalid }
+            return n
+        }
+        func string(_ value: String) -> String {
+            if value.first == "'", let first = value.dropFirst().first(where: { !$0.isWhitespace && $0 != "\u{FEFF}" }),
+               "=+-@＝＋－＠".contains(first) { return String(value.dropFirst()) }
+            return value
+        }
+        var entries: [FocusEntry] = [], fields: [String] = []
+        var field = "", quoted = false, closed = false, foundHeader = false
+        func endRow() throws {
+            fields.append(field)
+            defer { fields.removeAll(keepingCapacity: true); field = ""; closed = false }
+            if fields == [""] { return }
+            guard fields.count == 12 else { throw RecoveryIssue.invalid }
+            if !foundHeader {
+                guard fields.joined(separator: ",") == header else { throw RecoveryIssue.invalid }
+                foundHeader = true
+                return
+            }
+            guard let start = formatter.date(from: fields[0]), let duration = try number(fields[4]),
+                  duration <= 31_622_400, entries.count < 100_000 else { throw RecoveryIssue.invalid }
+            let finish = fields[1].isEmpty ? start.addingTimeInterval(Double(duration)) : formatter.date(from: fields[1])
+            guard let finish else { throw RecoveryIssue.invalid }
+            let task = string(fields[2]), subject = string(fields[3])
+            let interruptions = try number(fields[10])
+            let entry = FocusEntry(id: UUID().uuidString, taskID: nil,
+                title: subject.isEmpty ? task : subject + " — " + task,
+                startedAt: start, endedAt: finish, seconds: duration,
+                note: fields[8].isEmpty ? nil : string(fields[8]), targetSeconds: try number(fields[5]),
+                subject: subject.isEmpty ? nil : subject,
+                desktopContext: interruptions.map { DesktopSessionContext(interruptions: $0) },
+                localMood: try number(fields[6]), reflection: fields[7].isEmpty ? nil : string(fields[7]),
+                offTaskMinutes: try number(fields[11]), importedPauseCount: try number(fields[9]))
+            guard validEntry(entry) else { throw RecoveryIssue.invalid }
+            entries.append(entry)
+        }
+        var index = source.startIndex
+        while index < source.endIndex {
+            let c = source[index]
+            source.formIndex(after: &index)
+            if quoted {
+                if c != "\"" { field.append(c) }
+                else if index < source.endIndex && source[index] == "\"" {
+                    field.append(c)
+                    source.formIndex(after: &index)
+                } else { quoted = false; closed = true }
+            } else if c == "," {
+                guard fields.count < 11 else { throw RecoveryIssue.invalid }
+                fields.append(field); field = ""; closed = false
+            } else if c == "\n" || c == "\r\n" || c == "\r" {
+                try endRow()
+            } else if c == "\"" && field.isEmpty && !closed {
+                quoted = true
+            } else {
+                guard !closed && c != "\"" else { throw RecoveryIssue.invalid }
+                field.append(c)
+            }
+        }
+        guard !quoted else { throw RecoveryIssue.invalid }
+        if !field.isEmpty || !fields.isEmpty || closed { try endRow() }
+        guard foundHeader else { throw RecoveryIssue.invalid }
+        return entries
+    }
+}

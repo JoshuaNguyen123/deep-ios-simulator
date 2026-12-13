@@ -286,7 +286,7 @@ struct JournalExportView: View {
                 } header: {
                     Text("All dates")
                 } footer: {
-                    Text("Both files include notes, reflections and mood ratings in plain text. Choose On My iPhone in Files to keep your copy on this device.")
+                    Text("Both files include private text. Choose On My iPhone to keep your copy here. Restore a full journal or add sessions from CSV in History → Data & privacy.")
                 }
                 if let report, report.sessions > 0 {
                     Section {

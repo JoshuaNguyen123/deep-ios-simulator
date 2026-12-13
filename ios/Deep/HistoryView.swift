@@ -727,6 +727,12 @@ private struct JournalPrivacyView: View {
                         InsightActionLabel("Export my data", symbol: "square.and.arrow.up")
                     }
                     .accessibilityIdentifier("privacy.export")
+                    NavigationLink {
+                        JournalRestoreView()
+                    } label: {
+                        InsightActionLabel("Restore from file", symbol: "arrow.down.doc")
+                    }
+                    .accessibilityIdentifier("privacy.restore")
                     #if !DEEP_PERSONAL
                     Toggle("Show task names in Home Screen widgets", isOn: $showWidgetTitles)
                         .accessibilityIdentifier("privacy.widgetTitles")
@@ -756,7 +762,7 @@ private struct JournalPrivacyView: View {
                     }
                 }
                 Section("Copies and sharing") {
-                    Text("An imported backup adds entries to this journal. Exports contain private text. If you choose a cloud drive or share a file, that service or recipient gets the copy you send.")
+                    Text("A full journal restore replaces local entries. Restoring a CSV adds missing sessions. Exports contain private text. If you choose a cloud drive or share a file, that service or recipient gets the copy you send.")
                 }
                 Section {
                     Button("Erase journal", role: .destructive) { confirmingErase = true }
@@ -774,7 +780,7 @@ private struct JournalPrivacyView: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
             .sheet(isPresented: $exporting) { JournalExportView(report: nil) }
-            .confirmationDialog("Erase this iPhone’s journal?", isPresented: $confirmingErase, titleVisibility: .visible) {
+            .alert("Erase this iPhone’s journal?", isPresented: $confirmingErase) {
                 Button("Erase journal permanently", role: .destructive) { eraseJournal() }
                 Button("Cancel", role: .cancel) {}
             } message: {
@@ -806,5 +812,136 @@ private struct JournalPrivacyView: View {
         } catch {
             eraseError = true
         }
+    }
+}
+
+private struct JournalRestoreView: View {
+    @EnvironmentObject private var store: JournalStore
+    @State private var choosing = false
+    @State private var reading = false
+    @State private var review: JournalRecovery?
+    @State private var confirming = false
+    @State private var status: String?
+
+    private var blocked: Bool {
+        store.journal.active != nil || store.importing || store.loadFailed
+    }
+
+    var body: some View {
+        List {
+            Section {
+                Button { choosing = true } label: {
+                    InsightActionLabel("Choose file", symbol: "folder")
+                }
+                .accessibilityIdentifier("restore.choose")
+                .disabled(reading || blocked)
+                if reading { ProgressView("Checking file") }
+            } footer: {
+                if blocked {
+                    Text("Finish or discard the timer and wait for any import to finish.")
+                } else {
+                    Text("Choose an iPhone journal JSON to replace your journal, or a Deep sessions CSV to add missing sessions. You can check the file before saving.")
+                }
+            }
+            if let review {
+                Section("Review restore") {
+                    if let date = review.exportedAt {
+                        LabeledContent("Exported", value: date.formatted(date: .abbreviated, time: .shortened))
+                        LabeledContent("Tasks", value: String(review.result.tasks.count))
+                    } else {
+                        LabeledContent("Duplicates skipped", value: String(review.skipped))
+                    }
+                    LabeledContent(review.replaces ? "Sessions" : "New sessions", value: String(review.sessionCount))
+                    if review.result.active != nil {
+                        Text("An unfinished timer returns paused. A finished session will be ready for review.")
+                    }
+                }
+                Section {
+                    if review.replaces {
+                        Button("Replace journal", role: .destructive) { confirming = true }
+                            .accessibilityIdentifier("restore.replace")
+                    } else if review.sessionCount > 0 {
+                        Button("Add sessions") { confirming = true }
+                            .accessibilityIdentifier("restore.add")
+                    } else {
+                        Text("All sessions are already here.")
+                    }
+                    Button("Cancel", role: .cancel) { self.review = nil }
+                } footer: {
+                    if review.replaces {
+                        Text("This replaces \(review.original.tasks.count) tasks and \(review.original.sessions.count) sessions, clears drafts and scheduled alerts, and disconnects Calendar and Reminders. Export a copy of your current journal first if you want to keep it.")
+                    } else {
+                        Text("CSV keeps existing tasks and sessions. Checklists, timer state and task links require a full journal.")
+                    }
+                }
+                .disabled(blocked || reading)
+            }
+            if let status {
+                Section { Text(status).accessibilityIdentifier("restore.status") }
+            }
+        }
+        .navigationTitle("Restore from file")
+        .navigationBarTitleDisplayMode(.inline)
+        .fileImporter(isPresented: $choosing, allowedContentTypes: [.json, .commaSeparatedText]) { selection in
+            do {
+                let input = DesktopBackupInput.document(try selection.get())
+                prepare(input)
+            } catch {
+                if (error as? CocoaError)?.code != .userCancelled {
+                    status = "Couldn’t read the file. Your journal is unchanged."
+                }
+            }
+        }
+        .alert(review?.replaces == true ? "Replace this journal?" : "Add these sessions?",
+               isPresented: $confirming) {
+            Button("Cancel", role: .cancel) {}
+            if review?.replaces == true {
+                Button("Replace journal", role: .destructive) { restore() }
+            } else {
+                Button("Add sessions") { restore() }
+            }
+        } message: {
+            Text(review?.replaces == true ? "Only the tasks and history in this file will remain. This cannot be undone." : "Your existing journal will be kept.")
+        }
+    }
+
+    private func prepare(_ input: DesktopBackupInput) {
+        guard !blocked, !reading else { return }
+        let original = store.journal
+        review = nil
+        status = nil
+        reading = true
+        Task { @MainActor in
+            defer { reading = false }
+            do {
+                let candidate = try await Task.detached(priority: .userInitiated) {
+                    try JournalRecovery(input.read(), current: original)
+                }.value
+                guard store.journal == original else { throw RecoveryIssue.changed }
+                review = candidate
+            } catch {
+                status = error.localizedDescription
+            }
+        }
+    }
+
+    private func restore() {
+        guard let review, !blocked, !reading else { return }
+        self.review = nil
+        guard review.original == store.journal else { status = RecoveryIssue.changed.localizedDescription; return }
+        guard store.change({ try review.apply(to: &$0) }) else {
+            status = "Couldn’t save the file. Your journal is unchanged."
+            return
+        }
+        if review.replaces {
+            UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
+            UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+            NotificationCenter.default.post(name: .deepJournalErased, object: nil)
+            do { try DraftRecovery.erase() } catch {
+                status = "Journal restored. Some old drafts could not be cleared."
+                return
+            }
+        }
+        status = review.replaces ? "Journal restored." : "Added \(review.sessionCount) sessions."
     }
 }
