@@ -14,8 +14,8 @@ struct AddTaskView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.colorScheme) private var appearance
     @State private var subject = ""
-    @State private var recentSubjects = [String]()
-    @State private var enteringSubject = false
+    @State private var hasSubjects = false
+    @State private var choosingSubject = false
     @State private var checklistOpen = false
     @State private var customDuration = false
     @FocusState private var field: Field?
@@ -74,16 +74,13 @@ struct AddTaskView: View {
                 SessionLengthSheet(currentMinutes: minutes, apply: chooseDuration)
                     .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
             }
+            .sheet(isPresented: $choosingSubject, onDismiss: { if title.isEmpty { field = .name } }) {
+                SubjectChooser(selection: $subject, journal: store.journal)
+                    .presentationDetents([.fraction(0.72), .large]).presentationDragIndicator(.visible)
+            }
             .onAppear {
-                var seen = Set<String>()
-                var names = [String]()
-                for entry in store.journal.sessions.reversed() {
-                    if let name = entry.insightSubject, name.utf16.count <= 48, seen.insert(name.lowercased()).inserted {
-                        names.append(name)
-                        if names.count == 5 { break }
-                    }
-                }
-                recentSubjects = names
+                hasSubjects = store.journal.tasks.reversed().contains { FocusEntry.subject(in: $0.title) != nil }
+                    || store.journal.sessions.reversed().contains { $0.insightSubject != nil }
                 field = .name
             }
         }
@@ -188,31 +185,32 @@ struct AddTaskView: View {
     }
 
     @ViewBuilder private var subjectControl: some View {
-        if enteringSubject || recentSubjects.isEmpty {
+        if !hasSubjects {
             HStack(spacing: 5) {
                 Image(systemName: "number").accessibilityHidden(true)
                 TextField("Subject", text: $subject, prompt: Text("Subject").foregroundColor(FocusStyle.supportingText))
                     .focused($field, equals: .subject)
                     .submitLabel(.done).autocorrectionDisabled()
                     .accessibilityIdentifier("task.subject")
-                    .onAppear { if enteringSubject { field = .subject } }
-                    .onSubmit { enteringSubject = false; field = .name }
+                    .onSubmit { field = .name }
             }
             .frame(minHeight: 44).contentShape(Rectangle())
             .onTapGesture { field = .subject }
         } else {
-            Menu {
-                ForEach(recentSubjects, id: \.self) { name in
-                    Button(name) { subject = name }
-                }
-                Button("New subject…", systemImage: "plus") { enteringSubject = true }
-                if !subject.isEmpty {
-                    Button("Clear subject", systemImage: "xmark") { subject = "" }
-                }
+            Button {
+                field = nil
+                choosingSubject = true
             } label: {
-                Label(subject.isEmpty ? "Subject" : subject, systemImage: "number")
-                    .lineLimit(1).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                HStack(spacing: 5) {
+                    Image(systemName: "number").accessibilityHidden(true)
+                    Text(subject.isEmpty ? "Subject" : subject).lineLimit(1)
+                    Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).accessibilityHidden(true)
+                }
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
             }
+            .accessibilityIdentifier("task.chooseSubject")
+            .accessibilityHint("Choose a saved subject or create a new one.")
         }
     }
 
@@ -384,5 +382,82 @@ struct SessionLengthSheet: View {
             }
             .onAppear { editing = true }
         }
+    }
+}
+
+private struct SubjectChooser: View {
+    @Environment(\.dismiss) private var dismiss
+    @Binding var selection: String
+    let journal: Journal
+    @State private var choices: [SavedSubject]?
+    @State private var search = ""
+
+    private var query: String { SavedSubject.clean(search) }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if let choices {
+                    let match = choices.first { $0.id == SavedSubject.key(query) }
+                    if !query.isEmpty && match == nil {
+                        if TaskDraft("Task").title(in: query) != nil {
+                            Button("Create “\(query)”", systemImage: "plus") { choose(query) }
+                                .accessibilityIdentifier("subject.create")
+                        } else {
+                            Text("Use up to 48 characters without a spaced dash.")
+                                .foregroundStyle(FocusStyle.supportingText)
+                        }
+                    }
+                    let visible = choices.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
+                    if !visible.isEmpty {
+                        Section {
+                            ForEach(visible) { item in
+                                Button {
+                                    choose(item.name)
+                                } label: {
+                                    MetadataRow(value: item.seconds == 0 ? "No time yet" : durationLabel(item.seconds)) {
+                                        HStack(spacing: 10) {
+                                            Image(systemName: item.id == SavedSubject.key(selection) ? "checkmark.circle.fill" : "number")
+                                                .foregroundStyle(FocusStyle.sage).accessibilityHidden(true)
+                                            Text(item.name).fontWeight(.medium)
+                                        }
+                                    }
+                                    .frame(minHeight: 36).contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityIdentifier("subject.choice." + item.id)
+                            }
+                        } header: {
+                            Text("All-time focus")
+                        }
+                    }
+                    if !selection.isEmpty {
+                        Button("Clear subject", systemImage: "xmark") { choose("") }
+                    }
+                } else {
+                    ProgressView("Loading subjects")
+                }
+            }
+            .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always),
+                        prompt: "Find or create a subject")
+            .navigationTitle("Subjects").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel", systemImage: "xmark") { dismiss() }.labelStyle(.iconOnly)
+                }
+            }
+            .task {
+                let source = journal
+                let result = await Task.detached(priority: .userInitiated) {
+                    SavedSubject.choices(tasks: source.tasks, entries: source.sessions, now: .now)
+                }.value
+                if !Task.isCancelled { choices = result }
+            }
+        }
+    }
+
+    private func choose(_ name: String) {
+        selection = name
+        dismiss()
     }
 }

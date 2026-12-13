@@ -19,7 +19,7 @@ struct TaskPace {
         let name: String
         let medianRatio: Double
         let samples: [Sample]
-        var id: String { name.lowercased() }
+        var id: String { SavedSubject.key(name) }
     }
 
     let samples: [Sample]
@@ -63,7 +63,7 @@ struct TaskPace {
         medianRatio = Self.median(ratios)
         underTarget = ratios.filter { $0 < 0.9 - 1e-9 }.count
         overTarget = ratios.filter { $0 > 1.1 + 1e-9 }.count
-        let grouped = Dictionary(grouping: samples, by: { $0.subject?.lowercased() })
+        let grouped = Dictionary(grouping: samples, by: { $0.subject.map(SavedSubject.key) })
         let eligibleSubjects: [Subject] = grouped.values.compactMap { members in
             guard members.count >= 3, let name = members.first?.subject else { return nil }
             return Subject(name: name, medianRatio: Self.median(members.map(\.ratio)), samples: members)

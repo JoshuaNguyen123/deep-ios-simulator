@@ -98,8 +98,8 @@ struct FocusGrowth {
                 steady += 1
             }
             if let name = entry.insightSubject {
-                let key = name.lowercased()
-                var subject = grouped[key] ?? Subject(id: key, name: name, colorIndex: grouped.count)
+                let key = SavedSubject.key(name)
+                var subject = grouped[key] ?? Subject(id: key, name: SavedSubject.clean(name), colorIndex: grouped.count)
                 subject.seconds += entry.seconds
                 subject.blocks += 1
                 grouped[key] = subject
@@ -138,5 +138,43 @@ struct TaskDial {
         }
         // The numbered wheel travels with the finger underneath a fixed index.
         return (angle(start) - angle(end)) / radiansPerMinute
+    }
+}
+
+/// Subject names already travel with tasks and saved focus entries. A planned
+/// task makes a name reusable immediately, but it never adds time to the group.
+struct SavedSubject: Identifiable, Equatable {
+    let name: String
+    var seconds = 0
+    var id: String { Self.key(name) }
+
+    static func clean(_ name: String) -> String {
+        name.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+    }
+
+    static func key(_ name: String) -> String { clean(name).lowercased() }
+
+    static func choices(tasks: [FocusTask], entries: [FocusEntry], now: Date) -> [Self] {
+        var groups = [String: Self]()
+        func include(_ raw: String?, seconds: Int = 0) {
+            guard let raw else { return }
+            let name = clean(raw)
+            guard !name.isEmpty, name.utf16.count <= 48 else { return }
+            let id = key(name)
+            if groups[id] == nil {
+                // Use only names that can round-trip through the desktop title format.
+                guard FocusEntry.subject(in: "\(name) — Task") == name else { return }
+                groups[id] = Self(name: name)
+            }
+            groups[id]?.seconds += seconds
+        }
+        for task in tasks { include(FocusEntry.subject(in: task.title)) }
+        for entry in entries where entry.startedAt <= now && entry.seconds > 0 {
+            include(entry.insightSubject, seconds: entry.seconds)
+        }
+        return groups.values.sorted {
+            if $0.seconds != $1.seconds { return $0.seconds > $1.seconds }
+            return $0.name.localizedStandardCompare($1.name) == .orderedAscending
+        }
     }
 }

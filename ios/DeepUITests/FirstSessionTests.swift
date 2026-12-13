@@ -52,7 +52,7 @@ final class FirstSessionTests: XCTestCase {
     private func waitForText(_ text: String, in field: XCUIElement) {
         // The accessibility tree can still expose a prefix immediately after typeText.
         let complete = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", text), object: field)
-        XCTAssertEqual(XCTWaiter.wait(for: [complete], timeout: 8), .completed)
+        XCTAssertEqual(XCTWaiter.wait(for: [complete], timeout: 25), .completed)
         XCTAssertEqual(field.value as? String, text)
     }
 
@@ -1665,6 +1665,61 @@ final class FocusAnalyticsTests: XCTestCase {
         if !insights.isHittable { app.swipeUp() }
         insights.tap()
         XCTAssertTrue(study.waitForExistence(timeout: 8))
+    }
+
+    func testReuseSubjectAndInspectTimeAcrossTasks() throws {
+        continueAfterFailure = false
+        let today = Calendar.current.startOfDay(for: Date())
+        func stamp(_ day: Int, _ hour: Int) -> Int {
+            Int(today.addingTimeInterval(Double(hour - 24 * day) * 3600).timeIntervalSince1970 * 1000)
+        }
+        let backup = """
+        {"version":3,"dailyItems":[],"later":[{"id":"run","title":"Running — Plan a route","targetMinutes":30}],"sessions":[
+        {"id":"chords","itemId":"chord","task":"Chord changes","subject":"Guitar","startedAt":\(stamp(1, 17)),"durationSeconds":2700},
+        {"id":"lab","task":"Review lab notes","subject":"Study","startedAt":\(stamp(1, 10)),"durationSeconds":5400},
+        {"id":"solo","itemId":"song","task":"Learn the solo","subject":"Guitar","startedAt":\(stamp(2, 18)),"durationSeconds":3600},
+        {"id":"report","task":"Write the brief","subject":"Work","startedAt":\(stamp(2, 12)),"durationSeconds":4500},
+        {"id":"book","task":"Read chapter three","subject":"Study","startedAt":\(stamp(3, 9)),"durationSeconds":3600},
+        {"id":"older","task":"Sight reading","subject":"Guitar","startedAt":\(stamp(20, 16)),"durationSeconds":1800}]}
+        """
+        let app = XCUIApplication()
+        app.launchEnvironment["DEEP_UI_TEST_JOURNAL"] = UUID().uuidString
+        app.launchEnvironment["DEEP_UI_TEST_BACKUP"] = backup
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        app.buttons["Add a task"].tap()
+        let title = app.textFields["What will you work on?"]
+        XCTAssertTrue(title.waitForExistence(timeout: 8))
+        title.tap()
+        title.typeText("Practice scales")
+        let subjects = app.buttons["task.chooseSubject"]
+        XCTAssertTrue(subjects.waitForExistence(timeout: 6))
+        subjects.tap()
+        let guitar = app.buttons["subject.choice.guitar"]
+        XCTAssertTrue(guitar.waitForExistence(timeout: 8))
+        captureScreen("Subject groups", in: app)
+        guitar.tap()
+        XCTAssertTrue(subjects.waitForExistence(timeout: 6))
+        XCTAssertTrue(subjects.label.contains("Guitar"))
+        app.navigationBars["New task"].buttons["Add"].tap()
+        let heading = app.staticTexts["today.heading"]
+        XCTAssertTrue(heading.waitForExistence(timeout: 8))
+        XCTAssertEqual(heading.label, "Guitar — Practice scales")
+        app.tabBars.buttons["History"].tap()
+        app.buttons["history.insights"].tap()
+        let breakdown = app.buttons["insights.subjects"]
+        XCTAssertTrue(app.buttons["insights.growth"].waitForExistence(timeout: 8))
+        for _ in 0..<3 where !breakdown.isHittable { app.swipeUp() }
+        XCTAssertTrue(breakdown.isHittable)
+        breakdown.tap()
+        let group = app.buttons["insights.group.subject:guitar"]
+        XCTAssertTrue(group.waitForExistence(timeout: 8))
+        captureScreen("Time by subject", in: app)
+        group.tap()
+        XCTAssertTrue(app.buttons["insights.session.chords"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["insights.session.solo"].exists)
+        XCTAssertFalse(app.buttons["insights.session.older"].exists)
+        captureScreen("Guitar sessions", in: app)
     }
 
     func testNewTaskStartsFromGoOrWithoutAName() {

@@ -50,6 +50,53 @@ final class DailyFocusTests: XCTestCase {
         XCTAssertNil(draft.title(in: String(repeating: "x", count: 49)))
     }
 
+    func testUnstartedAndOlderSubjectsRemainAvailableWithoutCreditingEstimates() throws {
+        let now = date(12)
+        var journal = Journal()
+        journal.addTask(title: "Music theory — Write notes", minutes: 30, steps: [], destination: .later, now: now)
+        journal.addTask(title: "Music   Theory — First chapter", minutes: 60, steps: [], destination: .tomorrow, now: now)
+        let entries = (1...7).map { entry($0, seconds: 600, title: "Course \($0) — Read") }
+        let restored = try JSONDecoder().decode(Journal.self, from: JSONEncoder().encode(journal))
+        let groups = SavedSubject.choices(tasks: restored.tasks, entries: entries, now: now)
+        XCTAssertEqual(groups.count, 8)
+        XCTAssertEqual(groups.last?.id, "music theory")
+        XCTAssertEqual(groups.last?.seconds, 0)
+        XCTAssertEqual(groups.first(where: { $0.id == "course 1" })?.seconds, 600)
+        let report = FocusInsights(entries: entries, tasks: restored.tasks, period: .all, now: now, calendar: calendar)
+        XCTAssertEqual(report.subjects.count, 7)
+        XCTAssertEqual(report.seconds, 4200)
+    }
+
+    func testTwoTasksInOneSubjectUseRecordedTimeInEachPeriod() throws {
+        let start = date(15)
+        var journal = Journal()
+        journal.sessions = [entry(1, seconds: 900, title: "Music theory — Sight reading")]
+        let list = SavedSubject.choices(tasks: journal.tasks, entries: journal.sessions, now: start)
+        let name = try XCTUnwrap(list.first?.name)
+        for (offset, title) in ["Chords", "Scales"].enumerated() {
+            let begin = start.addingTimeInterval(Double(offset * 3600))
+            let end = begin.addingTimeInterval(Double((offset + 1) * 300))
+            let group = offset == 0 ? name : "  Music   THEORY "
+            journal.addTask(title: try XCTUnwrap(TaskDraft(title).title(in: group)), minutes: 45,
+                            steps: [], startImmediately: true, now: begin)
+            let session = try XCTUnwrap(journal.active)
+            journal.finish(at: end)
+            journal.save(sessionID: session.id, note: "", markDone: true, at: end)
+        }
+        let now = date(16)
+        let choices = SavedSubject.choices(tasks: journal.tasks, entries: journal.sessions, now: now)
+        XCTAssertEqual(choices.count, 1)
+        XCTAssertEqual(choices.first?.seconds, 1800)
+        let week = FocusInsights(entries: journal.sessions, tasks: journal.tasks, period: .week, now: now, calendar: calendar)
+        XCTAssertEqual(week.subjects.map(\.seconds), [900])
+        XCTAssertEqual(week.tasks.count, 2)
+        XCTAssertEqual(week.subjects.first?.entries.count, 2)
+        let all = FocusInsights(entries: journal.sessions, period: .all, now: now, calendar: calendar)
+        XCTAssertEqual(all.subjects.map(\.seconds), [1800])
+        let growth = FocusGrowth(entries: journal.sessions, now: now, calendar: calendar)
+        XCTAssertEqual(growth.subjects.map(\.seconds), [1800])
+    }
+
     func testTurningTheDialTracksTheFingerAndClampsAtBothEnds() {
         let radius = 180.0
         let center = CGPoint(x: 184, y: 24)

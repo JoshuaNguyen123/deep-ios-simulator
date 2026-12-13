@@ -55,7 +55,7 @@ struct TaskDraft {
     /// takes precedence over the optional subject field.
     func title(in subject: String) -> String? {
         guard !title.isEmpty else { return nil }
-        let name = subject.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = SavedSubject.clean(subject)
         guard !name.isEmpty, FocusEntry.subject(in: title) == nil else { return title }
         let combined = "\(name) — \(title)"
         return FocusEntry.subject(in: combined) == name ? combined : nil

@@ -377,8 +377,8 @@ struct FocusInsights {
 
         // IDs keep same-named tasks distinct. Old unlinked blocks are grouped by their recorded title.
         tasks = Self.taskGroups(selected)
-        let groupedSubjects = Self.groups(selected, key: { $0.insightSubject.map { "subject:" + $0.lowercased() } ?? "none" },
-                                          name: { $0.insightSubject ?? "No subject" })
+        let groupedSubjects = Self.groups(selected, key: { $0.insightSubject.map { "subject:" + SavedSubject.key($0) } ?? "none" },
+                                          name: { $0.insightSubject.map(SavedSubject.clean) ?? "No subject" })
         subjects = groupedSubjects.contains { $0.id != "none" } ? groupedSubjects : []
     }
 

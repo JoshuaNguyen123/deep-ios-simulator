@@ -144,6 +144,24 @@ struct FocusInsightsView: View {
                     FocusGrowthView()
                 } label: { InsightActionLabel("My growth · All time", symbol: "leaf") }
                     .accessibilityIdentifier("insights.growth")
+                if let top = report.subjects.first(where: { $0.id != "none" }) {
+                    NavigationLink {
+                        InsightGroups(report: report, period: period.title(calendar: calendar),
+                                      openFocus: openFocus, bySubject: true)
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "number").foregroundStyle(FocusStyle.sage)
+                                .frame(width: 23).accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("Time by subject")
+                                Text("\(top.name) · \(durationLabel(top.seconds))")
+                                    .font(.subheadline).foregroundStyle(FocusStyle.supportingText)
+                            }
+                        }
+                        .padding(.vertical, 2)
+                    }
+                    .accessibilityIdentifier("insights.subjects")
+                }
             }
             if report.entries.isEmpty {
                 if let date = report.latestSessionDate, let year = calendar.dateInterval(of: .year, for: date) {
@@ -241,7 +259,7 @@ struct FocusInsightsView: View {
                         InsightPatterns(report: report, calendar: calendar, openFocus: openFocus)
                     } label: { InsightActionLabel("Focus patterns", symbol: "clock") }
                     NavigationLink {
-                        InsightGroups(report: report, openFocus: openFocus)
+                        InsightGroups(report: report, period: period.title(calendar: calendar), openFocus: openFocus)
                     } label: { InsightActionLabel("Tasks and subjects", symbol: "list.bullet") }
                     .accessibilityIdentifier("insights.work")
                     NavigationLink {
@@ -660,7 +678,15 @@ private struct InsightTaskPace: View {
 private struct InsightGroups: View {
     let report: FocusInsights
     let openFocus: () -> Void
-    @State private var bySubject = false
+    let period: String
+    @State private var bySubject: Bool
+
+    init(report: FocusInsights, period: String, openFocus: @escaping () -> Void, bySubject: Bool = false) {
+        self.report = report
+        self.period = period
+        self.openFocus = openFocus
+        _bySubject = State(initialValue: bySubject)
+    }
 
     var body: some View {
         List {
@@ -674,15 +700,21 @@ private struct InsightGroups: View {
 
             if bySubject && report.subjects.isEmpty {
                 ContentUnavailableView("No subjects in this period", systemImage: "tag", description:
-                    Text("Name a task “Writing — First chapter” to group its focus time under Writing."))
+                    Text("Choose a subject when adding a task. Its saved focus time will appear here."))
                     .listRowBackground(Color.clear)
             } else {
-                ForEach(bySubject ? report.subjects : report.tasks) { group in
-                    groupLink(group)
+                Section {
+                    ForEach(bySubject ? report.subjects : report.tasks) { group in
+                        groupLink(group)
+                    }
+                } header: {
+                    if bySubject {
+                        Text("\(period) · \(durationLabel(report.seconds))")
+                    }
                 }
             }
         }
-        .navigationTitle("Tasks and subjects")
+        .navigationTitle(bySubject ? "Time by subject" : "Tasks and subjects")
     }
 
     private func groupLink(_ group: FocusInsights.Group) -> some View {
@@ -690,10 +722,19 @@ private struct InsightGroups: View {
             InsightSessionList(title: group.name, entries: group.entries, openFocus: openFocus)
         } label: {
             VStack(alignment: .leading, spacing: 6) {
-                LabeledContent(group.name, value: durationLabel(group.seconds))
+                MetadataRow(value: durationLabel(group.seconds)) {
+                    Text(group.name).fontWeight(.medium)
+                }
                 if let context = group.taskContext { TaskContextLabel(context: context) }
+                if bySubject {
+                    let share = Double(group.seconds) / Double(max(1, report.seconds))
+                    let count = group.entries.count
+                    Text("\(count == 1 ? "1 session" : "\(count) sessions") · \(share.formatted(.percent.precision(.fractionLength(0)))) of focus time")
+                        .font(.footnote).foregroundStyle(FocusStyle.supportingText)
+                }
                 ProgressView(value: Double(group.seconds), total: Double(report.seconds))
-                    .tint(FocusStyle.slate).accessibilityHidden(true)
+                    .tint(bySubject && group.id != "none" ? FocusStyle.sage : FocusStyle.slate)
+                    .accessibilityHidden(true)
             }.padding(.vertical, 3)
         }
         .accessibilityIdentifier("insights.group.\(group.id)")
