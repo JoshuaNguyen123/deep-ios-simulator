@@ -341,8 +341,11 @@ final class FirstSessionTests: XCTestCase {
         {"id":"f","itemId":"outline","task":"Outline the argument","subject":"Writing","startedAt":\(try stamp(10, 15)),"durationSeconds":1800}]}
         """
         let app = launch(backup: backup)
-        app.tabBars.buttons["History"].tap()
-        XCTAssertTrue(app.buttons["history.insights"].waitForExistence(timeout: 20))
+        let history = app.tabBars.buttons["History"]
+        XCTAssertTrue(history.waitForExistence(timeout: 12))
+        history.tap()
+        if !app.navigationBars["History"].waitForExistence(timeout: 5) { history.tap() }
+        XCTAssertTrue(app.buttons["history.insights"].waitForExistence(timeout: 20), app.debugDescription)
         app.buttons["history.insights"].tap()
         let total = app.descendants(matching: .any).matching(identifier: "insights.total").firstMatch
         XCTAssertTrue(total.waitForExistence(timeout: 8))
@@ -485,9 +488,11 @@ final class FirstSessionTests: XCTestCase {
         {"id":"e","task":"Private title","startedAt":\(try stamp(5)),"durationSeconds":900}]}
         """
         let app = launch(backup: backup)
-        app.tabBars.buttons["History"].tap()
+        let history = app.tabBars.buttons["History"]
+        history.tap()
+        if !app.navigationBars["History"].waitForExistence(timeout: 5) { history.tap() }
         let insights = app.buttons["history.insights"]
-        XCTAssertTrue(insights.waitForExistence(timeout: 20))
+        XCTAssertTrue(insights.waitForExistence(timeout: 20), app.debugDescription)
         insights.tap()
         let share = app.buttons["insights.share"]
         XCTAssertTrue(share.waitForExistence(timeout: 8))
@@ -502,12 +507,15 @@ final class FirstSessionTests: XCTestCase {
             for (format, button) in [("JSON", json), ("CSV", csv)] {
                 button.tap()
                 let picker = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"]
-                let save = picker.buttons["Save"]
-                XCTAssertTrue(save.waitForExistence(timeout: 45))
+                // SwiftUI exports a temporary document. Files calls this Move on iOS 18.
+                let save = picker.buttons.matching(NSPredicate(format: "label IN %@", ["Save", "Move", "Export", "Copy", "Done"])).firstMatch
+                XCTAssertTrue(save.waitForExistence(timeout: 45), app.debugDescription)
                 photograph(app, "Save \(format) in Files")
                 save.tap()
                 let replace = app.alerts.buttons["Replace"]
                 if replace.waitForExistence(timeout: 2) { replace.tap() }
+                let closed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: picker)
+                XCTAssertEqual(XCTWaiter.wait(for: [closed], timeout: 25), .completed, app.debugDescription)
                 XCTAssertTrue(json.waitForExistence(timeout: 12))
             }
         }
@@ -2240,9 +2248,11 @@ final class FocusAnalyticsTests: XCTestCase {
         app.launchEnvironment["DEEP_UI_TEST_BACKUP"] = try XCTUnwrap(String(data: data, encoding: .utf8))
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
-        app.tabBars.buttons["History"].tap()
+        let history = app.tabBars.buttons["History"]
+        history.tap()
+        if !app.navigationBars["History"].waitForExistence(timeout: 5) { history.tap() }
         let insights = app.buttons["history.insights"]
-        XCTAssertTrue(insights.waitForExistence(timeout: 20))
+        XCTAssertTrue(insights.waitForExistence(timeout: 20), app.debugDescription)
         insights.tap()
         func open(_ id: String) {
             let link = app.buttons["insights." + id]
@@ -2277,17 +2287,14 @@ final class FocusAnalyticsTests: XCTestCase {
         // Capture the chart before scrolling. Swiping down when the first
         // session is already visible dismisses the entire Insights sheet.
         capture("Mood trend")
-        let input = element("insights.moodInput")
-        XCTAssertTrue(input.waitForExistence(timeout: 8))
-        input.tap()
-        let words = app.buttons["Words"].firstMatch
-        XCTAssertTrue(words.waitForExistence(timeout: 6))
-        capture("Mood input")
+        let words = app.segmentedControls.buttons["Words"].firstMatch
+        let numbers = app.segmentedControls.buttons["Numbers (1–10)"].firstMatch
+        XCTAssertTrue(words.waitForExistence(timeout: 10), app.debugDescription)
         words.tap()
-        XCTAssertEqual(input.value as? String, "Words")
-        input.tap()
-        app.buttons["Numbers (1–10)"].firstMatch.tap()
-        XCTAssertEqual(input.value as? String, "Numbers")
+        XCTAssertTrue(words.isSelected)
+        capture("Mood input")
+        numbers.tap()
+        XCTAssertTrue(numbers.isSelected)
         let last = app.buttons["insights.session.sample-1-17"]
         for _ in 0..<3 where !last.isHittable { app.swipeUp() }
         XCTAssertTrue(last.label.contains("Mood 5/10"), last.label)
@@ -2461,7 +2468,12 @@ extension FocusAnalyticsTests {
         }
         device.orientation = .landscapeLeft
         waitForLayout(landscape: true, button: pause)
-        captureScreen("Landscape timer", in: app)
+        // The app snapshot can be cropped to the previous portrait bounds.
+        // Capture the whole display after UIKit completes rotation.
+        let landscape = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        landscape.name = "Landscape timer"
+        landscape.lifetime = .keepAlways
+        add(landscape)
         pause.tap()
         let resume = app.buttons["Resume"]
         XCTAssertTrue(resume.waitForExistence(timeout: 6))
