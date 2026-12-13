@@ -141,6 +141,9 @@ struct FocusEntry: Codable, Identifiable, Equatable {
     // nil means unmeasured. Zero means Screen Time reported no full minute.
     var offTaskMinutes: Int? = nil
 
+    // CSV stores a count but cannot reconstruct the timestamps of pauses.
+    var importedPauseCount: Int? = nil
+
     var verifiedRuns: [FocusRun]? {
         guard let runs, !runs.isEmpty else { return nil }
         var previous = startedAt
@@ -265,6 +268,22 @@ struct ActiveFocus: Codable, Equatable, Identifiable {
         targetSeconds = (minutes ?? task.minutes) * 60
         clock = .running(until: now.addingTimeInterval(Double(targetSeconds)))
         recording = Recording(runningSince: now)
+    }
+
+    mutating func freezeForRestore(at exportedAt: Date) throws {
+        guard (1...43_200).contains(targetSeconds), JournalRecovery.valid(startedAt),
+              recording?.runs.allSatisfy({ JournalRecovery.valid($0.start) && JournalRecovery.valid($0.end) && $0.start <= $0.end }) ?? true,
+              recording?.runningSince.map(JournalRecovery.valid) ?? true else { throw RecoveryIssue.invalid }
+        switch clock {
+        case let .running(until):
+            guard JournalRecovery.valid(until) else { throw RecoveryIssue.invalid }
+            if until > exportedAt { pauseOrResume(at: exportedAt) }
+            else { recording?.stop(at: until); clock = .finished(at: until, remaining: 0) }
+        case let .paused(seconds):
+            guard (0...Double(targetSeconds)).contains(seconds) else { throw RecoveryIssue.invalid }
+        case let .finished(end, seconds):
+            guard JournalRecovery.valid(end), (0...Double(targetSeconds)).contains(seconds) else { throw RecoveryIssue.invalid }
+        }
     }
 
     var canExtend: Bool {

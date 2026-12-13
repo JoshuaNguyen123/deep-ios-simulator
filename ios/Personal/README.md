@@ -12,7 +12,7 @@ Deep Personal is a native build for testing on your own iPhone running iOS 17 or
 
 ## Keep the journal
 
-Free provisioning expires after seven days. Run again from the same project, Apple Account and bundle ID. Do not delete the app to renew it. Before renewal, save a copy from **History → Data & privacy → Export my data**. Files contain readable private text. The iPhone export is for your records. The importer currently reads desktop backups only.
+Free provisioning expires after seven days. Run again from the same project, Apple Account and bundle ID. Do not delete the app to renew it. Before renewal, save a copy from **History → Data & privacy → Export my data**. Files contain readable private text. Use Restore from file on the same screen to restore an iPhone journal JSON or add missing sessions from CSV. The desktop importer is separate.
 
 The browser preview, Deep Personal and a later TestFlight installation have separate storage. Use test tasks until you have verified the build. Avoid installing both native variants together if you rely on Reminders links because iOS decides which app opens a shared URL scheme.
 
