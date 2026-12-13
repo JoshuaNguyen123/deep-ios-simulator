@@ -32,6 +32,7 @@ struct SubjectChartView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("insights.subjectPalette") private var palette = SubjectPalette.alpenglow
+    @State private var choosingPalette = false
     @State private var timeline: SubjectTimeline?
     @State private var weeksBack = 0
     @State private var selected: Int?
@@ -122,15 +123,18 @@ struct SubjectChartView: View {
             .frame(minHeight: 44)
             layout {
                 Text(durationLabel(total.seconds))
-                    .font(.largeTitle.weight(.semibold)).monospacedDigit()
+                    .font(.title.weight(.semibold)).monospacedDigit()
                     .lineLimit(typeSize.isAccessibilitySize ? nil : 1).minimumScaleFactor(0.65)
                     .accessibilityIdentifier("subjects.total")
                 if !typeSize.isAccessibilitySize { Spacer(minLength: 6) }
-                paletteMenu(colors)
+                paletteButton(colors)
             }
             Text("\(name) · \(total.sessions == 1 ? "1 session" : "\(total.sessions) sessions")")
                 .font(.footnote).foregroundStyle(FocusStyle.supportingText)
                 .accessibilityIdentifier("subjects.caption")
+            if choosingPalette {
+                paletteChoices.padding(.top, 6)
+            }
             chart(data, colors: colors).padding(.top, 12)
         }
     }
@@ -144,30 +148,53 @@ struct SubjectChartView: View {
         .accessibilityIdentifier(older ? "subjects.previous" : "subjects.next")
     }
 
-    private func paletteMenu(_ colors: [Color]) -> some View {
-        Menu {
-            Picker("Chart colors", selection: $palette) {
-                ForEach(SubjectPalette.allCases, id: \.self) { option in
-                    Text(option.rawValue).tag(option)
-                }
+    private func swatches(_ colors: [Color]) -> some View {
+        HStack(spacing: -4) {
+            ForEach(0..<3, id: \.self) { index in
+                Circle().fill(colors[index]).frame(width: 14, height: 14)
+                    .overlay(Circle().stroke(Color(uiColor: .secondarySystemGroupedBackground), lineWidth: 1))
             }
-        } label: {
+        }.accessibilityHidden(true)
+    }
+
+    private func paletteButton(_ colors: [Color]) -> some View {
+        Button { choosingPalette.toggle() } label: {
             HStack(spacing: 5) {
-                HStack(spacing: -4) {
-                    ForEach(0..<3, id: \.self) { index in
-                        Circle().fill(colors[index]).frame(width: 14, height: 14)
-                            .overlay(Circle().stroke(Color(uiColor: .secondarySystemGroupedBackground), lineWidth: 1))
-                    }
-                }.accessibilityHidden(true)
+                swatches(colors)
                 Text(palette.rawValue)
-                Image(systemName: "chevron.up.chevron.down").imageScale(.small)
+                Image(systemName: choosingPalette ? "chevron.up" : "chevron.down").imageScale(.small)
             }
             .font(.footnote.weight(.medium))
             .fixedSize(horizontal: true, vertical: false).frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
         .accessibilityLabel("Chart colors")
         .accessibilityValue(palette.rawValue)
+        .accessibilityHint(choosingPalette ? "Hide palettes" : "Choose a palette")
         .accessibilityIdentifier("subjects.palette")
+    }
+
+    private var paletteChoices: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 240 : 138), spacing: 8)], spacing: 6) {
+            ForEach(SubjectPalette.allCases, id: \.self) { option in
+                Button {
+                    palette = option
+                    choosingPalette = false
+                } label: {
+                    HStack(spacing: 6) {
+                        swatches(option.colors)
+                        Text(option.rawValue).font(.subheadline)
+                    }
+                    .padding(.horizontal, 8)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .background(.primary.opacity(option == palette ? 0.1 : 0.035),
+                                in: RoundedRectangle(cornerRadius: 10))
+                }
+                .accessibilityLabel(option.rawValue)
+                .accessibilityAddTraits(option == palette ? .isSelected : [])
+                .accessibilityIdentifier("subjects.palette." + option.rawValue)
+            }
+        }
     }
 
     private func chart(_ data: SubjectTimeline, colors: [Color]) -> some View {
@@ -265,7 +292,7 @@ struct SubjectChartView: View {
                         }
                     VStack(alignment: .leading, spacing: 4) {
                         Text(group.name).font(.body.weight(active ? .semibold : .regular))
-                        Text("\(duration.sessions == 1 ? "1 session" : "\(duration.sessions) sessions") · \(share.formatted(.percent.precision(.fractionLength(0)))) of focus time")
+                        Text("\(duration.sessions == 1 ? "1 session" : "\(duration.sessions) sessions") · \(share.formatted(.percent.precision(.fractionLength(0))))")
                             .font(.footnote).foregroundStyle(FocusStyle.supportingText)
                     }
                 }
@@ -282,13 +309,11 @@ struct SubjectChartView: View {
                                    entries: timeline.sessions(in: group, column: selected, calendar: calendar),
                                    openFocus: openFocus)
             } label: {
-                HStack(spacing: 6) {
-                    Text(durationLabel(duration.seconds)).font(.subheadline)
-                    Image(systemName: "chevron.forward").font(.caption.weight(.semibold))
-                }
-                .foregroundStyle(FocusStyle.supportingText)
-                .frame(minWidth: 44, minHeight: 44)
-                .contentShape(Rectangle())
+                Text(durationLabel(duration.seconds))
+                    .font(.subheadline)
+                    .foregroundStyle(FocusStyle.supportingText)
+                    .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                    .contentShape(Rectangle())
             }
             .disabled(duration.sessions == 0)
             .accessibilityLabel("\(group.name) sessions, \(durationLabel(duration.seconds))")

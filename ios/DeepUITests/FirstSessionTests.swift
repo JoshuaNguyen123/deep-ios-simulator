@@ -1713,8 +1713,9 @@ final class FocusAnalyticsTests: XCTestCase {
         XCTAssertTrue(picker.waitForExistence(timeout: 10))
         for name in ["Moorland", "Sierra", "Glacier", "Alpenglow"] {
             picker.tap()
-            let choice = app.buttons[name].firstMatch
-            XCTAssertTrue(choice.waitForExistence(timeout: 5))
+            let choice = app.buttons["subjects.palette." + name]
+            XCTAssertTrue(choice.waitForExistence(timeout: 8))
+            if name == "Moorland" { captureScreen("Chart palettes", in: app) }
             choice.tap()
             let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", name), object: picker)
             XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed)

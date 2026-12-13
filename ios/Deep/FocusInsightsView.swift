@@ -718,6 +718,7 @@ private struct InsightGroups: View {
                 }
             }
         }
+        .listSectionSpacing(.compact)
         .navigationTitle(bySubject ? "Time by subject" : "Tasks and subjects")
         .navigationBarTitleDisplayMode(.inline)
     }
