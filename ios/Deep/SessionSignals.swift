@@ -1,4 +1,6 @@
+#if !DEEP_PERSONAL
 import ActivityKit
+#endif
 import Foundation
 import UserNotifications
 
@@ -86,6 +88,7 @@ final class SessionSignals {
                 try? await center.add(UNNotificationRequest(identifier: alertID, content: content, trigger: trigger))
             }
 
+            #if !DEEP_PERSONAL
             let activities = Activity<FocusActivity>.activities
             for activity in activities where activity.attributes.sessionID != current?.id || activity.attributes.title != nil {
                 await activity.end(nil, dismissalPolicy: .immediate)
@@ -105,6 +108,7 @@ final class SessionSignals {
                 _ = try? Activity.request(attributes: FocusActivity(sessionID: current.id, title: nil),
                                           content: content, pushType: nil)
             }
+            #endif
         }
     }
 }
