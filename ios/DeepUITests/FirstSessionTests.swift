@@ -354,10 +354,10 @@ final class FirstSessionTests: XCTestCase {
         let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.28, dy: 0.5))
         middle.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.78, dy: 0.5)))
         let plan = app.buttons["Plan"]
-        XCTAssertTrue(plan.waitForExistence(timeout: 8))
+        XCTAssertTrue(plan.waitForExistence(timeout: 8), app.debugDescription)
         plan.tap()
         let row = app.staticTexts["Free focus"].firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 8))
+        XCTAssertTrue(row.waitForExistence(timeout: 8), app.debugDescription)
         // Use the row width even when the title is very short.
         let startPoint = row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         let offset = app.frame.width * 0.7 - row.frame.midX

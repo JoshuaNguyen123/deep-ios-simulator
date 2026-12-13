@@ -258,6 +258,7 @@ private struct PageSwipeModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .contentShape(Rectangle())
             .background(GeometryReader { proxy in
                 Color.clear.onAppear { bounds = proxy.frame(in: .global) }
                     .onChange(of: proxy.frame(in: .global)) { _, frame in bounds = frame }
