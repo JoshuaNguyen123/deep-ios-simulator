@@ -788,7 +788,7 @@ private struct ReviewSession: View {
     private var reviewForm: some View {
         let task = store.journal.tasks.first { $0.id == focus.taskID }
         let remaining = task?.steps.filter { !$0.done }.count ?? 0
-        Form {
+        return Form {
             Section {
                 achievement
                 #if !DEEP_PERSONAL
