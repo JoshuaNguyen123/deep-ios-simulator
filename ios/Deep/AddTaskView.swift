@@ -13,6 +13,8 @@ struct AddTaskView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.colorScheme) private var appearance
     @State private var subject = ""
+    @State private var recentSubjects = [String]()
+    @State private var enteringSubject = false
     @State private var checklistOpen = false
     @State private var customDuration = false
     @FocusState private var field: Field?
@@ -33,6 +35,9 @@ struct AddTaskView: View {
     private var canBegin: Bool {
         !isJot && destination == .today && openFocus != nil && store.journal.active == nil
     }
+    private var focusName: String? {
+        (draft.title.isEmpty ? TaskDraft("Free focus") : draft).title(in: subject)
+    }
     private var paper: Color {
         appearance == .dark ? FocusStyle.night : Color(red: 0.984, green: 0.98, blue: 0.965)
     }
@@ -42,12 +47,16 @@ struct AddTaskView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 9) {
                     TextField("What will you work on?", text: $title,
-                              prompt: Text("What will you work on?").foregroundColor(FocusStyle.slate.opacity(0.8)))
+                              prompt: Text("What’s your focus?").foregroundColor(FocusStyle.slate.opacity(0.8)))
                         .font(.system(.title, design: .serif, weight: .medium))
+                        .accessibilityLabel("What will you work on?")
                         .focused($field, equals: .name)
                         .frame(minHeight: 48)
-                        .submitLabel(.done)
-                        .onSubmit { if isJot { add() } else { field = nil } }
+                        .submitLabel(canBegin ? .go : .done)
+                        .onSubmit { add(start: canBegin) }
+                        .onChange(of: draft.minutes) { _, typed in
+                            if typed != nil { chosenMinutes = nil }
+                        }
                         .accessibilityHint("You can also type a subject and length, like Read #Study 25m.")
                     tools
                     if draft.title(in: subject) == nil && !subject.isEmpty && !draft.title.isEmpty {
@@ -62,7 +71,7 @@ struct AddTaskView: View {
                             .background(.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 16))
                             .accessibilityIdentifier("task.steps")
                     }
-                    TaskDurationPicker(minutes: minutes, select: { chosenMinutes = $0 }) {
+                    TaskDurationDial(minutes: minutes, select: chooseDuration) {
                         field = nil
                         customDuration = true
                     }
@@ -74,13 +83,13 @@ struct AddTaskView: View {
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if canBegin {
                     Button { add(start: true) } label: {
-                        Label("Add & begin", systemImage: "play.fill")
+                        Label(draft.title.isEmpty ? "Free focus" : "Add & begin", systemImage: "play.fill")
                             .font(.headline)
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }
                     .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
                     .tint(FocusStyle.sunlight).foregroundStyle(FocusStyle.night)
-                    .disabled(!canAdd)
+                    .disabled(focusName == nil)
                     .padding(.horizontal, 20).padding(.vertical, 8)
                     .background(paper)
                     .accessibilityIdentifier("task.addAndBegin")
@@ -106,10 +115,21 @@ struct AddTaskView: View {
                 }
             }
             .sheet(isPresented: $customDuration) {
-                SessionLengthSheet(currentMinutes: minutes) { chosenMinutes = $0 }
+                SessionLengthSheet(currentMinutes: minutes, apply: chooseDuration)
                     .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
             }
-            .onAppear { field = .name }
+            .onAppear {
+                var seen = Set<String>()
+                var names = [String]()
+                for entry in store.journal.sessions.reversed() {
+                    if let name = entry.insightSubject, name.utf16.count <= 48, seen.insert(name.lowercased()).inserted {
+                        names.append(name)
+                        if names.count == 5 { break }
+                    }
+                }
+                recentSubjects = names
+                field = .name
+            }
         }
         .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(410), .large])
     }
@@ -135,16 +155,7 @@ struct AddTaskView: View {
             }
             .fixedSize().accessibilityIdentifier("task.schedule")
             if FocusEntry.subject(in: draft.title) == nil {
-                HStack(spacing: 5) {
-                    Image(systemName: "number").accessibilityHidden(true)
-                    TextField("Subject", text: $subject, prompt: Text("Subject").foregroundColor(FocusStyle.supportingText))
-                        .focused($field, equals: .subject)
-                        .submitLabel(.done)
-                        .autocorrectionDisabled()
-                        .accessibilityIdentifier("task.subject")
-                }
-                .frame(minHeight: 44).contentShape(Rectangle())
-                .onTapGesture { field = .subject }
+                subjectControl
             } else if !typeSize.isAccessibilitySize {
                 Spacer(minLength: 0)
             }
@@ -166,8 +177,48 @@ struct AddTaskView: View {
         .font(.subheadline.weight(.medium)).foregroundStyle(FocusStyle.sage)
     }
 
+    @ViewBuilder private var subjectControl: some View {
+        if enteringSubject || recentSubjects.isEmpty {
+            HStack(spacing: 5) {
+                Image(systemName: "number").accessibilityHidden(true)
+                TextField("Subject", text: $subject, prompt: Text("Subject").foregroundColor(FocusStyle.supportingText))
+                    .focused($field, equals: .subject)
+                    .submitLabel(.done).autocorrectionDisabled()
+                    .accessibilityIdentifier("task.subject")
+                    .onAppear { if enteringSubject { field = .subject } }
+                    .onSubmit { enteringSubject = false; field = .name }
+            }
+            .frame(minHeight: 44).contentShape(Rectangle())
+            .onTapGesture { field = .subject }
+        } else {
+            Menu {
+                ForEach(recentSubjects, id: \.self) { name in
+                    Button(name) { subject = name }
+                }
+                Button("New subject…", systemImage: "plus") { enteringSubject = true }
+                if !subject.isEmpty {
+                    Button("Clear subject", systemImage: "xmark") { subject = "" }
+                }
+            } label: {
+                Label(subject.isEmpty ? "Subject" : subject, systemImage: "number")
+                    .lineLimit(1).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            }
+        }
+    }
+
+    private func chooseDuration(_ value: Int) {
+        // Move the shortcuts out of the editable line once the wheel takes over.
+        // Don't leave a conflicting typed time next to the new reading.
+        let typed = draft
+        if typed.minutes != nil || typed.typedSubject != nil {
+            if let tag = typed.typedSubject { subject = tag }
+            title = typed.editableTitle
+        }
+        chosenMinutes = value
+    }
+
     private func add(start: Bool = false) {
-        guard canAdd, let name = draft.title(in: subject), !start || canBegin else { return }
+        guard start ? canBegin : canAdd, let name = start ? focusName : draft.title(in: subject) else { return }
         if store.change({ $0.addTask(title: name, minutes: minutes, steps: steps.components(separatedBy: .newlines),
                                      destination: destination, selectForFocus: !isJot, startImmediately: start, now: .now) }) {
             title = ""
@@ -178,88 +229,105 @@ struct AddTaskView: View {
     }
 }
 
-private struct TaskDurationPicker: View {
+private struct TaskDurationDial: View {
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.layoutDirection) private var direction
     let minutes: Int
     let select: (Int) -> Void
     let customize: () -> Void
+    @GestureState private var rotation: Double = 0
 
-    private let choices = (TaskDraft.presets + [25]).sorted()
-    private var selection: Int { choices.firstIndex(of: minutes) ?? choices.count }
+    private var value: Double { TaskDial.position(Double(minutes) + rotation) }
+    private var displayed: Int { Int(value.rounded()) }
 
     var body: some View {
-        let presets = ForEach(choices, id: \.self) { value in
-            Button { select(value) } label: {
-                Text("\(value)m")
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel(spokenMinutes(value))
-            .accessibilityIdentifier("task.duration.\(value)")
-            .accessibilityAddTraits(value == minutes ? .isSelected : [])
-        }
-        let custom = Button(action: customize) {
-            Group {
-                if typeSize >= .xxLarge {
-                    Label("Custom duration…", systemImage: "timer")
-                } else if selection == choices.count {
-                    Text("\(minutes)m").minimumScaleFactor(0.6)
-                } else {
-                    Image(systemName: "ellipsis").font(.body.bold())
-                }
-            }
-            .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
-        }
-        .accessibilityLabel("Custom duration")
-        .accessibilityValue(selection == choices.count ? spokenMinutes(minutes) : "")
-        .accessibilityIdentifier("task.duration.custom")
-        if typeSize >= .xxLarge {
-            Menu {
-                presets
-                custom
-            } label: {
-                Label(spokenMinutes(minutes), systemImage: "timer")
-                    .font(.headline).padding().frame(maxWidth: .infinity, minHeight: 56)
-                    .foregroundStyle(.white)
-                    .background { RidgeLight(part: .morning, panorama: true).overlay(.black.opacity(0.6)) }
-                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-            }
-            .accessibilityHint("Choose focus time")
-        } else {
-            HStack(spacing: 0) { presets; custom }
-                .font(.subheadline.monospacedDigit().weight(.semibold)).lineLimit(1)
-                .buttonStyle(.plain).foregroundStyle(.white)
-                .background {
-                    GeometryReader { box in
-                        let width = box.size.width / CGFloat(choices.count + 1)
-                        Capsule().fill(.white.opacity(0.2))
-                            .frame(width: width, height: 36)
-                            .position(x: width * (CGFloat(selection) + 0.5), y: box.size.height / 2)
-                            .flipsForRightToLeftLayoutDirection(true)
+        GeometryReader { box in
+            let radius = max(box.size.width * 0.54, box.size.height + 24)
+            let part = DayPart(hour: Calendar.current.component(.hour, from: .now))
+            ZStack(alignment: .bottom) {
+                RidgeLight(part: part, panorama: true)
+                    .overlay {
+                        LinearGradient(colors: [.black.opacity(0.42), .black.opacity(0.38), FocusStyle.night],
+                                       startPoint: .top, endPoint: .bottom)
                     }
+                MinuteScale(value: value, radius: radius)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("\(displayed)")
+                        .font(.system(.largeTitle, design: .rounded, weight: .medium).monospacedDigit())
+                    Text("min").font(.body.weight(.medium))
+                    Image(systemName: "pencil").font(.caption.weight(.semibold))
+                        .foregroundStyle(FocusStyle.sunlight)
                 }
-                .padding(.top, 68).padding(.bottom, 6)
-                .background {
-                    let part = DayPart(hour: Calendar.current.component(.hour, from: .now))
-                    RidgeLight(part: part, panorama: true)
-                        .overlay {
-                            LinearGradient(colors: [.black.opacity(0.22), .black.opacity(0.3), FocusStyle.night],
-                                           startPoint: .top, endPoint: .bottom)
-                        }
-                        .overlay {
-                            SunPath(progress: CGFloat(selection) / CGFloat(choices.count),
-                                    paused: false, dark: true, stops: choices.count + 1)
-                                .scaleEffect(x: direction == .rightToLeft ? -1 : 1, y: 1)
-                                .offset(y: 9)
-                        }
-                        .accessibilityHidden(true).allowsHitTesting(false)
+                .lineLimit(1).minimumScaleFactor(0.6)
+                .foregroundStyle(.white)
+                .padding(.bottom, 12)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 5)
+                .updating($rotation) { drag, offset, _ in
+                    offset = TaskDial.offset(from: drag.startLocation, to: drag.location,
+                                             radius: radius, centerX: box.size.width / 2)
                 }
-                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                .animation(reduceMotion ? nil : .snappy, value: selection)
-                .accessibilityElement(children: .contain)
-                .accessibilityLabel("Focus time")
+                .onEnded { drag in
+                    let offset = TaskDial.offset(from: drag.startLocation, to: drag.location,
+                                                 radius: radius, centerX: box.size.width / 2)
+                    select(Int(TaskDial.position(Double(minutes) + offset).rounded()))
+                })
+            .onTapGesture(perform: customize)
+        }
+        .frame(height: typeSize.isAccessibilitySize ? 172 : 126)
+        .sensoryFeedback(.selection, trigger: displayed) { _, _ in rotation != 0 }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Focus time")
+        .accessibilityIdentifier("task.dial")
+        .accessibilityValue(spokenMinutes(displayed))
+        .accessibilityHint("Swipe up or down by one minute, or double-tap to type a duration.")
+        .accessibilityAdjustableAction { adjustment in
+            switch adjustment {
+            case .increment: select(min(minutes + 1, TaskDial.limits.upperBound))
+            case .decrement: select(max(minutes - 1, TaskDial.limits.lowerBound))
+            @unknown default: break
+            }
+        }
+        .accessibilityAction { customize() }
+    }
+}
+
+private struct MinuteScale: View {
+    let value: Double
+    let radius: CGFloat
+
+    var body: some View {
+        Canvas { context, size in
+            let pivot = CGPoint(x: size.width / 2, y: 24 + radius)
+            let gold = FocusStyle.sunlight
+            let nearest = Int(value.rounded())
+            for minute in (nearest - 26)...(nearest + 26) where TaskDial.limits.contains(minute) {
+                let angle = (Double(minute) - value) * TaskDial.radiansPerMinute
+                func point(_ inset: CGFloat) -> CGPoint {
+                    CGPoint(x: pivot.x + sin(angle) * (radius - inset),
+                            y: pivot.y - cos(angle) * (radius - inset))
+                }
+                let major = minute.isMultiple(of: 5)
+                let alpha = min(1, max(0, (size.height - point(0).y - 14) / 28))
+                var tick = Path()
+                tick.move(to: point(0))
+                tick.addLine(to: point(major ? 13 : 6))
+                context.stroke(tick, with: .color(.white.opacity(alpha * (major ? 1 : 0.62))),
+                               style: StrokeStyle(lineWidth: major ? 2 : 1.3, lineCap: .round))
+                if major && point(27).y < size.height - 16 {
+                    let label = Text("\(minute)").font(.system(size: 12, weight: .semibold).monospacedDigit())
+                        .foregroundColor(.white.opacity(alpha))
+                    context.draw(label, at: point(27))
+                }
+            }
+            let anchor = CGPoint(x: pivot.x, y: 15)
+            context.fill(Path(ellipseIn: CGRect(x: pivot.x - 18, y: -3, width: 36, height: 36)),
+                         with: .radialGradient(Gradient(colors: [.orange.opacity(0.78), .clear]),
+                                               center: anchor, startRadius: 3, endRadius: 18))
+            context.fill(Path(ellipseIn: CGRect(x: pivot.x - 5, y: 10, width: 10, height: 10)), with: .color(gold))
+            context.fill(Path(roundedRect: CGRect(x: pivot.x - 1.5, y: 23, width: 3, height: 16),
+                              cornerRadius: 1.5), with: .color(gold))
         }
     }
 }

@@ -19,6 +19,8 @@ struct TaskDraft {
     static let presets = [5, 15, 45, 90]
     let title: String
     let minutes: Int?
+    let editableTitle: String
+    let typedSubject: String?
 
     private static let target = try! NSRegularExpression(
         pattern: #"\s+(?:(\d{1,2})\s?h(?:rs?|ours?)?(?:\s?(\d{1,2})(?:\s?m(?:ins?|inutes?)?)?)?|(\d{1,3})\s?m(?:ins?|inutes?)?)$"#,
@@ -37,9 +39,13 @@ struct TaskDraft {
             let before = String(name[..<suffix.lowerBound])
             let (task, earlier) = Self.splitDuration(before)
             let body = duration == nil ? task : before
+            typedSubject = String(name[label])
+            editableTitle = body
             title = "\(name[label]) — \(Self.unquoted(body))"
             minutes = duration ?? earlier
         } else {
+            typedSubject = nil
+            editableTitle = name
             title = Self.unquoted(name)
             minutes = duration
         }

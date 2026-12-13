@@ -1667,6 +1667,30 @@ final class FocusAnalyticsTests: XCTestCase {
         XCTAssertTrue(study.waitForExistence(timeout: 8))
     }
 
+    func testNewTaskStartsFromGoOrWithoutAName() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["DEEP_UI_TEST_JOURNAL"] = UUID().uuidString
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        app.buttons["Add a task"].tap()
+        let field = app.textFields["What will you work on?"]
+        field.tap()
+        field.typeText("Read chapter two #Study 15m\n")
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Study — Read chapter two"].exists)
+        app.terminate()
+        app.launchEnvironment["DEEP_UI_TEST_JOURNAL"] = UUID().uuidString
+        app.launch()
+        app.buttons["Add a task"].tap()
+        let start = app.buttons["task.addAndBegin"]
+        XCTAssertTrue(start.waitForExistence(timeout: 6))
+        XCTAssertEqual(start.label, "Free focus")
+        start.tap()
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Free focus"].exists)
+    }
+
     func testDailyTaskSizeAndSubjectStartTogether() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -1677,16 +1701,29 @@ final class FocusAnalyticsTests: XCTestCase {
         let name = app.textFields["What will you work on?"]
         XCTAssertTrue(name.waitForExistence(timeout: 8))
         name.tap()
+        let dial = app.descendants(matching: .any).matching(identifier: "task.dial").firstMatch
+        XCTAssertTrue(dial.waitForExistence(timeout: 5))
+        XCTAssertTrue(dial.isHittable)
         captureScreen("New task", in: app)
+        let initial = dial.value as? String
+        let left = dial.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.28))
+        let right = dial.coordinate(withNormalizedOffset: CGVector(dx: 0.63, dy: 0.28))
+        left.press(forDuration: 0.1, thenDragTo: right)
+        XCTAssertNotNil(initial)
+        XCTAssertNotEqual(dial.value as? String, initial)
+        dial.tap()
+        let minutes = app.textFields["custom.minutes"]
+        XCTAssertTrue(minutes.waitForExistence(timeout: 5))
+        minutes.tap()
+        minutes.typeText("15")
+        app.buttons["Set"].tap()
+        XCTAssertTrue(dial.waitForExistence(timeout: 6))
+        XCTAssertEqual(dial.value as? String, "15 minutes")
+        name.tap()
         name.typeText("Practice scales")
         let subject = app.textFields["task.subject"]
         subject.tap()
         subject.typeText("Guitar")
-        let length = app.buttons["task.duration.15"]
-        XCTAssertTrue(length.waitForExistence(timeout: 8))
-        XCTAssertTrue(length.isHittable)
-        length.tap()
-        XCTAssertTrue(length.isSelected)
         let start = app.buttons["task.addAndBegin"]
         XCTAssertTrue(start.isHittable)
         let keyboard = app.keyboards.firstMatch

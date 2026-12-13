@@ -50,6 +50,33 @@ final class DailyFocusTests: XCTestCase {
         XCTAssertNil(draft.title(in: String(repeating: "x", count: 49)))
     }
 
+    func testTurningTheDialTracksTheFingerAndClampsAtBothEnds() {
+        let radius = 180.0
+        let center = CGPoint(x: 184, y: 24)
+        func point(minutes: Double) -> CGPoint {
+            let angle = minutes * TaskDial.radiansPerMinute
+            return CGPoint(x: 184 + sin(angle) * radius, y: 24 + radius * (1 - cos(angle)))
+        }
+        for delta in [-12.0, -1, 0, 0.25, 1, 10, 17] {
+            let moved = TaskDial.offset(from: center, to: point(minutes: delta), radius: radius, centerX: 184)
+            XCTAssertEqual(moved, -delta, accuracy: 0.0001)
+            let reverse = TaskDial.offset(from: point(minutes: delta), to: center, radius: radius, centerX: 184)
+            XCTAssertEqual(moved + reverse, 0, accuracy: 0.0001)
+        }
+        XCTAssertEqual(TaskDial.position(-0.5), 1)
+        XCTAssertEqual(TaskDial.position(900), 720)
+        XCTAssertEqual(TaskDial.position(12.6).rounded(), 13)
+    }
+
+    func testTurningAfterATypedShortcutKeepsTheSubjectAndLiteralTitle() {
+        for input in ["Practice scales #Guitar 15m", "Practice scales 15m #Guitar", "“Run 10m” #Training 20m"] {
+            let draft = TaskDraft(input)
+            let editable = TaskDraft(draft.editableTitle)
+            XCTAssertEqual(editable.title(in: draft.typedSubject ?? ""), draft.title)
+            XCTAssertNil(editable.minutes)
+        }
+    }
+
     func testWelcomeUsesLocalDaysThroughSpringForwardAndNeverFutureOrUnsavedTime() {
         let now = date(9, 0)
         let future = entry(9, 10)

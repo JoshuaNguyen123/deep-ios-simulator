@@ -121,3 +121,22 @@ struct FocusGrowth {
         ]
     }
 }
+
+/// The dial shows a moving section of a wheel, with one minute every three degrees.
+/// Keep the pivot below the visible arc so a horizontal drag never crosses its center.
+struct TaskDial {
+    static let radiansPerMinute = Double.pi / 60
+    static let limits = 1...720
+
+    static func position(_ minutes: Double) -> Double {
+        min(Double(limits.upperBound), max(Double(limits.lowerBound), minutes))
+    }
+
+    static func offset(from start: CGPoint, to end: CGPoint, radius: Double, centerX: Double) -> Double {
+        func angle(_ point: CGPoint) -> Double {
+            atan2(Double(point.x) - centerX, max(1, radius + 24 - Double(point.y)))
+        }
+        // The numbered wheel travels with the finger underneath a fixed index.
+        return (angle(start) - angle(end)) / radiansPerMinute
+    }
+}
