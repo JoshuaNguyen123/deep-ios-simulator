@@ -22,6 +22,17 @@ final class DailyFocusTests: XCTestCase {
         return result
     }
 
+    func testFlowerBreakdownUsesVisiblePageAndIncludesUntaggedSessions() {
+        let report = FocusGrowth(entries: [entry(1), entry(2), entry(3, title: "Free focus"),
+                                            entry(4, title: "Music — Practice")],
+                                 now: date(5), calendar: calendar)
+        let page = report.breakdown(for: report.petals.dropFirst())
+        XCTAssertEqual(page.map(\.name), ["Study", "Music", "No subject"])
+        XCTAssertEqual(page.map(\.count), [1, 1, 1])
+        XCTAssertEqual(report.breakdown(for: report.petals.prefix(2)).first?.count, 2)
+        XCTAssertTrue(report.breakdown(for: report.petals.prefix(0)).isEmpty)
+    }
+
     func testTagAndDurationInEitherOrderAndLiteralTitles() {
         for input in ["Practice scales #Guitar 15m", "Practice scales 15 minutes #Guitar"] {
             let draft = TaskDraft(input)

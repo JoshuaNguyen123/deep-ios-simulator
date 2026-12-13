@@ -50,7 +50,7 @@ final class JournalStore: ObservableObject {
     }
 
     @discardableResult
-    func change(_ edit: (inout Journal) throws -> Void) -> Bool {
+    func change(hideWidgetTitles: Bool = false, _ edit: (inout Journal) throws -> Void) -> Bool {
         guard !loadFailed else { return false }
         var next = journal
         do {
@@ -62,8 +62,8 @@ final class JournalStore: ObservableObject {
                 next.attachOffTaskTime(try? FocusShieldStore.ledger().snapshot(), to: id)
             }
             #endif
-            guard next != journal else { return true }
-            try commit(next)
+            guard next != journal || hideWidgetTitles else { return true }
+            try commit(next, hideWidgetTitles: hideWidgetTitles)
             return true
         } catch {
             message = error.localizedDescription
@@ -71,11 +71,15 @@ final class JournalStore: ObservableObject {
         }
     }
 
-    private func commit(_ next: Journal, encoded: Data? = nil) throws {
+    private func commit(_ next: Journal, encoded: Data? = nil, hideWidgetTitles: Bool = false) throws {
         if let encoded { try file.store(encoded: encoded) } else { try file.store(next) }
         if let previous = journal.active?.id, previous != next.active?.id {
             SessionNoteDraft.discard(sessionID: previous)
         }
+        #if !DEEP_PERSONAL
+        // Reset before publishing the first snapshot from a different journal.
+        if hideWidgetTitles { UserDefaults.standard.set(false, forKey: "deep.widgetTitles") }
+        #endif
         journal = next
         publishWidget()
     }
@@ -156,7 +160,9 @@ private final class BackupAccess: Sendable {
             result = Result {
                 let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
                 guard size <= DesktopBackupInput.byteLimit else { throw BackupError.tooLarge }
-                return try Data(contentsOf: file)
+                let handle = try FileHandle(forReadingFrom: file)
+                defer { try? handle.close() }
+                return try DesktopBackupInput.readLimited(handle)
             }
         }
         if let error { throw error }
@@ -285,7 +291,7 @@ struct RootView: View {
                 ContentUnavailableView {
                     Label("Journal unavailable", systemImage: "book.closed")
                 } description: {
-                    Text("Deep couldn’t read this journal. Its file is still on this device.")
+                    Text("Unlock your iPhone and try again. If the problem continues, keep Deep installed to preserve your journal.")
                 } actions: {
                     Button("Try again", action: store.reload)
                 }
@@ -379,6 +385,7 @@ struct RootView: View {
             .onChange(of: widgetTitles) { _, _ in store.publishWidget() }
             #endif
             .onChange(of: scenePhase) { _, phase in if phase == .active {
+                if store.loadFailed { store.reload() }
                 reconcile()
                 planning.refresh(store)
                 openPendingURL()

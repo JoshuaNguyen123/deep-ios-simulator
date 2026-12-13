@@ -6,6 +6,18 @@ struct DesktopBackupInput: Sendable {
     let name: String
     let read: @Sendable () throws -> Data
 
+    // A provider can change the file after reporting its size. Bound the actual
+    // read too, including short reads, with one extra byte to detect overflow.
+    static func readLimited(_ file: FileHandle) throws -> Data {
+        var data = Data()
+        while let chunk = try file.read(upToCount: min(256 * 1024, byteLimit - data.count + 1)),
+              !chunk.isEmpty {
+            guard chunk.count <= byteLimit - data.count else { throw BackupError.tooLarge }
+            data.append(chunk)
+        }
+        return data
+    }
+
     // Files owns the lifetime of picker copies. Open every file in the delegate
     // callback so even the last selection survives removal of its temporary path.
     static func pickedCopy(_ url: URL) -> Self {
@@ -15,7 +27,7 @@ struct DesktopBackupInput: Sendable {
             defer { try? file.close() }
             guard try file.seekToEnd() <= UInt64(byteLimit) else { throw BackupError.tooLarge }
             try file.seek(toOffset: 0)
-            return try file.readToEnd() ?? Data()
+            return try readLimited(file)
         }
     }
 }
@@ -72,22 +84,23 @@ private struct DesktopBackup: Decodable {
 
 private extension FocusEntry {
     mutating func fillMetadata(from source: DesktopBackup.Session) {
-        if targetSeconds == nil, let target = source.targetSeconds, target > 0 { targetSeconds = target }
+        if targetSeconds == nil, let target = source.targetSeconds, (1...31_622_400).contains(target) { targetSeconds = target }
         if subject == nil, let name = source.subject?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
             subject = name
         }
         var context = desktopContext ?? DesktopSessionContext()
         if context.mood == nil, let value = source.mood?.value, (1...10).contains(value) { context.mood = value }
-        if context.interruptions == nil, let value = source.interruptions?.value, value >= 0 { context.interruptions = value }
+        if context.interruptions == nil, let value = source.interruptions?.value, (0...1_000_000).contains(value) { context.interruptions = value }
         if context.mood != nil || context.interruptions != nil { desktopContext = context }
     }
 }
 
 enum BackupError: LocalizedError {
-    case unsupported, invalidRecord, tooLarge
+    case unsupported, invalidRecord, tooLarge, phoneJournal
 
     var errorDescription: String? {
         switch self {
+        case .phoneJournal: return "This is an iPhone journal. In History, open Data & privacy, choose Restore from file, then select the journal to review it."
         case .unsupported: return "Choose a Deep JSON backup with version 1, 2, or 3."
         case .invalidRecord: return "The backup contains an invalid task or session."
         case .tooLarge: return "This backup exceeds the 32 MB import limit."
@@ -147,7 +160,16 @@ extension Journal {
     // and validating the entire import succeeds.
     mutating func importDesktop(_ data: Data) throws -> DesktopImportResult {
         guard data.count <= DesktopBackupInput.byteLimit else { throw BackupError.tooLarge }
-        let backup = try JSONDecoder().decode(DesktopBackup.self, from: data)
+        let backup: DesktopBackup
+        do {
+            backup = try JSONDecoder().decode(DesktopBackup.self, from: data)
+        } catch {
+            struct Header: Decodable { let format: String }
+            if (try? JSONDecoder().decode(Header.self, from: data).format) == "Deep Journal" {
+                throw BackupError.phoneJournal
+            }
+            throw error
+        }
         guard (1...3).contains(backup.version) else { throw BackupError.unsupported }
         let existingTasks = Dictionary(tasks.indices.map { (tasks[$0].id, $0) }, uniquingKeysWith: { first, _ in first })
         var taskIDs = Set(existingTasks.keys)
@@ -195,6 +217,9 @@ extension Journal {
             let start = Date(timeIntervalSince1970: session.startedAt / 1000)
             let end = session.endedAt.map { Date(timeIntervalSince1970: $0 / 1000) }
                 ?? start.addingTimeInterval(Double(session.durationSeconds))
+            guard JournalRecovery.valid(start), JournalRecovery.valid(end), end >= start else {
+                throw BackupError.invalidRecord
+            }
             let note = session.notes?.trimmingCharacters(in: .whitespacesAndNewlines)
             var entry = FocusEntry(id: session.id, taskID: session.itemId, title: session.task,
                                    startedAt: start, endedAt: end, seconds: session.durationSeconds,

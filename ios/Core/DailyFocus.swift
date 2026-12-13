@@ -75,6 +75,25 @@ struct FocusGrowth {
         let colorIndex: Int?
     }
 
+    struct SubjectCount: Identifiable, Equatable {
+        let id: String?
+        let name: String
+        let count: Int
+    }
+
+    // Count the displayed page only. Subjects may share a palette color.
+    func breakdown(for page: ArraySlice<Petal>) -> [SubjectCount] {
+        let counts = Dictionary(grouping: page, by: \.subjectID).mapValues { $0.count }
+        var rows = subjects.compactMap { subject -> SubjectCount? in
+            guard let count = counts[subject.id] else { return nil }
+            return SubjectCount(id: subject.id, name: subject.name, count: count)
+        }
+        if let count = counts[nil] {
+            rows.append(SubjectCount(id: nil, name: "No subject", count: count))
+        }
+        return rows
+    }
+
     struct Trait: Identifiable, Equatable {
         enum Kind: String { case consistency, depth, curiosity }
         let id: Kind

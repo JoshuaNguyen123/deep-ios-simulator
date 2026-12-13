@@ -1,0 +1,30 @@
+# Deep for iPhone release checks
+
+The iPhone app uses a local journal and works offline.
+
+## Before distribution
+
+1. Use the full Deep scheme. Set the registered `DEEP_BUNDLE_IDENTIFIER`, `DEEP_APP_GROUP`, development team and build number for the app and both extensions. Keep the example identifiers for simulator fixtures only. See [signing and device acceptance](../FocusBlocking.md#signing-on-an-iphone) for the Family Controls distribution requirements.
+2. Run the iPhone simulator workflow on the candidate revision. Include compact iOS 18 and large iOS 26, light and dark appearances, the monitor checks, the real 25-minute background test and an upgrade from an earlier journal. Also verify the deployment minimum of iOS 17 on a compatible device.
+3. Archive a Release build for iPhone and export it for App Store Connect. On a Mac, run the following from the repository root with the actual identifiers and export path in the environment. Use a fresh directory so an old app cannot pass by mistake.
+
+```sh
+set -eu
+destination=$(mktemp -d)
+ditto -x -k "$IPA_PATH" "$destination"
+python3 ios/Release/verify.py "$destination/Payload/Deep.app" \
+  --team "$DEVELOPMENT_TEAM" --bundle "$DEEP_BUNDLE_IDENTIFIER" --group "$DEEP_APP_GROUP"
+```
+
+This reads the signed app and embedded profiles locally. It does not upload the build. The checks cover the distribution profile type and expiry, signed identifiers, shared group, required Family Controls entitlements, version consistency and privacy declarations. Apple still needs to validate the export. Run the fixture tests with `python3 -B -m unittest discover -s ios/Release`.
+
+## TestFlight acceptance
+
+Use synthetic tasks and a separate test journal. Record the build, device, OS, settings and result of each check. Keep personal journal content out of screenshots and logs.
+
+- Install fresh and enable Airplane Mode. Decline optional access. Start Free focus, pause, resume, finish and save. Reopen Deep and check History, then start another session. No account or website should be required.
+- On the smallest and largest supported screens, rotate with the keyboard open and the largest text size. Check Start, duration, Pause, Resume and Save remain reachable. Type a long task with a duration, leave Today, terminate and reopen. The complete draft and typed duration should return.
+- With VoiceOver, complete the same flow, adjust the duration, review a session and navigate History. Check the spoken timer value, page counts in My growth, restore preview and error focus. With grayscale and Differentiate Without Color, select a subject and verify the count and filled petals. Repeat with Reduce Motion and Increase Contrast.
+- Background the app with a note visible and check the switcher cover. Lock and unlock during a session. Verify the deadline, generic notification and Lock Screen content. Confirm a widget shows names only after opt-in.
+- Export a full journal, change a task, cancel a restore, then confirm a restore. Check that the canceled operation preserved edits and the confirmed restore clears drafts, alerts, widget title consent and planning connections. Reimport a CSV twice and check for duplicates. Erase the test journal and relaunch.
+- Verify Screen Time release on pause and expiry on signed hardware. Check the app remains useful after revocation. Review the App Store privacy answers, support and privacy URLs, screenshots, age rating and accessibility claims against the candidate before submission.

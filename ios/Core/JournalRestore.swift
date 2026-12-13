@@ -79,7 +79,7 @@ struct JournalRecovery {
             var next = current
             let entries = try Self.sessionsCSV(stripped)
             guard !entries.isEmpty else { throw RecoveryIssue.empty }
-            var seen = Set(current.sessions.map(SessionKey.init))
+            var seen = Set(current.sessions.filter { Self.valid($0.startedAt) }.map(SessionKey.init))
             let additions = entries.filter { seen.insert(SessionKey($0)).inserted }
             if !additions.isEmpty {
                 next.sessions.append(contentsOf: additions)

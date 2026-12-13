@@ -18,7 +18,8 @@ struct TodayView: View {
     @SceneStorage("deep.dismissedPickup") private var dismissedPickup = ""
     @State private var earlierExpanded = false
     @State private var calendarEvents: [AgendaEvent] = []
-    @SceneStorage("deep.quickStartTitle") private var savedQuickTitle = ""
+    @SceneStorage("deep.quickStartTitle") private var legacyQuickTitle = ""
+    private let draftKey = "deep.quickTitleDraft"
     @State private var quickTitle = ""
     @State private var restoredTitle = false
     @AccessibilityFocusState private var headingFocused: Bool
@@ -209,17 +210,21 @@ struct TodayView: View {
                     }
                 }
             }
-            // Bind rapid keyboard edits to local state. Persist a snapshot when leaving
-            // Today so scene restoration never writes an earlier prefix into the field.
+            // Keep typing local. Snapshot to the protected draft file when leaving Today.
             .onAppear {
-                if !restoredTitle {
-                    quickTitle = savedQuickTitle
-                    restoredTitle = true
+                guard !restoredTitle else { return }
+                if let protectedTitle = DraftRecovery.string(forKey: draftKey) {
+                    quickTitle = protectedTitle
+                    legacyQuickTitle = ""
+                } else if !legacyQuickTitle.isEmpty {
+                    quickTitle = legacyQuickTitle
+                    persistTitle()
                 }
+                restoredTitle = true
             }
-            .onDisappear { savedQuickTitle = quickTitle }
+            .onDisappear { if restoredTitle { persistTitle() } }
             .onReceive(NotificationCenter.default.publisher(for: .deepJournalErased)) { _ in
-                savedQuickTitle = ""
+                legacyQuickTitle = ""
                 quickTitle = ""
                 dismissedPickup = ""
                 daily = nil
@@ -227,10 +232,10 @@ struct TodayView: View {
             }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active { reloadCalendar() }
-                else if restoredTitle { savedQuickTitle = quickTitle }
+                else if phase == .inactive && restoredTitle { persistTitle() }
             }
             .onChange(of: quickTitle.isEmpty) { _, empty in
-                if empty { savedQuickTitle = "" }
+                if empty { persistTitle() }
             }
             .onReceive(NotificationCenter.default.publisher(for: .EKEventStoreChanged).receive(on: RunLoop.main)) { _ in
                 if scenePhase == .active { reloadCalendar() }
@@ -242,6 +247,15 @@ struct TodayView: View {
             .sheet(isPresented: $adding) {
                 AddTaskView(initialTitle: quickTitle, openFocus: { tab = .focus }) { quickTitle = "" }.presentationDragIndicator(.visible)
             }
+        }
+    }
+
+    private func persistTitle() {
+        if quickTitle.isEmpty {
+            legacyQuickTitle = ""
+            DraftRecovery.removeObject(forKey: draftKey)
+        } else if DraftRecovery.set(quickTitle, forKey: draftKey) {
+            legacyQuickTitle = ""
         }
     }
 
@@ -271,8 +285,9 @@ private struct TodayFeature: View {
     @State private var customDuration = false
 
     var body: some View {
-        let duration = chosenMinutes ?? draft.flatMap { TaskDraft($0.wrappedValue).minutes } ?? minutes
-        let free = draft.map { TaskDraft($0.wrappedValue).title.isEmpty } ?? false
+        let typed = draft.map { TaskDraft($0.wrappedValue) }
+        let duration = chosenMinutes ?? typed?.minutes ?? minutes
+        let free = typed?.title.isEmpty ?? false
         let buttonTitle = free ? "Free focus" : actionTitle
         let sky: CGFloat = typeSize.isAccessibilitySize || verticalSize == .compact ? 36 : 116
         let heading = FocusEntry.taskHeading(for: title)
@@ -305,6 +320,9 @@ private struct TodayFeature: View {
                     .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(.white.opacity(0.35)).allowsHitTesting(false) }
                     .padding(.top, 12)
                     .submitLabel(.go).onSubmit { action(duration, duration) }
+                    .onChange(of: typed?.minutes) { _, minutes in
+                        if minutes != nil { chosenMinutes = nil }
+                    }
                     .accessibilityLabel("Task name").accessibilityHint("Optional. Add a subject and length, such as Read #Study 25m.")
                     .accessibilityIdentifier("today.quickTitle")
             }
@@ -315,45 +333,14 @@ private struct TodayFeature: View {
                     .padding(.top, 8)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            let layout = typeSize.isAccessibilitySize
-                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-                : AnyLayout(HStackLayout(spacing: 12))
-            layout {
-                Button { action(duration, duration) } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: symbol).accessibilityHidden(true)
-                        Text(buttonTitle)
-                            .multilineTextAlignment(.leading)
-                            .fixedSize(horizontal: false, vertical: true)
+            ViewThatFits(in: .horizontal) {
+                if !typeSize.isAccessibilitySize {
+                    HStack(spacing: 12) {
+                        controls(duration: duration, free: free, buttonTitle: buttonTitle, stacked: false)
                     }
-                    .font(.headline)
-                    .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : nil)
                 }
-                .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large)
-                .tint(theme.highlight)
-                .foregroundStyle(FocusStyle.night)
-                .environment(\.colorScheme, .dark)
-                .accessibilityLabel(duration.map { "\(buttonTitle), \(spokenMinutes($0))" } ?? actionTitle)
-                .accessibilityHint(free ? "Starts a timer without a task name" : draft == nil ? "Starts \(title)" : "Starts the task you entered")
-                if let minutes, let duration {
-                    if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
-                    Menu {
-                        ForEach(Set(TaskDraft.presets + [10, 25, 50, minutes, duration]).sorted(), id: \.self) { value in
-                            Button { chosenMinutes = value } label: {
-                                if value == duration { Label("\(value) min", systemImage: "checkmark") }
-                                else { Text("\(value) min") }
-                            }
-                        }
-                        Button("Custom duration…") { customDuration = true }
-                    } label: {
-                        HStack(spacing: 5) {
-                            Text("\(duration) min").font(.subheadline.monospacedDigit())
-                            Image(systemName: "chevron.down").font(.caption2)
-                        }.frame(minWidth: 44, minHeight: 44)
-                    }
-                    .accessibilityLabel("Session length")
-                    .accessibilityValue(spokenMinutes(duration))
-                    .accessibilityIdentifier("session.duration")
+                VStack(alignment: .leading, spacing: 8) {
+                    controls(duration: duration, free: free, buttonTitle: buttonTitle, stacked: true)
                 }
             }
             .padding(.top, 20)
@@ -383,6 +370,46 @@ private struct TodayFeature: View {
                 SessionLengthSheet(currentMinutes: duration) { chosenMinutes = $0 }
                     .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
             }
+        }
+    }
+
+    @ViewBuilder
+    private func controls(duration: Int?, free: Bool, buttonTitle: String, stacked: Bool) -> some View {
+        Button { action(duration, duration) } label: {
+            HStack(spacing: 8) {
+                Image(systemName: symbol).accessibilityHidden(true)
+                Text(buttonTitle)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .font(.headline)
+            .frame(maxWidth: stacked ? .infinity : nil)
+        }
+        .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large)
+        .tint(theme.highlight)
+        .foregroundStyle(FocusStyle.night)
+        .environment(\.colorScheme, .dark)
+        .accessibilityLabel(duration.map { "\(buttonTitle), \(spokenMinutes($0))" } ?? actionTitle)
+        .accessibilityHint(free ? "Starts a timer without a task name" : draft == nil ? "Starts \(title)" : "Starts the task you entered")
+        if let minutes, let duration {
+            if !stacked { Spacer(minLength: 0) }
+            Menu {
+                ForEach(Set(TaskDraft.presets + [10, 25, 50, minutes, duration]).sorted(), id: \.self) { value in
+                    Button { chosenMinutes = value } label: {
+                        if value == duration { Label("\(value) min", systemImage: "checkmark") }
+                        else { Text("\(value) min") }
+                    }
+                }
+                Button("Custom duration…") { customDuration = true }
+            } label: {
+                HStack(spacing: 5) {
+                    Text("\(duration) min").font(.subheadline.monospacedDigit())
+                    Image(systemName: "chevron.down").font(.caption2)
+                }.frame(minWidth: 44, minHeight: 44)
+            }
+            .accessibilityLabel("Session length")
+            .accessibilityValue(spokenMinutes(duration))
+            .accessibilityIdentifier("session.duration")
         }
     }
 

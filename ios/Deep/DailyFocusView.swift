@@ -118,7 +118,7 @@ private struct GrowthRecord: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(selectedID == subject.id ? .isSelected : [])
-                    .accessibilityHint("Highlights this subject in the flowers. Tap again to show all.")
+                    .accessibilityHint("Fills only this subject’s petals. Activate again to show all.")
                     .accessibilityIdentifier("growth.subject." + subject.id)
                 }
             } header: {
@@ -138,6 +138,13 @@ private struct GrowthRecord: View {
         .listStyle(.insetGrouped)
     }
 
+    private var pageSummary: String {
+        report.breakdown(for: visible).map { row in
+            let count = row.count == 1 ? "1 session" : "\(row.count) sessions"
+            return "\(row.name), \(count)"
+        }.joined(separator: ". ")
+    }
+
     private var artwork: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(durationLabel(report.seconds)).font(.system(.largeTitle, design: .serif, weight: .medium))
@@ -145,6 +152,12 @@ private struct GrowthRecord: View {
             let days = report.activeDays == 1 ? "1 focus day" : "\(report.activeDays) focus days"
             Text("All time · \(days)").font(.subheadline).foregroundStyle(FocusStyle.mist)
             FocusFlowers(petals: visible, selected: selectedID)
+            if !visible.isEmpty {
+                Text(pageSummary)
+                    .font(.subheadline)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("growth.breakdown")
+            }
             if last > 0 {
                 HStack {
                     Button { page = current - 1 } label: {
@@ -202,7 +215,11 @@ private struct FocusFlowers: View {
                 if index < petals.count {
                     let petal = petals[petals.startIndex + index]
                     let active = selected == nil || selected == petal.subjectID
-                    tile.fill(path, with: .color(petalColor(petal.colorIndex).opacity(active ? 1 : 0.18)))
+                    if active {
+                        tile.fill(path, with: .color(petalColor(petal.colorIndex)))
+                    } else {
+                        tile.stroke(path, with: .color(.white.opacity(0.6)), lineWidth: 1)
+                    }
                 } else {
                     tile.stroke(path, with: .color(.white.opacity(0.18)), lineWidth: 1)
                 }

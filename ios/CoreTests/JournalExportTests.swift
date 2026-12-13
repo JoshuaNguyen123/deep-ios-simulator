@@ -80,6 +80,23 @@ final class JournalDraftFileTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: target.path))
     }
 
+    func testBoundedImportReadsExactLimitAndRejectsExtraByte() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        try Data().write(to: url)
+        let file = try FileHandle(forUpdating: url)
+        defer { try? file.close() }
+        XCTAssertTrue(try DesktopBackupInput.readLimited(file).isEmpty)
+        try file.truncate(atOffset: UInt64(DesktopBackupInput.byteLimit))
+        try file.seek(toOffset: 0)
+        XCTAssertEqual(try DesktopBackupInput.readLimited(file).count, DesktopBackupInput.byteLimit)
+        try file.write(contentsOf: Data([1]))
+        try file.seek(toOffset: 0)
+        XCTAssertThrowsError(try DesktopBackupInput.readLimited(file)) { error in
+            guard case BackupError.tooLarge = error else { return XCTFail("Unexpected error: \(error)") }
+        }
+    }
+
     func testImportedIdentifiersAreKeysAndCannotBecomeFilePaths() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -161,6 +178,38 @@ extension JournalExportTests {
         XCTAssertEqual(replay.result, target)
         XCTAssertEqual(try JournalRecovery(file, current: source).skipped, 2)
         XCTAssertThrowsError(try JournalRecovery(file.dropLast(5), current: target))
+    }
+
+    func testPhoneBackupInDesktopImporterPointsToReviewWithoutChangingJournal() throws {
+        var journal = Journal()
+        let data = try JournalExportFormat.journal.data(from: example(), at: now)
+        XCTAssertThrowsError(try journal.importDesktop(data)) { error in
+            guard case BackupError.phoneJournal = error else { return XCTFail("Unexpected error") }
+        }
+        XCTAssertEqual(journal, Journal())
+    }
+
+    func testDesktopDatesAndOptionalMetricsRemainSafeForPhoneRecovery() throws {
+        var journal = example()
+        let original = journal
+        for start in ["1e30", "-1e30", "9000"] {
+            let invalid = """
+            {"version":3,"dailyItems":[],"sessions":[{"id":"bad","task":"Read","startedAt":\(start),"endedAt":8000,"durationSeconds":3}]}
+            """
+            XCTAssertThrowsError(try journal.importDesktop(Data(invalid.utf8)))
+            XCTAssertEqual(journal, original)
+        }
+        let desktop = """
+        {"version":3,"dailyItems":[],"sessions":[{"id":"safe","task":"Read","startedAt":5000,"durationSeconds":3,"targetSeconds":9223372036854775807,"interruptions":9223372036854775807}]}
+        """
+        _ = try journal.importDesktop(Data(desktop.utf8))
+        XCTAssertNil(journal.sessions.last?.targetSeconds)
+        XCTAssertNil(journal.sessions.last?.desktopContext?.interruptions)
+        let backup = try JournalExportFormat.journal.data(from: journal, at: now)
+        XCTAssertEqual(try JournalRecovery(backup, current: Journal()).sessionCount, 3)
+        journal.sessions[0].startedAt = Date(timeIntervalSince1970: 1e25)
+        let csv = try JournalExportFormat.sessions.data(from: Journal(sessions: [journal.sessions.last!]), at: now)
+        XCTAssertEqual(try JournalRecovery(csv, current: journal).skipped, 1)
     }
 
     func testRestoreRejectsUnknownVersionsAndOutOfRangeMetrics() throws {

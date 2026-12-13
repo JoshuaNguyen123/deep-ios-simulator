@@ -943,13 +943,16 @@ enum DraftRecovery {
         (try? file.contents()[key]) ?? UserDefaults.standard.string(forKey: key)
     }
 
-    static func set(_ value: String, forKey key: String) {
+    @discardableResult
+    static func set(_ value: String, forKey key: String) -> Bool {
         do {
             try file.update([key: value])
             UserDefaults.standard.removeObject(forKey: key)
+            return true
         } catch {
             // The live editor still owns the text. Don't fall back to writing it in preferences.
             NotificationCenter.default.post(name: .deepDraftUnavailable, object: nil)
+            return false
         }
     }
 

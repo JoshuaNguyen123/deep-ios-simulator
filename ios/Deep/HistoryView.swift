@@ -820,6 +820,8 @@ private struct JournalRestoreView: View {
     @State private var choosing = false
     @State private var reading = false
     @State private var review: JournalRecovery?
+    @AccessibilityFocusState private var statusFocused: Bool
+    @AccessibilityFocusState private var reviewFocused: Bool
     @State private var confirming = false
     @State private var status: String?
 
@@ -844,7 +846,7 @@ private struct JournalRestoreView: View {
                 }
             }
             if let review {
-                Section("Review restore") {
+                Section {
                     if let date = review.exportedAt {
                         LabeledContent("Exported", value: date.formatted(date: .abbreviated, time: .shortened))
                         LabeledContent("Tasks", value: String(review.result.tasks.count))
@@ -855,6 +857,9 @@ private struct JournalRestoreView: View {
                     if review.result.active != nil {
                         Text("An unfinished timer returns paused. A finished session will be ready for review.")
                     }
+                } header: {
+                    Text("Review restore").accessibilityAddTraits(.isHeader)
+                        .accessibilityFocused($reviewFocused)
                 }
                 Section {
                     if review.replaces {
@@ -869,6 +874,9 @@ private struct JournalRestoreView: View {
                     Button("Cancel", role: .cancel) { self.review = nil }
                 } footer: {
                     if review.replaces {
+                        #if !DEEP_PERSONAL
+                        Text("Widget task names will be hidden until you turn them on again.")
+                        #endif
                         Text("This replaces \(review.original.tasks.count) tasks and \(review.original.sessions.count) sessions, clears drafts and scheduled alerts, and disconnects Calendar and Reminders. Export a copy of your current journal first if you want to keep it.")
                     } else {
                         Text("CSV keeps existing tasks and sessions. Checklists, timer state and task links require a full journal.")
@@ -877,9 +885,14 @@ private struct JournalRestoreView: View {
                 .disabled(blocked || reading)
             }
             if let status {
-                Section { Text(status).accessibilityIdentifier("restore.status") }
+                Section {
+                    Text(status).accessibilityIdentifier("restore.status")
+                        .accessibilityFocused($statusFocused)
+                }
             }
         }
+        .onChange(of: status) { _, message in statusFocused = message != nil }
+        .onChange(of: review != nil) { _, ready in reviewFocused = ready }
         .navigationTitle("Restore from file")
         .navigationBarTitleDisplayMode(.inline)
         .fileImporter(isPresented: $choosing, allowedContentTypes: [.json, .commaSeparatedText]) { selection in
@@ -929,7 +942,7 @@ private struct JournalRestoreView: View {
         guard let review, !blocked, !reading else { return }
         self.review = nil
         guard review.original == store.journal else { status = RecoveryIssue.changed.localizedDescription; return }
-        guard store.change({ try review.apply(to: &$0) }) else {
+        guard store.change(hideWidgetTitles: review.replaces, { try review.apply(to: &$0) }) else {
             status = "Couldn’t save the file. Your journal is unchanged."
             return
         }

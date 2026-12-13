@@ -1247,6 +1247,22 @@ final class FirstSessionTests: XCTestCase {
         #endif
     }
 
+    func testQuickTitleSurvivesBackgroundAndRelaunch() {
+        let app = launch()
+        let title = app.textFields["today.quickTitle"]
+        XCTAssertTrue(title.waitForExistence(timeout: 8))
+        title.tap()
+        title.typeText("Read chapter 15m")
+        waitForText("Read chapter 15m", in: title)
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 8) || app.state == .runningBackgroundSuspended)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(title.waitForExistence(timeout: 8))
+        waitForText("Read chapter 15m", in: title)
+        XCTAssertTrue(app.buttons["Start focus, 15 minutes"].exists)
+    }
+
     func testFirstLaunchStartsDirectlyFromToday() {
         let app = launch()
         let start = app.buttons["Free focus, 25 minutes"]
@@ -1770,6 +1786,11 @@ final class FocusAnalyticsTests: XCTestCase {
         let study = app.descendants(matching: .any).matching(identifier: "growth.subject.study").firstMatch
         let total = app.staticTexts["growth.total"]
         XCTAssertTrue(total.waitForExistence(timeout: 20))
+        let breakdown = app.staticTexts["growth.breakdown"]
+        XCTAssertTrue(breakdown.waitForExistence(timeout: 5))
+        for subject in subjects {
+            XCTAssertTrue(breakdown.label.contains("\(subject), 15 sessions"))
+        }
         captureScreen("My growth", in: app)
         if !study.exists || !study.isHittable { app.swipeUp() }
         XCTAssertTrue(study.waitForExistence(timeout: 12))
