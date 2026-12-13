@@ -17,6 +17,63 @@ final class FocusInsightsTests: XCTestCase {
                           endedAt: date.addingTimeInterval(Double(wall ?? seconds)), seconds: seconds)
     }
 
+
+    func testSubjectChartTotalsSelectionAndEmptyDays() throws {
+        var a = entry("a", "2026-03-08T04:45:00Z", 1200, wall: 2000)
+        a.subject = "Field  studies"
+        var b = entry("b", "2026-03-08T04:00:00Z", 600)
+        b.subject = "FIELD studies"
+        let c = entry("c", "2026-03-08T04:50:00Z", 180)
+        var d = entry("d", "2026-03-08T10:00:00Z", 300)
+        d.subject = "Field studies"
+        let report = FocusInsights(entries: [a,b,c,d], period: .week, now: at("2026-03-12T21:00:00Z"), calendar: calendar)
+        let timeline = SubjectTimeline(report: report, calendar: calendar)
+        let id = "subject:field studies"
+        XCTAssertEqual(timeline.columns.count, 7)
+        XCTAssertEqual(timeline.value(subject: nil, column: nil), .init(seconds: 2280, sessions: 4))
+        XCTAssertEqual(timeline.value(subject: id, column: nil), .init(seconds: 2100, sessions: 3))
+        XCTAssertEqual(timeline.value(subject: id, column: 1), .init(seconds: 1800, sessions: 2))
+        XCTAssertEqual(timeline.value(subject: "none", column: 1), .init(seconds: 180, sessions: 1))
+        XCTAssertEqual(timeline.value(subject: nil, column: 1), .init(seconds: 1980, sessions: 3))
+        XCTAssertEqual(timeline.columns[1].segments.map(\.start), [0, 1800])
+        XCTAssertEqual(timeline.value(subject: id, column: 0), .init())
+        let group = try XCTUnwrap(timeline.groups.first)
+        XCTAssertEqual(timeline.sessions(in: group, column: 1, calendar: calendar).map(\.id), ["a", "b"])
+        XCTAssertEqual(timeline.sessions(in: group, column: nil, calendar: calendar).count, 3)
+    }
+
+    func testSubjectChartUsesAdjacentLocalWeeksAcrossDST() {
+        let entries = [entry("a", "2026-03-06T05:00:00Z", 60), entry("b", "2026-03-06T04:59:59Z", 300),
+                       entry("c", "2026-02-25T05:00:00Z", 90), entry("zero", "2025-11-04T05:00:00Z", 0)]
+        let report = FocusInsights(entries: entries, period: .week, now: at("2026-03-12T21:00:00Z"), calendar: calendar)
+        let pages = (0...3).map { SubjectTimeline.page(current: report, history: entries, weeksBack: $0, calendar: calendar) }
+        XCTAssertEqual(pages.map { $0.report.seconds }, [60, 300, 90, 0])
+        XCTAssertEqual(pages.map(\.canGoBack), [true, true, false, false])
+        XCTAssertEqual(pages[1].value(subject: "none", column: 6).seconds, 300)
+        XCTAssertTrue(pages[3].groups.isEmpty)
+        XCTAssertEqual(pages[3].columns.count, 7)
+    }
+
+    func testSubjectChartMatchesInsightsAtEveryPeriod() {
+        let now = at("2026-03-12T21:00:00Z")
+        let entries = ["2022-07-09T03:00:00Z","2026-02-11T16:00:00Z","2026-03-09T03:00:00Z","2026-03-13T04:00:00Z"]
+            .enumerated().map { index, iso -> FocusEntry in
+                var e = entry(String(index), iso, (index + 1) * 150)
+                e.subject = "Subject \(index)"
+                return e
+            }
+        for period in [InsightPeriod.week, .month, .quarter, .year(now), .all] {
+            let report = FocusInsights(entries: entries, period: period, now: now, calendar: calendar)
+            let timeline = SubjectTimeline(report: report, calendar: calendar)
+            XCTAssertEqual(timeline.columns.map(\.date), report.buckets.map(\.date))
+            for column in timeline.columns {
+                XCTAssertEqual(column.segments.reduce(0) { $0 + $1.total.seconds }, column.total.seconds)
+                XCTAssertEqual(column.segments.reduce(0) { $0 + $1.total.sessions }, column.total.sessions)
+            }
+            XCTAssertEqual(timeline.columns.reduce(0) { $0 + $1.total.seconds }, report.seconds)
+        }
+    }
+
     func testRangeComparisonAndGroupsUseRecordedSecondsAndTaskIdentity() {
         let now = at("2026-03-12T21:00:00Z")
         var a = entry("one", "2026-03-06T05:00:00Z", 600)

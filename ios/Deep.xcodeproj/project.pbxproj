@@ -12,6 +12,7 @@
 		588EFCF172FF47C189194D55 /* FocusShareCard.swift in Deep */ = { isa = PBXBuildFile; fileRef = AF4CD21B4D0348FB96D61981; };
 		91AC0B96CBA943B8AA2E4F82 /* DailyFocusView.swift in Deep */ = { isa = PBXBuildFile; fileRef = 5D52B4FD46C34CEE83B14831; };
 		57A81CA6CAE24C6DAB880C26 /* FocusInsightsView.swift in Deep */ = { isa = PBXBuildFile; fileRef = 30B83BFA7C3B4EABA2113263; };
+		32C6F31931374EDCA87D9FA0 /* SubjectChartView.swift in Deep */ = { isa = PBXBuildFile; fileRef = 420E70A827D24E0B87C0AA66; };
 		82E6E9F95A594139BFDBFD88 /* FocusQualityView.swift in Deep */ = { isa = PBXBuildFile; fileRef = B3FEBD8EEF39416398CFFCD7; };
 		78F3EAD7B37B48C999069190 /* FocusRhythmView.swift in Deep */ = { isa = PBXBuildFile; fileRef = 9C3BF05346B9483E88A68210; };
 		E26AAC96A24447E3B751737D /* DailyFocus.swift in Deep */ = { isa = PBXBuildFile; fileRef = 949F1E9C199249BA8B90244A; };
@@ -236,6 +237,7 @@
 		AF4CD21B4D0348FB96D61981 /* FocusShareCard.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusShareCard.swift; sourceTree = "<group>"; };
 		5D52B4FD46C34CEE83B14831 /* DailyFocusView.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyFocusView.swift; sourceTree = "<group>"; };
 		30B83BFA7C3B4EABA2113263 /* FocusInsightsView.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusInsightsView.swift; sourceTree = "<group>"; };
+		420E70A827D24E0B87C0AA66 /* SubjectChartView.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubjectChartView.swift; sourceTree = "<group>"; };
 		B3FEBD8EEF39416398CFFCD7 /* FocusQualityView.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusQualityView.swift; sourceTree = "<group>"; };
 		9C3BF05346B9483E88A68210 /* FocusRhythmView.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusRhythmView.swift; sourceTree = "<group>"; };
 		949F1E9C199249BA8B90244A /* DailyFocus.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyFocus.swift; sourceTree = "<group>"; };
@@ -488,6 +490,7 @@
 				AF4CD21B4D0348FB96D61981,
 				5D52B4FD46C34CEE83B14831,
 				30B83BFA7C3B4EABA2113263,
+				420E70A827D24E0B87C0AA66,
 				B3FEBD8EEF39416398CFFCD7,
 				9C3BF05346B9483E88A68210,
 				24DD046787982734A8613399,
@@ -782,6 +785,7 @@
 				588EFCF172FF47C189194D55,
 				91AC0B96CBA943B8AA2E4F82,
 				57A81CA6CAE24C6DAB880C26,
+				32C6F31931374EDCA87D9FA0,
 				82E6E9F95A594139BFDBFD88,
 				78F3EAD7B37B48C999069190,
 				E26AAC96A24447E3B751737D,

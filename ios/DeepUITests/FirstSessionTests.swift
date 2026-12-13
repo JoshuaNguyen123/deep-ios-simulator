@@ -406,10 +406,12 @@ final class FirstSessionTests: XCTestCase {
         let grouping = app.segmentedControls
         grouping.buttons["Subject"].tap()
         let writing = app.buttons["insights.group.subject:writing"]
-        XCTAssertTrue(writing.waitForExistence(timeout: 5))
+        XCTAssertTrue(writing.waitForExistence(timeout: 8))
+        if !writing.isHittable { app.swipeUp() }
         writing.tap()
         XCTAssertTrue(app.buttons["insights.session.a"].waitForExistence(timeout: 5))
         app.navigationBars.buttons.element(boundBy: 0).tap()
+        if !grouping.buttons["Task"].isHittable { app.swipeDown() }
         grouping.buttons["Task"].tap()
         let chapter = app.buttons["insights.group.id:chapter"]
         XCTAssertTrue(chapter.waitForExistence(timeout: 5))
@@ -1675,6 +1677,71 @@ final class FocusAnalyticsTests: XCTestCase {
         XCTAssertTrue(study.waitForExistence(timeout: 8))
     }
 
+    func testSubjectChartSelectionAndPalettes() throws {
+        continueAfterFailure = false
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: .now)
+        var sessions = [[String: Any]]()
+        let minutes = [[55, 45, 15], [35, 40, 0], [70, 50, 30], [45, 0, 15],
+                       [65, 75, 30], [50, 0, 55], [30, 0, 45]]
+        for day in minutes.indices {
+            let start = try XCTUnwrap(calendar.date(byAdding: .day, value: day - 6, to: today))
+            for index in minutes[day].indices where minutes[day][index] > 0 {
+                let date = start.addingTimeInterval(Double(600 + index * 5400))
+                sessions.append(["id": "chart-\(day)-\(index)", "task": ["Review", "Draft", "Practice"][index],
+                                 "subject": ["Study", "Work", "Guitar"][index],
+                                 "startedAt": Int(min(date, .now).timeIntervalSince1970 * 1000),
+                                 "durationSeconds": minutes[day][index] * 60])
+            }
+        }
+        let earlier = try XCTUnwrap(calendar.date(byAdding: .day, value: -10, to: today))
+        sessions.append(["id": "previous", "task": "Study", "subject": "Study",
+                         "startedAt": Int(earlier.timeIntervalSince1970 * 1000), "durationSeconds": 600])
+        let backup = try JSONSerialization.data(withJSONObject: ["version": 3, "dailyItems": [], "sessions": sessions] as [String: Any])
+        let app = XCUIApplication()
+        app.launchEnvironment["DEEP_UI_TEST_JOURNAL"] = UUID().uuidString
+        app.launchEnvironment["DEEP_UI_TEST_BACKUP"] = try XCTUnwrap(String(data: backup, encoding: .utf8))
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        app.tabBars.buttons["History"].tap()
+        app.buttons["history.insights"].tap()
+        let link = app.buttons["insights.subjects"]
+        XCTAssertTrue(link.waitForExistence(timeout: 8))
+        if !link.isHittable { app.swipeUp() }
+        link.tap()
+        let picker = app.buttons["subjects.palette"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 10))
+        for name in ["Moorland", "Sierra", "Glacier", "Alpenglow"] {
+            picker.tap()
+            let choice = app.buttons[name].firstMatch
+            XCTAssertTrue(choice.waitForExistence(timeout: 5))
+            choice.tap()
+            let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", name), object: picker)
+            XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed)
+            captureScreen("Chart " + name, in: app)
+        }
+        let chart = app.descendants(matching: .any).matching(identifier: "subjects.chart").firstMatch
+        XCTAssertTrue(chart.waitForExistence(timeout: 5))
+        chart.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.55)).tap()
+        let clear = app.buttons["subjects.clear"]
+        XCTAssertTrue(clear.waitForExistence(timeout: 5))
+        captureScreen("Chart day", in: app)
+        clear.tap()
+        app.buttons["subjects.previous"].tap()
+        let next = app.buttons["subjects.next"]
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND enabled == true"), object: next)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 8), .completed)
+        next.tap()
+        let study = app.buttons["subjects.filter.subject:study"]
+        XCTAssertTrue(study.waitForExistence(timeout: 8))
+        if !study.isHittable { app.swipeUp() }
+        study.tap()
+        let caption = app.staticTexts["subjects.caption"]
+        let filtered = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label BEGINSWITH %@", "Study"), object: caption)
+        XCTAssertEqual(XCTWaiter.wait(for: [filtered], timeout: 5), .completed)
+        captureScreen("Chart filtered", in: app)
+    }
+
     func testReuseSubjectAndInspectTimeAcrossTasks() throws {
         continueAfterFailure = false
         let today = Calendar.current.startOfDay(for: Date())
@@ -1723,6 +1790,7 @@ final class FocusAnalyticsTests: XCTestCase {
         let group = app.buttons["insights.group.subject:guitar"]
         XCTAssertTrue(group.waitForExistence(timeout: 8))
         captureScreen("Time by subject", in: app)
+        if !group.isHittable { app.swipeUp() }
         group.tap()
         XCTAssertTrue(app.buttons["insights.session.chords"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.buttons["insights.session.solo"].exists)

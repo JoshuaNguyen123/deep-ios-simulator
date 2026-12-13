@@ -15,7 +15,7 @@ enum FocusStyle {
     static let sunlight = Color(red: 0.98, green: 0.77, blue: 0.5)
     static let night = Color(red: 0.105, green: 0.108, blue: 0.10)
 
-    private static func adaptive(light: Int, dark: Int, highLight: Int? = nil, highDark: Int? = nil) -> Color {
+    static func adaptive(light: Int, dark: Int, highLight: Int? = nil, highDark: Int? = nil) -> Color {
         Color(uiColor: UIColor { traits in
             let high = traits.accessibilityContrast == .high
             let rgb: Int

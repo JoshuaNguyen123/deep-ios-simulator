@@ -454,6 +454,90 @@ struct FocusInsights {
     }
 }
 
+/// A sparse breakdown of the same intervals used by the Insights timeline.
+/// Session boundaries, date exclusions and subject identity all come from the report.
+struct SubjectTimeline {
+    struct Total: Equatable {
+        var seconds = 0
+        var sessions = 0
+    }
+
+    struct Segment: Identifiable {
+        let id: String
+        let name: String
+        let start: Int
+        let total: Total
+    }
+
+    struct Column: Identifiable {
+        let id: Int
+        let date: Date
+        let segments: [Segment]
+        let total: Total
+
+        func value(for subject: String?) -> Total {
+            guard let subject else { return total }
+            return segments.first { $0.id == subject }?.total ?? Total()
+        }
+    }
+
+    let report: FocusInsights
+    let groups: [FocusInsights.Group]
+    let columns: [Column]
+    let canGoBack: Bool
+
+    init(report: FocusInsights, calendar: Calendar, earliest: Date? = nil) {
+        self.report = report
+        canGoBack = earliest.map { $0 < report.firstDay } ?? false
+        // A previous week can contain just untagged sessions. Keep them visible.
+        let groups = report.subjects.isEmpty && !report.entries.isEmpty
+            ? [FocusInsights.Group(id: "none", name: "No subject", entries: report.entries, seconds: report.seconds)]
+            : report.subjects
+        self.groups = groups
+        var stacks: [Date: [Segment]] = [:]
+        for group in groups {
+            var values: [Date: Total] = [:]
+            for entry in group.entries {
+                guard let date = calendar.dateInterval(of: report.bucketUnit, for: entry.startedAt)?.start else { continue }
+                values[date, default: Total()].seconds += entry.seconds
+                values[date, default: Total()].sessions += 1
+            }
+            for (date, total) in values {
+                let last = stacks[date]?.last
+                let start = (last?.start ?? 0) + (last?.total.seconds ?? 0)
+                stacks[date, default: []].append(Segment(id: group.id, name: group.name, start: start, total: total))
+            }
+        }
+        columns = report.buckets.enumerated().map { index, bucket in
+            Column(id: index, date: bucket.date, segments: stacks[bucket.date] ?? [],
+                   total: Total(seconds: bucket.seconds, sessions: bucket.sessionCount))
+        }
+    }
+
+    static func page(current: FocusInsights, history: [FocusEntry], weeksBack: Int, calendar: Calendar) -> Self {
+        let earliest = history.lazy.filter { $0.seconds > 0 }.map(\.startedAt).min()
+        guard weeksBack > 0,
+              let end = calendar.date(byAdding: .day, value: 1 - 7 * weeksBack, to: current.lastDay) else {
+            return Self(report: current, calendar: calendar, earliest: earliest)
+        }
+        let older = FocusInsights(entries: history, period: .week, now: end.addingTimeInterval(-0.001), calendar: calendar)
+        return Self(report: older, calendar: calendar, earliest: earliest)
+    }
+
+    func value(subject: String?, column: Int?) -> Total {
+        if let column, columns.indices.contains(column) { return columns[column].value(for: subject) }
+        guard let subject else { return Total(seconds: report.seconds, sessions: report.entries.count) }
+        guard let group = groups.first(where: { $0.id == subject }) else { return Total() }
+        return Total(seconds: group.seconds, sessions: group.entries.count)
+    }
+
+    func sessions(in group: FocusInsights.Group, column: Int?, calendar: Calendar) -> [FocusEntry] {
+        guard let column, columns.indices.contains(column),
+              let interval = calendar.dateInterval(of: report.bucketUnit, for: columns[column].date) else { return group.entries }
+        return group.entries.filter { $0.startedAt >= interval.start && $0.startedAt < interval.end }
+    }
+}
+
 // Only aggregate values reach the renderer or either share representation.
 struct FocusShareReport: Identifiable {
     let id = UUID()
