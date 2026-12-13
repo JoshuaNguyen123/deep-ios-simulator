@@ -1,3 +1,4 @@
+import CoreGraphics
 import SwiftUI
 
 struct AddTaskView: View {
@@ -303,13 +304,13 @@ private struct MinuteScale: View {
             let gold = FocusStyle.sunlight
             let nearest = Int(value.rounded())
             for minute in (nearest - 26)...(nearest + 26) where TaskDial.limits.contains(minute) {
-                let angle = (Double(minute) - value) * TaskDial.radiansPerMinute
+                let angle = CGFloat((Double(minute) - value) * TaskDial.radiansPerMinute)
                 func point(_ inset: CGFloat) -> CGPoint {
-                    CGPoint(x: pivot.x + sin(angle) * (radius - inset),
-                            y: pivot.y - cos(angle) * (radius - inset))
+                    CGPoint(x: pivot.x + CoreGraphics.sin(angle) * (radius - inset),
+                            y: pivot.y - CoreGraphics.cos(angle) * (radius - inset))
                 }
                 let major = minute.isMultiple(of: 5)
-                let alpha = min(1, max(0, (size.height - point(0).y - 14) / 28))
+                let alpha = Double(min(1, max(0, (size.height - point(0).y - 14) / 28)))
                 var tick = Path()
                 tick.move(to: point(0))
                 tick.addLine(to: point(major ? 13 : 6))
