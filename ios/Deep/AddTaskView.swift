@@ -45,56 +45,11 @@ struct AddTaskView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 9) {
-                    TextField("What will you work on?", text: $title,
-                              prompt: Text("What’s your focus?").foregroundColor(FocusStyle.slate.opacity(0.8)))
-                        .font(.system(.title, design: .serif, weight: .medium))
-                        .accessibilityLabel("What will you work on?")
-                        .focused($field, equals: .name)
-                        .frame(minHeight: 48)
-                        .submitLabel(canBegin ? .go : .done)
-                        .onSubmit { add(start: canBegin) }
-                        .onChange(of: draft.minutes) { _, typed in
-                            if typed != nil { chosenMinutes = nil }
-                        }
-                        .accessibilityHint("You can also type a subject and length, like Read #Study 25m.")
-                    tools
-                    if draft.title(in: subject) == nil && !subject.isEmpty && !draft.title.isEmpty {
-                        Text("Use a subject of up to 48 characters without a spaced dash.")
-                            .font(.footnote).foregroundStyle(FocusStyle.metal)
-                    }
-                    if checklistOpen {
-                        TextField("One step per line", text: $steps, axis: .vertical)
-                            .lineLimit(2...8)
-                            .focused($field, equals: .steps)
-                            .padding(14)
-                            .background(.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 16))
-                            .accessibilityIdentifier("task.steps")
-                    }
-                    TaskDurationDial(minutes: minutes, select: chooseDuration) {
-                        field = nil
-                        customDuration = true
-                    }
-                }
-                .padding(.horizontal, 20)
-                .padding(.vertical, typeSize.isAccessibilitySize ? 4 : 10)
-            }
-            .scrollDismissesKeyboard(.interactively)
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if canBegin {
-                    Button { add(start: true) } label: {
-                        Label(draft.title.isEmpty ? "Free focus" : "Add & begin", systemImage: "play.fill")
-                            .font(.headline)
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                    }
-                    .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
-                    .tint(FocusStyle.sunlight).foregroundStyle(FocusStyle.night)
-                    .disabled(focusName == nil)
-                    .padding(.horizontal, 20).padding(.vertical, 8)
-                    .background(paper)
-                    .accessibilityIdentifier("task.addAndBegin")
-                }
+            GeometryReader { viewport in
+                // Reserve the keyboard and start action first. Use additional height
+                // for the wheel and spacing, keeping each control at least 44 pt.
+                let room = min(96, max(0, viewport.size.height - 315))
+                editor(room: room)
             }
             .background(paper.ignoresSafeArea())
             .tint(FocusStyle.sage)
@@ -133,6 +88,60 @@ struct AddTaskView: View {
             }
         }
         .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(410), .large])
+    }
+
+    private func editor(room: CGFloat) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 4 + room * 0.13) {
+                TextField("What will you work on?", text: $title,
+                          prompt: Text("What’s your focus?").foregroundColor(FocusStyle.slate.opacity(0.8)))
+                    .font(.system(.title, design: .serif, weight: .medium))
+                    .accessibilityLabel("What will you work on?")
+                    .focused($field, equals: .name)
+                    .frame(minHeight: 44)
+                    .submitLabel(canBegin ? .go : .done)
+                    .onSubmit { add(start: canBegin) }
+                    .onChange(of: draft.minutes) { _, typed in
+                        if typed != nil { chosenMinutes = nil }
+                    }
+                    .accessibilityHint("You can also type a subject and length, like Read #Study 25m.")
+                tools
+                if draft.title(in: subject) == nil && !subject.isEmpty && !draft.title.isEmpty {
+                    Text("Use a subject of up to 48 characters without a spaced dash.")
+                        .font(.footnote).foregroundStyle(FocusStyle.metal)
+                }
+                if checklistOpen {
+                    TextField("One step per line", text: $steps, axis: .vertical)
+                        .lineLimit(2...8)
+                        .focused($field, equals: .steps)
+                        .padding(14)
+                        .background(.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 16))
+                        .accessibilityIdentifier("task.steps")
+                }
+                TaskDurationDial(minutes: minutes, extraHeight: room * 0.56, select: chooseDuration) {
+                    field = nil
+                    customDuration = true
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 4 + room * 0.14)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if canBegin {
+                Button { add(start: true) } label: {
+                    Label(draft.title.isEmpty ? "Free focus" : "Add & begin", systemImage: "play.fill")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+                .tint(FocusStyle.sunlight).foregroundStyle(FocusStyle.night)
+                .disabled(focusName == nil)
+                .padding(.horizontal, 20).padding(.vertical, 8)
+                .background(paper)
+                .accessibilityIdentifier("task.addAndBegin")
+            }
+        }
     }
 
     private var tools: some View {
@@ -233,6 +242,7 @@ struct AddTaskView: View {
 private struct TaskDurationDial: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     let minutes: Int
+    let extraHeight: CGFloat
     let select: (Int) -> Void
     let customize: () -> Void
     @GestureState private var rotation: Double = 0
@@ -243,6 +253,8 @@ private struct TaskDurationDial: View {
     var body: some View {
         GeometryReader { box in
             let radius = max(box.size.width * 0.54, box.size.height + 24)
+            let wheelOffset = (box.size.height - 126) * 0.46
+            let center = CGPoint(x: box.size.width / 2, y: radius + 24 + wheelOffset)
             let part = DayPart(hour: Calendar.current.component(.hour, from: .now))
             ZStack(alignment: .bottom) {
                 RidgeLight(part: part, panorama: true)
@@ -250,7 +262,7 @@ private struct TaskDurationDial: View {
                         LinearGradient(colors: [.black.opacity(0.42), .black.opacity(0.38), FocusStyle.night],
                                        startPoint: .top, endPoint: .bottom)
                     }
-                MinuteScale(value: value, radius: radius)
+                MinuteScale(value: value, radius: radius).offset(y: wheelOffset)
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text("\(displayed)")
                         .font(.system(.largeTitle, design: .rounded, weight: .medium).monospacedDigit())
@@ -260,23 +272,23 @@ private struct TaskDurationDial: View {
                 }
                 .lineLimit(1).minimumScaleFactor(0.6)
                 .foregroundStyle(.white)
-                .padding(.bottom, 12)
+                .padding(.bottom, 12 + extraHeight * 0.21)
             }
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 5)
                 .updating($rotation) { drag, offset, _ in
                     offset = TaskDial.offset(from: drag.startLocation, to: drag.location,
-                                             radius: radius, centerX: box.size.width / 2)
+                                             center: center)
                 }
                 .onEnded { drag in
                     let offset = TaskDial.offset(from: drag.startLocation, to: drag.location,
-                                                 radius: radius, centerX: box.size.width / 2)
+                                                 center: center)
                     select(Int(TaskDial.position(Double(minutes) + offset).rounded()))
                 })
             .onTapGesture(perform: customize)
         }
-        .frame(height: typeSize.isAccessibilitySize ? 172 : 126)
+        .frame(height: typeSize.isAccessibilitySize ? 192 : 126 + extraHeight)
         .sensoryFeedback(.selection, trigger: displayed) { _, _ in rotation != 0 }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Focus time")

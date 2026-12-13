@@ -58,9 +58,9 @@ final class DailyFocusTests: XCTestCase {
             return CGPoint(x: 184 + sin(angle) * radius, y: 24 + radius * (1 - cos(angle)))
         }
         for delta in [-12.0, -1, 0, 0.25, 1, 10, 17] {
-            let moved = TaskDial.offset(from: center, to: point(minutes: delta), radius: radius, centerX: 184)
+            let moved = TaskDial.offset(from: center, to: point(minutes: delta), center: CGPoint(x: 184, y: radius + 24))
             XCTAssertEqual(moved, -delta, accuracy: 0.0001)
-            let reverse = TaskDial.offset(from: point(minutes: delta), to: center, radius: radius, centerX: 184)
+            let reverse = TaskDial.offset(from: point(minutes: delta), to: center, center: CGPoint(x: 184, y: radius + 24))
             XCTAssertEqual(moved + reverse, 0, accuracy: 0.0001)
         }
         XCTAssertEqual(TaskDial.position(-0.5), 1)

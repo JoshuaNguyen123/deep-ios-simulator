@@ -1700,10 +1700,13 @@ final class FocusAnalyticsTests: XCTestCase {
         app.buttons["Add a task"].tap()
         let name = app.textFields["What will you work on?"]
         XCTAssertTrue(name.waitForExistence(timeout: 8))
-        name.tap()
+        // The editor already focuses the title. Tapping it again brings up AutoFill.
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 6))
         let dial = app.descendants(matching: .any).matching(identifier: "task.dial").firstMatch
         XCTAssertTrue(dial.waitForExistence(timeout: 5))
         XCTAssertTrue(dial.isHittable)
+        let start = app.buttons["task.addAndBegin"]
+        XCTAssertLessThanOrEqual(dial.frame.maxY, start.frame.minY)
         captureScreen("New task", in: app)
         let initial = dial.value as? String
         let left = dial.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.28))
@@ -1724,7 +1727,7 @@ final class FocusAnalyticsTests: XCTestCase {
         let subject = app.textFields["task.subject"]
         subject.tap()
         subject.typeText("Guitar")
-        let start = app.buttons["task.addAndBegin"]
+        XCTAssertLessThanOrEqual(dial.frame.maxY, start.frame.minY)
         XCTAssertTrue(start.isHittable)
         let keyboard = app.keyboards.firstMatch
         if keyboard.exists {
@@ -2081,12 +2084,12 @@ final class FocusAnalyticsTests: XCTestCase {
         app.navigationBars.buttons.element(boundBy: 0).tap()
         open("mood")
         XCTAssertTrue(app.navigationBars["Mood trend"].waitForExistence(timeout: 8))
+        // Capture the chart before scrolling. Swiping down when the first
+        // session is already visible dismisses the entire Insights sheet.
+        capture("Mood trend")
         let last = app.buttons["insights.session.sample-1-17"]
         for _ in 0..<3 where !last.isHittable { app.swipeUp() }
         XCTAssertTrue(last.label.contains("Mood 5/10"), last.label)
-        app.swipeDown()
-        capture("Mood trend")
-        for _ in 0..<3 where !last.isHittable { app.swipeUp() }
         last.tap()
         XCTAssertTrue(app.navigationBars["Session note"].waitForExistence(timeout: 8))
     }

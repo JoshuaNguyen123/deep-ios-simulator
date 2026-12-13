@@ -132,9 +132,9 @@ struct TaskDial {
         min(Double(limits.upperBound), max(Double(limits.lowerBound), minutes))
     }
 
-    static func offset(from start: CGPoint, to end: CGPoint, radius: Double, centerX: Double) -> Double {
+    static func offset(from start: CGPoint, to end: CGPoint, center: CGPoint) -> Double {
         func angle(_ point: CGPoint) -> Double {
-            atan2(Double(point.x) - centerX, max(1, radius + 24 - Double(point.y)))
+            atan2(Double(point.x - center.x), max(1, Double(center.y - point.y)))
         }
         // The numbered wheel travels with the finger underneath a fixed index.
         return (angle(start) - angle(end)) / radiansPerMinute
