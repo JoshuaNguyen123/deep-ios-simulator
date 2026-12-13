@@ -60,6 +60,20 @@ final class FocusQualityTests: XCTestCase {
         XCTAssertEqual(DayPart(hour: 4), .night)
     }
 
+    func testHeatmapAdjustmentSkipsEmptyHoursAndWrapsInBothDirections() throws {
+        let report = FocusInsights(entries: [block(7, 23), block(8, 8), block(8, 15)],
+                                   period: .week, now: date(10, 18), calendar: calendar)
+        let next = try XCTUnwrap(report.adjacentFocusHour(weekday: 6, hour: 23, forward: true))
+        XCTAssertEqual(next.weekday, 0)
+        XCTAssertEqual(next.hour, 8)
+        XCTAssertEqual(report.adjacentFocusHour(weekday: 0, hour: 8, forward: false)?.weekday, 6)
+        XCTAssertEqual(report.adjacentFocusHour(weekday: 0, hour: 10, forward: true)?.hour, 15)
+        let single = FocusInsights(entries: [block(8, 8)], period: .week, now: date(10, 18), calendar: calendar)
+        XCTAssertNil(single.adjacentFocusHour(weekday: 0, hour: 8, forward: true))
+        let empty = FocusInsights(entries: [], period: .week, now: date(10, 18), calendar: calendar)
+        XCTAssertNil(empty.adjacentFocusHour(weekday: 1, hour: 7, forward: false))
+    }
+
     func testTimerCountsOnlyGapsBetweenVerifiedStretches() throws {
         var entries = (6...10).map { day -> FocusEntry in
             var e = block(day, 9)

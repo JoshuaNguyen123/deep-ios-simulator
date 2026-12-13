@@ -194,6 +194,17 @@ struct FocusInsights {
         return day
     }
 
+    /// Move through the repeating week in clock order, skipping empty hours.
+    func adjacentFocusHour(weekday: Int, hour: Int, forward: Bool) -> (weekday: Int, hour: Int)? {
+        let count = 7 * 24
+        let start = weekday * 24 + hour
+        for distance in 1..<count {
+            let cell = (start + (forward ? distance : -distance) + count) % count
+            if hoursByWeekday[cell / 24][cell % 24] > 0 { return (cell / 24, cell % 24) }
+        }
+        return nil
+    }
+
     func peakCell(firstWeekday: Int) -> (weekday: Int, hour: Int) {
         var best = (weekday: firstWeekday - 1, hour: 0)
         for offset in 0..<7 {

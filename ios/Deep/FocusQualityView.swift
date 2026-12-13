@@ -430,7 +430,7 @@ struct FocusHeatmap: View {
                     HStack(spacing: 4) {
                         Text("0")
                         ForEach(0...4, id: \.self) { level in
-                            RoundedRectangle(cornerRadius: 3).fill(color(level)).frame(width: 18, height: 10)
+                            cell(level).frame(width: 16, height: 16)
                         }
                         Text(durationLabel(maximum))
                     }.font(.caption).foregroundStyle(.secondary)
@@ -442,10 +442,14 @@ struct FocusHeatmap: View {
                     Picker("Weekday", selection: $weekday) {
                         ForEach(days, id: \.self) { day in Text(calendar.weekdaySymbols[day]).tag(day) }
                     }
+                    .accessibilityLabel("Weekday")
+                    .accessibilityValue(calendar.weekdaySymbols[weekday])
                     if !typeSize.isAccessibilitySize { Spacer() }
                     Picker("Hour", selection: $hour) {
                         ForEach(0..<24, id: \.self) { index in Text(hourLabel(index)).tag(index) }
                     }
+                    .accessibilityLabel("Hour")
+                    .accessibilityValue(hourLabel(hour))
                 }.pickerStyle(.menu).labelsHidden().buttonStyle(.borderless)
             } footer: {
                 if report.estimatedSessions > 0 {
@@ -468,6 +472,11 @@ struct FocusHeatmap: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
+    private var spokenTotal: String {
+        Duration.seconds(report.hoursByWeekday[weekday][hour])
+            .formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide))
+    }
+
     private func hourLabel(_ hour: Int, hourOnly: Bool = false) -> String {
         var format = hourOnly ? Date.FormatStyle.dateTime.hour() : Date.FormatStyle.dateTime.hour().minute()
         // A fixed clock in UTC avoids missing hours on local DST transition dates.
@@ -475,10 +484,15 @@ struct FocusHeatmap: View {
         return Date(timeIntervalSince1970: Double(hour * 3600)).formatted(format)
     }
 
-    private func color(_ level: Int) -> Color {
-        switch level {
-        case 1...4: return FocusStyle.sage.opacity(Double(level) / 4)
-        default: return Color(uiColor: .tertiarySystemFill)
+    // Height carries the same four levels as the tint, even in grayscale.
+    private func cell(_ level: Int) -> some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 2).fill(Color(uiColor: .tertiarySystemFill))
+            if level > 0 {
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(FocusStyle.sage.opacity(0.8 + Double(level) * 0.05))
+                    .scaleEffect(x: 1, y: CGFloat(level) / 4, anchor: .bottom)
+            }
         }
     }
 
@@ -487,7 +501,7 @@ struct FocusHeatmap: View {
             GridRow {
                 Color.clear.frame(width: 1, height: 1)
                 HStack(spacing: 0) {
-                    ForEach([0, 6, 12, 18], id: \.self) { tick in
+                    ForEach(typeSize.isAccessibilitySize ? [0, 12] : [0, 6, 12, 18], id: \.self) { tick in
                         Text(hourLabel(tick, hourOnly: true)).frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }.environment(\.layoutDirection, .leftToRight)
@@ -503,7 +517,7 @@ struct FocusHeatmap: View {
                             ForEach(0..<24, id: \.self) { index in
                                 let value = report.hoursByWeekday[day][index]
                                 let level = maximum > 0 ? Int(ceil(Double(value) * 4 / Double(maximum))) : 0
-                                RoundedRectangle(cornerRadius: 2).fill(color(level))
+                                cell(level)
                                     .overlay {
                                         if day == weekday && index == hour {
                                             RoundedRectangle(cornerRadius: 3).strokeBorder(Color.primary, lineWidth: 2)
@@ -526,8 +540,19 @@ struct FocusHeatmap: View {
         .font(.caption.weight(.medium))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Focus by weekday and hour")
-        .accessibilityValue("\(calendar.weekdaySymbols[weekday]), \(hourLabel(hour)), \(durationLabel(report.hoursByWeekday[weekday][hour]))")
-        .accessibilityHint("Use the day and hour menus below to explore.")
+        .accessibilityValue("\(calendar.weekdaySymbols[weekday]), \(hourLabel(hour)), \(spokenTotal)")
+        .accessibilityAdjustableAction { direction in
+            let forward: Bool
+            switch direction {
+            case .increment: forward = true
+            case .decrement: forward = false
+            @unknown default: return
+            }
+            guard let next = report.adjacentFocusHour(weekday: weekday, hour: hour, forward: forward) else { return }
+            weekday = next.weekday
+            hour = next.hour
+        }
+        .accessibilityHint("Swipe up or down to move between hours with focus time. Use the weekday and hour menus to check any hour.")
         .accessibilityIdentifier("insights.heatmap.grid")
     }
 }
