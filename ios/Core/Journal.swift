@@ -45,6 +45,16 @@ struct TaskDraft {
         }
     }
 
+    /// Use the same subject prefix as Insights. A complete shorthand title
+    /// takes precedence over the optional subject field.
+    func title(in subject: String) -> String? {
+        guard !title.isEmpty else { return nil }
+        let name = subject.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, FocusEntry.subject(in: title) == nil else { return title }
+        let combined = "\(name) — \(title)"
+        return FocusEntry.subject(in: combined) == name ? combined : nil
+    }
+
     private static func splitDuration(_ text: String) -> (String, Int?) {
         let range = NSRange(text.startIndex..., in: text)
         if let match = target.firstMatch(in: text, range: range), let suffix = Range(match.range, in: text) {

@@ -45,6 +45,10 @@
 			isa = PBXBuildFile;
 			fileRef = AE9F89F17D000B92EBA0A3F8;
 		};
+		1C42A20AD2E6488280AE5851 /* appDeep/AddTaskView.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 3C9C82DDC8514E1680580109;
+		};
 		A3A24EFA491F49E6A31D846C /* appDeep/PlanView.swift */ = {
 			isa = PBXBuildFile;
 			fileRef = 44AA38135F074938ACD15E6B;
@@ -283,6 +287,12 @@
 			path = TodayView.swift;
 			sourceTree = "<group>";
 		};
+		3C9C82DDC8514E1680580109 /* Deep/AddTaskView.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = AddTaskView.swift;
+			sourceTree = "<group>";
+		};
 		44AA38135F074938ACD15E6B /* Deep/PlanView.swift */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
@@ -482,6 +492,7 @@
 				9C3BF05346B9483E88A68210,
 				24DD046787982734A8613399,
 				AE9F89F17D000B92EBA0A3F8,
+				3C9C82DDC8514E1680580109,
 				44AA38135F074938ACD15E6B,
 				3FB7CF9CD4BA38B0A030B771,
 				13F9F5BD4007DD59C96B7256,
@@ -760,6 +771,7 @@
 				A9B0A21EACD19C84E2DE3A24,
 				47E96728233A04B0E2F15D50,
 				D7077FB114A6D6C29512FBE3,
+				1C42A20AD2E6488280AE5851,
 				A3A24EFA491F49E6A31D846C,
 				2FECFE6C56E6140329CC9F6E,
 				AB9D30C3FF0429E60FD98EF9,

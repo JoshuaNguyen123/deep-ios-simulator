@@ -62,6 +62,7 @@ final class FirstSessionTests: XCTestCase {
         field.tap()
         field.typeText(title)
         if let step {
+            app.buttons["task.checklist"].tap()
             let steps = app.descendants(matching: .any).matching(identifier: "task.steps").firstMatch
             steps.tap()
             steps.typeText(step)
@@ -1676,9 +1677,14 @@ final class FocusAnalyticsTests: XCTestCase {
         let name = app.textFields["What will you work on?"]
         XCTAssertTrue(name.waitForExistence(timeout: 8))
         name.tap()
-        name.typeText("Practice scales #Guitar")
-        let length = app.segmentedControls.buttons["15m"]
+        captureScreen("New task", in: app)
+        name.typeText("Practice scales")
+        let subject = app.textFields["task.subject"]
+        subject.tap()
+        subject.typeText("Guitar")
+        let length = app.buttons["task.duration.15"]
         XCTAssertTrue(length.waitForExistence(timeout: 8))
+        XCTAssertTrue(length.isHittable)
         length.tap()
         XCTAssertTrue(length.isSelected)
         let start = app.buttons["task.addAndBegin"]

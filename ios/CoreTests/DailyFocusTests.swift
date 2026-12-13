@@ -38,6 +38,18 @@ final class DailyFocusTests: XCTestCase {
         }
     }
 
+    func testOptionalSubjectUsesTheSameInsightsKeyAsTypedShorthand() {
+        let draft = TaskDraft("Practice scales 15m")
+        XCTAssertEqual(draft.title(in: " Guitar "), TaskDraft("Practice scales #Guitar 15m").title)
+        XCTAssertEqual(draft.title(in: "Music theory"), "Music theory — Practice scales")
+        XCTAssertEqual(draft.title(in: "  "), "Practice scales")
+        XCTAssertEqual(draft.minutes, 15)
+        XCTAssertEqual(TaskDraft("Practice scales #Guitar").title(in: "Work"), "Guitar — Practice scales")
+        XCTAssertNil(TaskDraft(" ").title(in: "Study"))
+        XCTAssertNil(draft.title(in: "Work — Reading"))
+        XCTAssertNil(draft.title(in: String(repeating: "x", count: 49)))
+    }
+
     func testWelcomeUsesLocalDaysThroughSpringForwardAndNeverFutureOrUnsavedTime() {
         let now = date(9, 0)
         let future = entry(9, 10)
