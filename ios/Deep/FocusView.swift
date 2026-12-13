@@ -1,13 +1,24 @@
 import SwiftUI
 import UserNotifications
 
+private func timerPreference(_ key: String) -> String {
+    #if DEBUG
+    // A test journal can be reopened, but its display choices shouldn't
+    // change the clock in another journal or the installed app.
+    if let id = ProcessInfo.processInfo.environment["DEEP_UI_TEST_JOURNAL"].flatMap(UUID.init(uuidString:)) {
+        return key + "." + id.uuidString
+    }
+    #endif
+    return key
+}
+
 struct FocusView: View {
     @EnvironmentObject private var store: JournalStore
     @EnvironmentObject private var blocking: AppBlocking
     @Binding var tab: AppTab
     @Binding var alertsEnabled: Bool
-    @AppStorage("deep.showClockFace") private var showClockFace = false
-    @AppStorage("deep.showHorizon") private var showHorizon = true
+    @AppStorage(timerPreference("deep.showClockFace")) private var showClockFace = false
+    @AppStorage(timerPreference("deep.showHorizon")) private var showHorizon = true
     @State private var sheet: SessionSheet?
     @State private var requestingAlerts = false
     @State private var elapsedFocus: ActiveFocus?
@@ -272,6 +283,10 @@ private struct SessionTimer: View {
                         .accessibilityHidden(true)
                 }
             }
+            // The dial and digits convey the same time. Expose one reading
+            // even when SwiftUI wraps the clock in a separate layout node.
+            .accessibilityElement(children: .ignore)
+            .accessibilityAddTraits(.isStaticText)
             .accessibilityIdentifier(showClockFace ? "session.clockFace" : "session.countdown")
             .accessibilityLabel(paused ? "Paused, time remaining" : "Time remaining")
             .accessibilityValue(Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide)))

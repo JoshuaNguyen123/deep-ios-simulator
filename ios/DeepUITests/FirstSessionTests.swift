@@ -1235,11 +1235,14 @@ final class FirstSessionTests: XCTestCase {
         app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXL"]
         app.launch()
         XCTAssertTrue(dial.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "session.clockFace").count, 1)
         XCTAssertEqual(dial.label, "Paused, time remaining")
         XCTAssertEqual(dial.value as? String, remaining)
         photograph(app, "Clock face with accessibility text")
         toggleFace()
         XCTAssertTrue(digital.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "session.countdown").count, 1)
+        XCTAssertEqual(digital.value as? String, remaining)
         app.buttons["Resume"].tap()
         XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
     }
