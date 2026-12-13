@@ -197,6 +197,30 @@ struct SubjectChartView: View {
         }
     }
 
+    // Draw each column once. Paired stops share one boundary, even if the
+    // split lands between pixels. Only the outside top corners are rounded.
+    private func bands(_ column: SubjectTimeline.Column, colors: [Color]) -> LinearGradient {
+        var stops = [Gradient.Stop]()
+        if let subject {
+            let fill = color(subject, in: colors)
+            stops = [.init(color: fill, location: 0), .init(color: fill, location: 1)]
+        } else {
+            let total = CGFloat(max(1, column.total.seconds))
+            for segment in column.segments {
+                let fill = color(segment.id, in: colors)
+                stops.append(.init(color: fill, location: CGFloat(segment.start) / total))
+                stops.append(.init(color: fill, location: CGFloat(segment.start + segment.total.seconds) / total))
+            }
+        }
+        return LinearGradient(stops: stops, startPoint: .bottom, endPoint: .top)
+    }
+
+    private func spokenBreakdown(_ column: SubjectTimeline.Column) -> String {
+        column.segments.filter { subject == nil || subject == $0.id }
+            .map { "\($0.name), \(durationLabel($0.total.seconds))" }
+            .joined(separator: ". ")
+    }
+
     private func chart(_ data: SubjectTimeline, colors: [Color]) -> some View {
         let columns = data.columns
         let maximum = columns.map { $0.value(for: subject).seconds }.max() ?? 0
@@ -205,19 +229,18 @@ struct SubjectChartView: View {
         let last = max(0, columns.count - 1)
         let ticks = columns.count <= 7 && !typeSize.isAccessibilitySize
             ? Array(columns.indices) : Array(Set([0, last / 2, last])).sorted()
+        let radius: CGFloat = columns.count <= 7 ? 5 : 1.5
         return Chart(columns) { column in
-            ForEach(column.segments) { segment in
-                if subject == nil || subject == segment.id {
-                    let start = subject == nil ? segment.start : 0
-                    BarMark(x: .value("Date", String(column.id)),
-                            yStart: .value("Start", Double(start) / divisor),
-                            yEnd: .value("End", Double(start + segment.total.seconds) / divisor),
-                            width: .ratio(0.66))
-                        .cornerRadius(columns.count <= 7 ? 4 : 1.5)
-                        .foregroundStyle(color(segment.id, in: colors).opacity(selected == nil || selected == column.id ? 1 : 0.3))
-                        .accessibilityLabel("\(data.report.dateLabel(column.date, calendar: calendar)), \(segment.name)")
-                        .accessibilityValue(durationLabel(segment.total.seconds))
-                }
+            let seconds = column.value(for: subject).seconds
+            if seconds > 0 {
+                BarMark(x: .value("Date", String(column.id)),
+                        y: .value("Focus time", Double(seconds) / divisor), width: .ratio(0.66))
+                    .foregroundStyle(bands(column, colors: colors))
+                    .alignsMarkStylesWithPlotArea(false)
+                    .clipShape(UnevenRoundedRectangle(topLeadingRadius: radius, topTrailingRadius: radius))
+                    .opacity(selected == nil || selected == column.id ? 1 : 0.3)
+                    .accessibilityLabel(data.report.dateLabel(column.date, calendar: calendar))
+                    .accessibilityValue(spokenBreakdown(column))
             }
             if selected == column.id {
                 RuleMark(x: .value("Date", String(column.id)))

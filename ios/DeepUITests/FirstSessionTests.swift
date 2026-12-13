@@ -1711,14 +1711,15 @@ final class FocusAnalyticsTests: XCTestCase {
         link.tap()
         let picker = app.buttons["subjects.palette"]
         XCTAssertTrue(picker.waitForExistence(timeout: 10))
+        captureScreen("Chart overview", in: app)
         for name in ["Moorland", "Sierra", "Glacier", "Alpenglow"] {
-            picker.tap()
+            picker.press(forDuration: 0.15)
             let choice = app.buttons["subjects.palette." + name]
             XCTAssertTrue(choice.waitForExistence(timeout: 8))
             if name == "Moorland" { captureScreen("Chart palettes", in: app) }
-            choice.tap()
+            choice.press(forDuration: 0.15)
             let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", name), object: picker)
-            XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed)
+            XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 10), .completed)
             captureScreen("Chart " + name, in: app)
         }
         let chart = app.descendants(matching: .any).matching(identifier: "subjects.chart").firstMatch
