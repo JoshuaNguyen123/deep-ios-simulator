@@ -1,4 +1,4 @@
-name: iPhone export preview
+name: iOS personal files and mood checks
 on:
   push:
     branches: [deep/character-and-appearance]
@@ -15,7 +15,7 @@ jobs:
     runs-on: ${{ matrix.compact && 'macos-15' || 'macos-26' }}
     timeout-minutes: 35
     concurrency:
-      group: deep-journal-export-${{ matrix.appearance }}
+      group: deep-verify-files-${{ matrix.appearance }}
       cancel-in-progress: true
     steps:
       - uses: actions/checkout@v4
@@ -68,8 +68,30 @@ jobs:
           TEST_RUNNER_DEEP_TEST_FILES_EXPORT=1 xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep \
             -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" \
             -parallel-testing-enabled NO -only-testing:DeepUITests/FirstSessionTests/testExportJournalAndPreviewPrivateFocusCard \
+            -only-testing:DeepUITests/FocusAnalyticsTests/testExploreHeatmapQualityAndMood \
+            -only-testing:DeepUITests/FocusAnalyticsTests/testMuseumGalleryAndRotatingTimer \
+            -only-testing:DeepUITests/FirstSessionTests/testInsightsRangesPatternsAndTaskDrillDown \
             -resultBundlePath "$RUNNER_TEMP/Preview.xcresult" 2>&1 | tee "$RUNNER_TEMP/preview.log"
-          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Preview.xcresult" | jq -e '.passedTests == 1 and .failedTests == 0'
+          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Preview.xcresult" | jq -e '.passedTests == 4 and .failedTests == 0'
+      - name: Read both saved files from the disposable simulator
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          python3 - <<'PY'
+          import csv, json, os, pathlib
+          data = pathlib.Path.home() / 'Library/Developer/CoreSimulator/Devices' / os.environ['DEEP_TEST_DEVICE'] / 'data'
+          paths = [p for p in data.rglob('Deep-*') if p.is_file() and p.suffix in ['.json','.csv'] and '/tmp/' not in str(p)]
+          def saved(name):
+              files = [p for p in paths if p.name.startswith('Deep-' + name + '-')]
+              assert files, f'No {name} file'
+              return files[0]
+          sessions = json.loads(saved('Journal').read_text())['journal']['sessions']
+          with saved('Sessions').open(encoding='utf-8-sig', newline='') as csvfile:
+              rows = list(csv.DictReader(csvfile))
+          assert len(rows) == len(sessions) == 5
+          assert any(r['Next step'] == 'Private pickup' for r in rows)
+          assert sum(int(r['Seconds']) for r in rows) == sum(x['seconds'] for x in sessions) == 8700
+          print('Validated two on-device files with five synthetic sessions and 8700 seconds')
+          PY
       - name: Export native screens
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: xcrun xcresulttool export attachments --path "$RUNNER_TEMP/Preview.xcresult" --output-path "$RUNNER_TEMP/Screens"

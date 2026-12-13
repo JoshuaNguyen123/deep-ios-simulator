@@ -257,6 +257,20 @@ struct MoodTrendView: View {
 
     var body: some View {
         List {
+            Section {
+                Picker("Mood input", selection: $useWords) {
+                    Text("Numbers (1–10)").tag(false)
+                    Text("Words").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("insights.moodInput")
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
+            } header: {
+                Text("Mood input")
+            } footer: {
+                Text("Review and History use this choice. Both keep the same 10-point scale.")
+            }
             if let trend {
                 let day = selectedDay(in: trend)
                 Section {
@@ -303,29 +317,12 @@ struct MoodTrendView: View {
                 }
             } else {
                 ContentUnavailableView("No ratings in this period", systemImage: "face.smiling",
-                    description: Text("Choose a mood from 1 to 10 when reviewing a session or editing it in History. Imported desktop ratings also appear here."))
+                    description: Text("Rate a session in Review or edit it in History. Imported desktop ratings also appear here."))
                     .listRowBackground(Color.clear)
             }
         }
         .tint(FocusStyle.metal)
         .navigationTitle("Mood trend")
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Picker("Mood input", selection: $useWords) {
-                        Text("Numbers (1–10)").tag(false)
-                        Text("Words").tag(true)
-                    }
-                    .pickerStyle(.inline)
-                    Text("Both use the same 10-point scale in Insights.")
-                } label: {
-                    Text(useWords ? "Words" : "1–10").font(.subheadline.weight(.medium))
-                }
-                .accessibilityLabel("Mood input")
-                .accessibilityValue(useWords ? "Words" : "Numbers")
-                .accessibilityIdentifier("insights.moodInput")
-            }
-        }
         .navigationBarTitleDisplayMode(.inline)
     }
 
