@@ -75,6 +75,18 @@ struct FocusGrowth {
         let colorIndex: Int?
     }
 
+    struct Trait: Identifiable, Equatable {
+        enum Kind: String { case consistency, depth, curiosity }
+        let id: Kind
+        let count: Int
+        let step: Int
+        var partial: Double = 0
+        var level: Int { 1 + count / step }
+        var remaining: Int { step - count % step }
+        var progress: Double { (Double(count % step) + partial) / Double(step) }
+    }
+
+    let traits: [Trait]
     let seconds: Int
     let activeDays: Int
     let subjects: [Subject]
@@ -114,6 +126,14 @@ struct FocusGrowth {
         subjects = grouped.values.sorted {
             $0.seconds == $1.seconds ? $0.id < $1.id : $0.seconds > $1.seconds
         }
+        // Traits are lifetime measures. Missing a day never costs a level.
+        let nextSubject = grouped.values.map(\.seconds).filter { $0 < 3600 }.max() ?? 0
+        traits = [
+            Trait(id: .consistency, count: days.count, step: 5),
+            Trait(id: .depth, count: recorded.filter { $0.seconds >= 1800 }.count, step: 5),
+            Trait(id: .curiosity, count: grouped.values.filter { $0.seconds >= 3600 }.count, step: 1,
+                  partial: Double(nextSubject) / 3600)
+        ]
         badges = [
             Badge(id: .showingUp, value: days.count, target: 7),
             Badge(id: .steady, value: steady, target: 5),

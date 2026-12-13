@@ -235,3 +235,78 @@ final class DailyFocusTests: XCTestCase {
         XCTAssertEqual(restored.sessions.count, 1)
     }
 }
+
+extension DailyFocusTests {
+    func testCharacterStatsUseSavedTimeAndDistinctLocalDays() {
+        let now = date(14)
+        let first = [entry(1, seconds: 1800), entry(1, 13, seconds: 1800, title: "study — Review"),
+                     entry(4, seconds: 1799, title: "Work — Read"),
+                     entry(6, seconds: 0), entry(15, seconds: 3600)]
+        let a = FocusGrowth(entries: first, now: now, calendar: calendar)
+        XCTAssertEqual(a.traits.map(\.count), [2, 2, 1])
+        XCTAssertEqual(a.traits.map(\.level), [1, 1, 2])
+        XCTAssertEqual(a.traits.map(\.remaining), [3, 3, 1])
+        XCTAssertEqual(a.traits[2].progress, 1799.0 / 3600, accuracy: 0.00001)
+        let more = first + [entry(7, title: "A walk"), entry(9), entry(13, seconds: 1801, title: "Work — Revise")]
+        let b = FocusGrowth(entries: more.reversed(), now: now, calendar: calendar)
+        XCTAssertEqual(b.traits.map(\.level), [2, 2, 3])
+        XCTAssertEqual(b.traits.map(\.count), [5, 5, 2])
+        XCTAssertEqual(b.traits.map(\.progress), [0, 0, 0])
+        let empty = FocusGrowth(entries: [], now: now, calendar: calendar)
+        XCTAssertEqual(empty.traits.map(\.level), [1, 1, 1])
+    }
+}
+
+extension DailyFocusTests {
+    func testPersonalTintsAreLegibleEvenForExtremeChoices() {
+        for rgb in [0, 0xffffff, 0x0000ff, 0xff0000, 0x00ff00, 0xcd89e0, 0xf1ff00, 0x303033] {
+            let pigment = FocusPigment(rgb)
+            for increased in [true, false] {
+                let required = increased ? 7.0 : 4.5
+                let ink = pigment.tone(light: false, increased: increased)
+                let fill = pigment.tone(light: true, increased: increased)
+                XCTAssertGreaterThanOrEqual((FocusPigment(0xf2f2f7).luminance + 0.05) / (ink.luminance + 0.05), required)
+                XCTAssertGreaterThanOrEqual((fill.luminance + 0.05) / (FocusPigment(0x1c1c1e).luminance + 0.05), required)
+            }
+        }
+    }
+}
+
+extension DailyFocusTests {
+    func testReflectionIsSearchableButNotAPickupOrNotification() throws {
+        let now = Date()
+        let finish = now.addingTimeInterval(600)
+        var journal = Journal()
+        journal.addTask(title: "Read chapter two", minutes: 10, steps: [], startImmediately: true, now: now)
+        let id = try XCTUnwrap(journal.active?.id)
+        journal.finish(at: finish)
+        journal.save(sessionID: id, note: "Start on page 30", markDone: false,
+                     pickupAt: finish.addingTimeInterval(1800), mood: 8, reflection: "  I felt rested. \n", at: finish)
+        var saved = try JSONDecoder().decode(Journal.self, from: JSONEncoder().encode(journal))
+        let entry = try XCTUnwrap(saved.matchingSessions(query: "RESTED", notesOnly: true).first)
+        XCTAssertEqual(entry.reflection, "I felt rested.")
+        XCTAssertEqual(entry.localMood, 8)
+        XCTAssertEqual(entry.note, "Start on page 30")
+        XCTAssertNotNil(entry.pickupAt)
+        XCTAssertEqual(saved.pickup(for: try XCTUnwrap(saved.tasks.first)), "Start on page 30")
+        saved.updateSessionNote(id: id, note: "")
+        XCTAssertEqual(saved.matchingSessions(query: "", notesOnly: true).count, 1)
+        XCTAssertNotEqual(saved.pickup(for: try XCTUnwrap(saved.tasks.first)), "I felt rested.")
+        saved.updateReflection(id: id, text: " \n ")
+        XCTAssertNil(saved.sessions.first?.reflection)
+        XCTAssertTrue(saved.matchingSessions(query: "", notesOnly: true).isEmpty)
+    }
+
+    func testFinishedTaskCanHaveAReflectionWithoutAPickup() throws {
+        let now = Date()
+        var journal = Journal()
+        journal.addTask(title: "Practice", minutes: 5, steps: [], startImmediately: true, now: now)
+        let id = try XCTUnwrap(journal.active?.id)
+        let end = now.addingTimeInterval(300)
+        journal.save(sessionID: id, note: "", markDone: true, mood: 10, reflection: "Good tempo", at: end)
+        XCTAssertTrue(journal.tasks.first?.done == true)
+        XCTAssertEqual(journal.sessions.first?.reflection, "Good tempo")
+        XCTAssertNil(journal.sessions.first?.note)
+        XCTAssertEqual(journal.sessions.first?.moodRating, 10)
+    }
+}

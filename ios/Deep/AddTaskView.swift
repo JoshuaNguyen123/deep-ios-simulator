@@ -2,6 +2,7 @@ import CoreGraphics
 import SwiftUI
 
 struct AddTaskView: View {
+    @Environment(\.deepTheme) private var theme
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var store: JournalStore
     @State private var title: String
@@ -52,16 +53,13 @@ struct AddTaskView: View {
                 editor(room: room)
             }
             .background(paper.ignoresSafeArea())
-            .tint(FocusStyle.sage)
+            .tint(theme.ink)
             .navigationTitle(isJot ? "Jot a task" : "New task")
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(.hidden, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel", systemImage: "xmark") { dismiss() }.labelStyle(.iconOnly)
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Add") { add() }.disabled(!canAdd)
                 }
                 if field == .steps {
                     ToolbarItemGroup(placement: .keyboard) {
@@ -91,8 +89,8 @@ struct AddTaskView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 4 + room * 0.13) {
                 TextField("What will you work on?", text: $title,
-                          prompt: Text("What’s your focus?").foregroundColor(FocusStyle.slate.opacity(0.8)))
-                    .font(.system(.title, design: .serif, weight: .medium))
+                          prompt: Text("What’s your focus?").foregroundColor(FocusStyle.supportingText))
+                    .font(.title2.weight(.semibold))
                     .accessibilityLabel("What will you work on?")
                     .focused($field, equals: .name)
                     .frame(minHeight: 44)
@@ -105,7 +103,7 @@ struct AddTaskView: View {
                 tools
                 if draft.title(in: subject) == nil && !subject.isEmpty && !draft.title.isEmpty {
                     Text("Use a subject of up to 48 characters without a spaced dash.")
-                        .font(.footnote).foregroundStyle(FocusStyle.metal)
+                        .font(.footnote).foregroundStyle(theme.detail)
                 }
                 if checklistOpen {
                     TextField("One step per line", text: $steps, axis: .vertical)
@@ -125,19 +123,36 @@ struct AddTaskView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if canBegin {
-                Button { add(start: true) } label: {
-                    Label(draft.title.isEmpty ? "Free focus" : "Add & begin", systemImage: "play.fill")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity, minHeight: 44)
+            let layout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 10))
+            layout {
+                if !canBegin || !draft.title.isEmpty {
+                    Button { add() } label: {
+                        Text("Add")
+                            .font(.headline)
+                            .frame(minWidth: 64, maxWidth: canBegin && !typeSize.isAccessibilitySize ? 76 : .infinity,
+                                   minHeight: 44)
+                    }
+                    .buttonStyle(.bordered).buttonBorderShape(.capsule)
+                    .disabled(!canAdd)
+                    .accessibilityIdentifier("task.add")
+                    .accessibilityHint("Save the task without starting a timer")
                 }
-                .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
-                .tint(FocusStyle.sunlight).foregroundStyle(FocusStyle.night)
-                .disabled(focusName == nil)
-                .padding(.horizontal, 20).padding(.vertical, 8)
-                .background(paper)
-                .accessibilityIdentifier("task.addAndBegin")
+                if canBegin {
+                    Button { add(start: true) } label: {
+                        Label(draft.title.isEmpty ? "Free focus" : "Add & begin", systemImage: "play.fill")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+                    .tint(theme.highlight).foregroundStyle(FocusStyle.night)
+                    .disabled(focusName == nil)
+                    .accessibilityIdentifier("task.addAndBegin")
+                    .accessibilityHint("Start a \(minutes) minute focus session")
+                }
             }
+            .padding(.horizontal, 20).padding(.vertical, 8)
+            .background(paper)
         }
     }
 
@@ -157,7 +172,7 @@ struct AddTaskView: View {
                     Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
                 }
                 .padding(.horizontal, 12).frame(minHeight: 36)
-                .background(FocusStyle.sage.opacity(0.11), in: Capsule())
+                .background(theme.ink.opacity(0.11), in: Capsule())
                 .frame(minHeight: 44)
             }
             .fixedSize().accessibilityIdentifier("task.schedule")
@@ -181,7 +196,7 @@ struct AddTaskView: View {
             .accessibilityLabel(checklistOpen ? "Hide checklist" : "Show checklist")
             .accessibilityIdentifier("task.checklist")
         }
-        .font(.subheadline.weight(.medium)).foregroundStyle(FocusStyle.sage)
+        .font(.subheadline.weight(.medium)).foregroundStyle(theme.ink)
     }
 
     @ViewBuilder private var subjectControl: some View {
@@ -238,6 +253,7 @@ struct AddTaskView: View {
 }
 
 private struct TaskDurationDial: View {
+    @Environment(\.deepTheme) private var theme
     @Environment(\.dynamicTypeSize) private var typeSize
     let minutes: Int
     let extraHeight: CGFloat
@@ -266,7 +282,7 @@ private struct TaskDurationDial: View {
                         .font(.system(.largeTitle, design: .rounded, weight: .medium).monospacedDigit())
                     Text("min").font(.body.weight(.medium))
                     Image(systemName: "pencil").font(.caption.weight(.semibold))
-                        .foregroundStyle(FocusStyle.sunlight)
+                        .foregroundStyle(theme.highlight)
                 }
                 .lineLimit(1).minimumScaleFactor(0.6)
                 .foregroundStyle(.white)
@@ -305,13 +321,14 @@ private struct TaskDurationDial: View {
 }
 
 private struct MinuteScale: View {
+    @Environment(\.deepTheme) private var theme
     let value: Double
     let radius: CGFloat
 
     var body: some View {
         Canvas { context, size in
             let pivot = CGPoint(x: size.width / 2, y: 24 + radius)
-            let gold = FocusStyle.sunlight
+            let gold = theme.highlight
             let nearest = Int(value.rounded())
             for minute in (nearest - 26)...(nearest + 26) where TaskDial.limits.contains(minute) {
                 let angle = CGFloat((Double(minute) - value) * TaskDial.radiansPerMinute)
@@ -357,7 +374,7 @@ struct SessionLengthSheet: View {
                 VStack(spacing: 16) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         TextField("Minutes", text: $input, prompt: Text("\(currentMinutes)"))
-                            .font(.system(.largeTitle, design: .serif, weight: .medium))
+                            .font(.system(.largeTitle, design: .rounded, weight: .medium).monospacedDigit())
                             .multilineTextAlignment(.trailing).keyboardType(.numberPad)
                             .focused($editing).frame(minHeight: 50)
                             .accessibilityIdentifier("custom.minutes")
@@ -386,6 +403,7 @@ struct SessionLengthSheet: View {
 }
 
 private struct SubjectChooser: View {
+    @Environment(\.deepTheme) private var theme
     @Environment(\.dismiss) private var dismiss
     @Binding var selection: String
     let journal: Journal
@@ -418,7 +436,7 @@ private struct SubjectChooser: View {
                                     MetadataRow(value: item.seconds == 0 ? "No time yet" : durationLabel(item.seconds)) {
                                         HStack(spacing: 10) {
                                             Image(systemName: item.id == SavedSubject.key(selection) ? "checkmark.circle.fill" : "number")
-                                                .foregroundStyle(FocusStyle.sage).accessibilityHidden(true)
+                                                .foregroundStyle(theme.ink).accessibilityHidden(true)
                                             Text(item.name).fontWeight(.medium)
                                         }
                                     }

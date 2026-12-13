@@ -20,6 +20,7 @@ private enum InsightDateDestination: Hashable {
 }
 
 struct FocusInsightsView: View {
+    @Environment(\.deepTheme) private var theme
     let entries: [FocusEntry]
     let tasks: [FocusTask]
     let calendar: Calendar
@@ -78,21 +79,21 @@ struct FocusInsightsView: View {
             .navigationTitle("Insights")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if let report, loadedPeriod == period, !report.entries.isEmpty {
+                if let report, loadedPeriod == period {
                     ToolbarItem(placement: .topBarLeading) {
                         Button {
                             shareReport = FocusShareReport(report, calendar: calendar, formatDuration: durationLabel)
                         } label: {
-                            Label("Share focus summary", systemImage: "square.and.arrow.up")
+                            Label("Export my data", systemImage: "square.and.arrow.up")
                         }.accessibilityIdentifier("insights.share")
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
         }
-        .tint(FocusStyle.slate)
+        .tint(theme.tint)
         .sheet(isPresented: $choosingPeriod) { periodPicker }
-        .sheet(item: $shareReport) { FocusShareView(report: $0) }
+        .sheet(item: $shareReport) { JournalExportView(report: $0) }
     }
 
     private func dashboard(_ report: FocusInsights) -> some View {
@@ -150,7 +151,7 @@ struct FocusInsightsView: View {
                                       openFocus: openFocus, bySubject: true)
                     } label: {
                         HStack(spacing: 10) {
-                            Image(systemName: "number").foregroundStyle(FocusStyle.sage)
+                            Image(systemName: "number").foregroundStyle(theme.ink)
                                 .frame(width: 23).accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: 3) {
                                 Text("Time by subject")
@@ -342,6 +343,7 @@ struct FocusInsightsView: View {
 }
 
 private struct InsightTimeline: View {
+    @Environment(\.deepTheme) private var theme
     @Environment(\.dynamicTypeSize) private var typeSize
     let report: FocusInsights
     let calendar: Calendar
@@ -375,7 +377,7 @@ private struct InsightTimeline: View {
                         yEnd: .value(unit, Double(bucket.seconds) / (inHours ? 3600 : 60)),
                         width: .ratio(0.68))
                     .cornerRadius(4)
-                    .foregroundStyle(index == highlighted ? FocusStyle.metal : FocusStyle.sage)
+                    .foregroundStyle(index == highlighted ? theme.detail : theme.ink)
                     .accessibilityLabel(label(bucket.date, compact: false))
                     .accessibilityValue(durationLabel(bucket.seconds))
                 if index == highlighted {

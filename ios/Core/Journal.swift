@@ -135,6 +135,9 @@ struct FocusEntry: Codable, Identifiable, Equatable {
     var runs: [FocusRun]? = nil
     var desktopContext: DesktopSessionContext? = nil
     var localMood: Int? = nil
+    // A reflection belongs to History. Only the pickup note can appear
+    // on Today, in a notification or on the next timer.
+    var reflection: String? = nil
     // nil means unmeasured. Zero means Screen Time reported no full minute.
     var offTaskMinutes: Int? = nil
 
@@ -527,13 +530,21 @@ struct Journal: Codable, Equatable {
         sessions[index].localMood = rating
     }
 
+    mutating func updateReflection(id: String, text: String) {
+        guard let index = sessions.firstIndex(where: { $0.id == id }) else { return }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        sessions[index].reflection = trimmed.isEmpty ? nil : trimmed
+    }
+
     func matchingSessions(query: String, notesOnly: Bool) -> [FocusEntry] {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty || notesOnly else { return sessions }
         return sessions.filter { entry in
             let note = (entry.note ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            return (!notesOnly || !note.isEmpty) &&
+            let reflection = entry.reflection ?? ""
+            return (!notesOnly || !note.isEmpty || !reflection.isEmpty) &&
                 (text.isEmpty || entry.title.localizedCaseInsensitiveContains(text) || note.localizedCaseInsensitiveContains(text) ||
+                 reflection.localizedCaseInsensitiveContains(text) ||
                  entry.subject?.localizedCaseInsensitiveContains(text) == true)
         }
     }
@@ -566,9 +577,11 @@ struct Journal: Codable, Equatable {
     mutating func finish(at now: Date) { active?.finish(at: now) }
 
     mutating func save(sessionID: String, note: String, markDone: Bool, pickupAt: Date? = nil,
-                       mood: Int? = nil, firstTomorrow: Bool = false, at now: Date) {
+                       mood: Int? = nil, firstTomorrow: Bool = false, reflection: String = "", at now: Date) {
         guard let focus = active, focus.id == sessionID, focus.endDate(at: now) != nil else { return }
         var entry = focus.entry(at: now, note: note)
+        let thought = reflection.trimmingCharacters(in: .whitespacesAndNewlines)
+        entry.reflection = thought.isEmpty ? nil : thought
         if let mood, (1...10).contains(mood) { entry.localMood = mood }
         if !markDone, let pickupAt, pickupAt > now { entry.pickupAt = pickupAt }
         clearPickupReminders(for: focus.taskID)
@@ -617,5 +630,61 @@ struct JournalFile {
     func store(encoded: Data) throws {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try encoded.write(to: url, options: .atomic)
+    }
+}
+
+// Export a snapshot of the user's journal, independent of the Insights period.
+// Device-specific EventKit identifiers and sync caches are deliberately omitted.
+enum JournalExportFormat {
+    case journal, sessions
+
+    func fileName(on date: Date) -> String {
+        let day = Journal.dayKey(date)
+        return self == .journal ? "Deep-Journal-\(day)" : "Deep-Sessions-\(day)"
+    }
+
+    func data(from journal: Journal, at date: Date) throws -> Data {
+        switch self {
+        case .journal:
+            var snapshot = journal
+            snapshot.reminders = nil
+            snapshot.calendarEnabled = nil
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .millisecondsSince1970
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+            return try encoder.encode(Archive(exportedAt: date, journal: snapshot))
+        case .sessions:
+            let dates = ISO8601DateFormatter()
+            dates.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            var csv = "\u{FEFF}Started UTC,Ended UTC,Task,Subject,Seconds,Target seconds,Mood (1-10),Reflection,Next step,Pauses,Interruptions,Off-task minutes\r\n"
+            for entry in journal.sessions {
+                let row: [String] = [
+                    dates.string(from: entry.startedAt), dates.string(from: entry.endedAt),
+                    FocusEntry.taskHeading(for: entry.title).task, entry.insightSubject ?? "",
+                    String(entry.seconds), number(entry.targetSeconds), number(entry.moodRating),
+                    entry.reflection ?? "", entry.note ?? "", number(entry.resumedPauses),
+                    number(entry.desktopContext?.interruptions), number(entry.offTaskMinutes)
+                ]
+                csv += row.map(cell).joined(separator: ",") + "\r\n"
+            }
+            return Data(csv.utf8)
+        }
+    }
+
+    private struct Archive: Encodable {
+        let format = "Deep Journal"
+        let version = 1
+        let timestampUnit = "milliseconds since 1970 UTC"
+        let exportedAt: Date
+        let journal: Journal
+    }
+
+    private func number(_ value: Int?) -> String { value.map { String($0) } ?? "" }
+
+    private func cell(_ value: String) -> String {
+        // A quoted field can still be interpreted as a formula by a spreadsheet.
+        let first = value.drop(while: { $0.isWhitespace || $0 == "\u{FEFF}" }).first
+        let prefix = first.map { "=+-@＝＋－＠".contains($0) } == true ? "'" : ""
+        return "\"" + prefix + value.replacingOccurrences(of: "\"", with: "\"\"") + "\""
     }
 }

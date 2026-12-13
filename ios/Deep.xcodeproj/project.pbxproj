@@ -6,6 +6,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		19845C68C7A84E00B0B41D4E /* FocusPigment.swift in Deep */ = { isa = PBXBuildFile; fileRef = F294B809A6D24AF4951532D6; };
+		54EDAE7F7C794581A1A2863B /* Personalization.swift in Deep */ = { isa = PBXBuildFile; fileRef = 871E45C48BB041D8B3CB5927; };
 		651EB0932EB74BCEBCE27A61 /* FocusDisplay.swift in widget */ = { isa = PBXBuildFile; fileRef = 651EB0932EB74BCEBCE27A60; };
 		651EB0932EB74BCEBCE27A62 /* FocusDisplay.swift in tests */ = { isa = PBXBuildFile; fileRef = 651EB0932EB74BCEBCE27A60; };
 		651EB0932EB74BCEBCE27A63 /* PickupWidgetState.swift in tests */ = { isa = PBXBuildFile; fileRef = A78481B1F53D4C79AC9985F1; };
@@ -66,6 +68,7 @@
 			isa = PBXBuildFile;
 			fileRef = 8A341B798D7D591B01B42805;
 		};
+		3AFF81396BB450F3A4CF0522 /* Landscapes in Resources */ = { isa = PBXBuildFile; fileRef = 32AE62D5270283D9D1BD7B4B; };
 		6752785EED0E38686FB0DD85 /* appDeep/Assets.xcassets */ = {
 			isa = PBXBuildFile;
 			fileRef = 7D9AC54C02EDA6954CA2325E;
@@ -233,6 +236,8 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		F294B809A6D24AF4951532D6 /* FocusPigment.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusPigment.swift; sourceTree = "<group>"; };
+		871E45C48BB041D8B3CB5927 /* Personalization.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Personalization.swift; sourceTree = "<group>"; };
 		651EB0932EB74BCEBCE27A60 /* FocusDisplay.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusDisplay.swift; sourceTree = "<group>"; };
 		AF4CD21B4D0348FB96D61981 /* FocusShareCard.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusShareCard.swift; sourceTree = "<group>"; };
 		5D52B4FD46C34CEE83B14831 /* DailyFocusView.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyFocusView.swift; sourceTree = "<group>"; };
@@ -247,6 +252,7 @@
 		F8AFC616D9A040E5818B596B /* TaskPace.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskPace.swift; sourceTree = "<group>"; };
 		A78481B1F53D4C79AC9985F1 /* PickupWidgetState.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PickupWidgetState.swift; sourceTree = "<group>"; };
 		9079919D3338480B9BB5EE89 /* PickupWidget.entitlements */ = { isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = PickupWidget.entitlements; sourceTree = "<group>"; };
+		32AE62D5270283D9D1BD7B4B /* Landscapes */ = { isa = PBXFileReference; lastKnownFileType = folder; path = Landscapes; sourceTree = "<group>"; };
 		7D9AC54C02EDA6954CA2325E /* Deep/Assets.xcassets */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = folder.assetcatalog;
@@ -482,9 +488,11 @@
 			children = (
 				000085013A02852372159CB9,
 				7D9AC54C02EDA6954CA2325E,
+				32AE62D5270283D9D1BD7B4B,
 				AB81C55CD338A15281E556BA,
 				97213161EED9BE8DF3897D8F,
 				60CC4688B57742E1FCC4A3C0,
+				871E45C48BB041D8B3CB5927,
 				371B27F07D685EC294FC5344,
 				55BA8072187C36DF2E7A326D,
 				AF4CD21B4D0348FB96D61981,
@@ -519,6 +527,7 @@
 				816A9FB1F105749EB2294F78,
 				8A341B798D7D591B01B42805,
 				949F1E9C199249BA8B90244A,
+				F294B809A6D24AF4951532D6,
 				16E0964A0A52450497CA2DC7,
 				FFE7AB583CF54891A7FF5BA5,
 				153098AC2EE4486DA0CA80A7,
@@ -741,6 +750,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				6752785EED0E38686FB0DD85,
+				3AFF81396BB450F3A4CF0522,
 				038F9FF8AD532C1702CE696D,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -770,6 +780,7 @@
 				09F9DCC7A9F6F209DC391003,
 				07F99B9C2A7A92E4CAC14B85,
 				228DBE5DF74BCE10025BBAE2,
+				54EDAE7F7C794581A1A2863B,
 				6978A3AB36A70F511EED5CA4,
 				A9B0A21EACD19C84E2DE3A24,
 				47E96728233A04B0E2F15D50,
@@ -789,6 +800,7 @@
 				82E6E9F95A594139BFDBFD88,
 				78F3EAD7B37B48C999069190,
 				E26AAC96A24447E3B751737D,
+				19845C68C7A84E00B0B41D4E,
 				6B82D69109D34DF1BB19FB0C,
 				C6922E849683410FB89F87FE,
 				75E95C5DCF19403290705067,

@@ -189,12 +189,52 @@ private struct SessionTimer: View {
         let remaining = focus.remaining(at: date)
         let seconds = Int(ceil(remaining))
         let progress = focus.completedFraction(at: date)
-        let scenery = showHorizon && verticalSize != .compact
+        let wide = verticalSize == .compact
+        let scenery = showHorizon && !wide
         let hasFooter = blocking.reading?.segment != nil || blocking.checkingAccess || blocking.problem != nil || blocking.armedFocus == focus
         GeometryReader { viewport in
-            timerLayout(seconds: seconds, progress: progress, size: viewport.size, scenery: scenery)
+            if wide && !typeSize.isAccessibilitySize && viewport.size.height > 205 {
+                deskClock(seconds: seconds, progress: progress, size: viewport.size)
+            } else {
+                timerLayout(seconds: seconds, progress: progress, size: viewport.size, scenery: scenery)
+            }
+        }
+        .background {
+            if showHorizon {
+                TimerSky(wide: wide, paused: paused)
+                    .ignoresSafeArea(.container, edges: hasFooter ? [.top, .horizontal] : .all)
+            }
         }
         .ignoresSafeArea(.container, edges: scenery && !hasFooter ? .bottom : [])
+        .toolbarBackground(.hidden, for: .navigationBar)
+    }
+
+    // Rotate the same running session. Only its layout changes.
+    private func deskClock(seconds: Int, progress: Double, size: CGSize) -> some View {
+        let width = showHorizon ? size.width * 0.57 : size.width * 0.75
+        let diameter = min(width * 0.68, max(90, size.height - 164))
+        let digitSize = min(width * 0.32, size.height * (showClockFace ? 0.16 : 0.39))
+        return HStack(spacing: 0) {
+            if !showHorizon { Spacer() }
+            VStack(spacing: 8) {
+                Spacer(minLength: 0)
+                Text(focus.title)
+                    .font(.system(.title3, design: .serif, weight: .medium))
+                    .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.75)
+                    .accessibilityAddTraits(.isHeader)
+                countdown(seconds: seconds, progress: progress, diameter: diameter, size: digitSize)
+                SessionTiming(focus: focus, date: date)
+                    .foregroundStyle(FocusStyle.supportingText)
+                if !showClockFace && size.height > 280 { pickupButton }
+                Spacer(minLength: 0)
+                HorizonAction(paused: paused, overRidge: false, toggle: toggle)
+                    .padding(.bottom, 10)
+            }
+            .padding(.horizontal, 12)
+            .frame(width: width)
+            Spacer(minLength: 0)
+        }
+        .frame(width: size.width, height: size.height)
     }
 
     private func horizon(progress: Double) -> some View {
@@ -296,6 +336,7 @@ private struct SessionTimer: View {
 
 /// The ridge carries progress, leaving a single, steady action at thumb height.
 private struct HorizonAction: View {
+    @Environment(\.deepTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .title) private var labelSize: CGFloat = 16
     let paused: Bool
@@ -317,7 +358,7 @@ private struct HorizonAction: View {
             .background {
                 Capsule().fill(.regularMaterial)
                     .overlay {
-                        Capsule().fill(paused ? FocusStyle.sunlight : FocusStyle.mist.opacity(0.93))
+                        Capsule().fill(paused ? theme.highlight : FocusStyle.mist.opacity(0.93))
                     }
                     .shadow(color: .black.opacity(overRidge ? 0.28 : 0.13), radius: 14, y: 6)
             }
@@ -363,6 +404,50 @@ struct SessionTiming: View {
     }
 }
 
+/// Diffuse the selected image behind the digits. A system-colored veil
+/// preserves text contrast even when the user picks a very bright photo.
+private struct TimerSky: View {
+    @Environment(\.deepTheme) private var theme
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    let wide: Bool
+    let paused: Bool
+
+    var body: some View {
+        GeometryReader { proxy in
+            let size = proxy.size
+            let base = Color(uiColor: .systemBackground)
+            let wash = contrast == .increased ? 0.14 : (scheme == .dark ? 0.26 : 0.32)
+            ZStack(alignment: .trailing) {
+                base
+                theme.backdrop.resizable().scaledToFill()
+                    .frame(width: size.width, height: size.height)
+                    .scaleEffect(1.22)
+                    .saturation(paused ? 0.22 : 1.45)
+                    .blur(radius: 46, opaque: true)
+                    .opacity(wash)
+                    .overlay(LinearGradient(colors: [base.opacity(0.22), base.opacity(0.42), .clear],
+                                            startPoint: .top, endPoint: .bottom))
+                if wide {
+                    theme.backdrop.resizable().scaledToFill()
+                        .scaleEffect(theme.scene.work != nil ? 1.05 : 1)
+                        .frame(width: size.width * 0.54, height: size.height)
+                        .clipped()
+                        .saturation(paused ? 0.22 : 1)
+                        .overlay(Color.black.opacity(scheme == .dark ? 0.24 : 0))
+                        .overlay(LinearGradient(colors: [base.opacity(0.85), .clear],
+                                                startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.27)))
+                        .mask(LinearGradient(stops: [
+                            .init(color: .clear, location: 0.14), .init(color: .black, location: 0.57)
+                        ], startPoint: .leading, endPoint: .trailing))
+                }
+            }
+            .clipped()
+        }
+        .allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
 /// The sun follows elapsed focus, including pauses, relaunches and extensions.
 /// The session's existing timeline is the only clock.
 private struct FocusHorizon: View {
@@ -376,17 +461,12 @@ private struct FocusHorizon: View {
             let size = proxy.size
             let dark = scheme == .dark
             ZStack(alignment: .bottom) {
-                LinearGradient(stops: [
-                    .init(color: Color(uiColor: .systemBackground), location: 0),
-                    .init(color: dark ? Color(white: 0.17) : Color(white: 0.94), location: 0.25),
-                    .init(color: paused ? Color(white: 0.56) : FocusStyle.mist, location: 0.54)
-                ], startPoint: .top, endPoint: .bottom)
                 RidgeLight(part: part, paused: paused)
-                    .frame(width: size.width, height: size.height * 0.72)
+                    .frame(width: size.width, height: size.height * 0.88)
                     .overlay(FocusStyle.night.opacity(dark ? 0.36 : 0))
                     .mask(LinearGradient(stops: [
                         .init(color: .clear, location: 0),
-                        .init(color: .black, location: 0.19)
+                        .init(color: .black, location: 0.39)
                     ], startPoint: .top, endPoint: .bottom))
                 SunPath(progress: CGFloat(progress), paused: paused, dark: dark)
             }
@@ -397,6 +477,7 @@ private struct FocusHorizon: View {
 }
 
 private struct SunPath: View {
+    @Environment(\.deepTheme) private var theme
     let progress: CGFloat
     let paused: Bool
     let dark: Bool
@@ -404,7 +485,7 @@ private struct SunPath: View {
     var body: some View {
         Canvas { context, size in
             let track = dark ? Color.white : FocusStyle.night
-            let ink = paused ? track : (dark ? FocusStyle.sunlight : FocusStyle.metal)
+            let ink = paused ? track : (dark ? theme.highlight : theme.detail)
             let radius = min(15, size.height * 0.054)
             let start = CGPoint(x: size.width * 0.1, y: size.height * 0.35)
             let span = size.width * 0.8
@@ -433,12 +514,12 @@ private struct SunPath: View {
             }
 
             let center = point(progress)
-            let glow = paused ? Color.white : Color.orange
+            let glow = paused ? Color.white : (theme.color == nil ? Color.orange : theme.highlight)
             context.fill(disc(at: center, radius: radius * 4),
                          with: .radialGradient(Gradient(colors: [glow.opacity(0.62), glow.opacity(0)]),
                                                center: center, startRadius: 0, endRadius: radius * 4))
             let orb = disc(at: center, radius: radius)
-            context.fill(orb, with: .linearGradient(Gradient(colors: paused ? [.white, .gray] : [.yellow, .orange]),
+            context.fill(orb, with: .linearGradient(Gradient(colors: paused ? [.white, .gray] : (theme.color == nil ? [.yellow, .orange] : [.white, theme.highlight])),
                                                     startPoint: CGPoint(x: center.x, y: center.y - radius),
                                                     endPoint: CGPoint(x: center.x, y: center.y + radius)))
             context.stroke(orb, with: .color(.white.opacity(0.85)), lineWidth: 1.5)
@@ -447,6 +528,7 @@ private struct SunPath: View {
 }
 
 private struct ClockFace: View {
+    @Environment(\.deepTheme) private var theme
     let remainingFraction: Double
 
     var body: some View {
@@ -454,7 +536,7 @@ private struct ClockFace: View {
             Circle().strokeBorder(.quaternary, lineWidth: 2)
             Circle().inset(by: 1)
                 .trim(from: 0, to: CGFloat(min(1, max(0, remainingFraction))))
-                .stroke(FocusStyle.metal, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                .stroke(theme.detail, style: StrokeStyle(lineWidth: 3, lineCap: .round))
                 .rotationEffect(.degrees(-90))
             ForEach(0..<4) { quarter in
                 Capsule().fill(.tertiary).frame(width: 1.5, height: 5)
@@ -591,6 +673,7 @@ struct SessionNoteDraft: DynamicProperty {
 
     static func discard(sessionID: String) {
         UserDefaults.standard.removeObject(forKey: key(sessionID))
+        UserDefaults.standard.removeObject(forKey: key("reflection." + sessionID))
     }
 }
 
@@ -634,12 +717,15 @@ private struct SwitchTaskView: View {
 }
 
 private struct ReviewSession: View {
+    @Environment(\.deepTheme) private var theme
     @EnvironmentObject private var blocking: AppBlocking
     @EnvironmentObject private var store: JournalStore
     let focus: ActiveFocus
     @Binding var tab: AppTab
     @SessionNoteDraft private var note: String
+    @SessionNoteDraft private var reflection: String
     @FocusState private var writingNote: Bool
+    @FocusState private var reflecting: Bool
     @State private var mood: Int?
     @State private var wantsPickupReminder = false
     @State private var firstTomorrow = false
@@ -657,6 +743,7 @@ private struct ReviewSession: View {
         self.focus = focus
         _tab = tab
         _note = SessionNoteDraft(sessionID: focus.id)
+        _reflection = SessionNoteDraft(sessionID: "reflection." + focus.id)
     }
 
     var body: some View {
@@ -677,6 +764,15 @@ private struct ReviewSession: View {
                 }
             }
             Section {
+                TextField("How did it go? (optional)", text: $reflection, axis: .vertical)
+                    .lineLimit(1...5)
+                    .focused($reflecting)
+                    .frame(minHeight: 44, alignment: .leading)
+                    .accessibilityIdentifier("review.reflection")
+                    .accessibilityHint("Saved in History, separate from your next step")
+                MoodPicker(rating: $mood)
+            }
+            Section {
                 if remaining > 0 { Text(remaining == 1 ? "1 step remaining" : "\(remaining) steps remaining").foregroundStyle(FocusStyle.supportingText) }
                 TextField("Where to pick up next", text: $note,
                           prompt: Text("Where to pick up next").foregroundColor(FocusStyle.supportingText), axis: .vertical)
@@ -686,7 +782,6 @@ private struct ReviewSession: View {
                     .contentShape(Rectangle())
                     .simultaneousGesture(TapGesture().onEnded { writingNote = true })
                     .accessibilityIdentifier("review.nextStep")
-                MoodPicker(rating: $mood)
                 Toggle("Make this first tomorrow", isOn: $firstTomorrow)
                     .accessibilityIdentifier("review.firstTomorrow")
                     .accessibilityHint("Save to move this task to the top of tomorrow’s plan")
@@ -722,12 +817,13 @@ private struct ReviewSession: View {
             }
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
-                Button("Done") { writingNote = false }
+                Button("Done") { writingNote = false; reflecting = false }
                     .accessibilityLabel("Done editing note")
             }
         }
         .onAppear {
             _note.preservePreviousDraft()
+            _reflection.preservePreviousDraft()
             withAnimation(reduceMotion ? nil : .spring(duration: 0.55, bounce: 0.24)) { arrived = true }
         }
         .sensoryFeedback(.success, trigger: arrived) { _, value in value }
@@ -743,7 +839,7 @@ private struct ReviewSession: View {
                     .scaleEffect(arrived || reduceMotion ? 1 : 0.4)
                     .accessibilityHidden(true)
                 Text(reached ? "Target reached" : "Session complete")
-            }.font(.subheadline.weight(.medium)).foregroundStyle(FocusStyle.sunlight)
+            }.font(.subheadline.weight(.medium)).foregroundStyle(theme.highlight)
             Text(durationLabel(entry.seconds))
                 .font(.system(.largeTitle, design: .serif, weight: .medium)).monospacedDigit()
             Text(focus.title).font(.headline).fixedSize(horizontal: false, vertical: true)
@@ -760,7 +856,8 @@ private struct ReviewSession: View {
         guard !requestingReminder else { return }
         func commit(pickupAt: Date? = nil) -> Bool {
             guard store.journal.active?.id == focus.id,
-                  store.change({ $0.save(sessionID: focus.id, note: note, markDone: markDone, pickupAt: pickupAt, mood: mood, firstTomorrow: firstTomorrow, at: .now) }),
+                  store.change({ $0.save(sessionID: focus.id, note: note, markDone: markDone, pickupAt: pickupAt,
+                                         mood: mood, firstTomorrow: firstTomorrow, reflection: reflection, at: .now) }),
                   store.journal.active == nil else { return false }
             tab = .today
             return true

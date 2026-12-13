@@ -221,6 +221,7 @@ struct RootView: View {
     @State private var signals = SessionSignals()
     @ObservedObject private var screenTime = AuthorizationCenter.shared
     @StateObject private var blocking = AppBlocking()
+    @StateObject private var appearance = AppearanceStore()
     @StateObject private var planning = ApplePlanning()
     @State private var opened = false
     @State private var linkedTask: FocusTask?
@@ -253,7 +254,9 @@ struct RootView: View {
 
     private var navigation: some View {
         appScreens
-            .tint(FocusStyle.slate)
+            .tint(appearance.current.tint)
+            .environment(\.deepTheme, appearance.current)
+            .environmentObject(appearance)
             .environmentObject(planning)
             .environmentObject(blocking)
             .onChange(of: notifications.openedSessionID) { _, _ in openPendingSession() }
