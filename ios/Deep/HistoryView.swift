@@ -774,7 +774,7 @@ private struct JournalPrivacyView: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
             .sheet(isPresented: $exporting) { JournalExportView(report: nil) }
-            .confirmationDialog("Erase this iPhone’s journal?", isPresented: $confirmingErase, titleVisibility: .visible) {
+            .alert("Erase this iPhone’s journal?", isPresented: $confirmingErase) {
                 Button("Erase journal permanently", role: .destructive) { eraseJournal() }
                 Button("Cancel", role: .cancel) {}
             } message: {

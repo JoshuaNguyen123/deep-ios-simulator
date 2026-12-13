@@ -51,9 +51,14 @@ final class FirstSessionTests: XCTestCase {
         for _ in 0..<6 where !erase.isHittable { app.swipeUp() }
         XCTAssertTrue(erase.isHittable)
         erase.tap()
-        let confirm = app.buttons["Erase journal permanently"].firstMatch
+        let alert = app.alerts.firstMatch
+        let confirm = alert.buttons["Erase journal permanently"].firstMatch
         XCTAssertTrue(confirm.waitForExistence(timeout: 6))
-        app.buttons["Cancel"].firstMatch.tap()
+        let cancel = alert.buttons["Cancel"].firstMatch
+        XCTAssertTrue(cancel.isHittable)
+        photograph(app, "Confirm erasure")
+        cancel.tap()
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 6))
         XCTAssertTrue(erase.waitForExistence(timeout: 6))
         erase.tap()
         XCTAssertTrue(confirm.waitForExistence(timeout: 6))
