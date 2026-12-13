@@ -1,3 +1,5 @@
+import EventKit
+import EventKitUI
 import SwiftUI
 
 struct PlanView: View {
@@ -9,6 +11,7 @@ struct PlanView: View {
     @State private var inspectingTask: FocusTask?
     @State private var renamingTask: FocusTask?
     @State private var titleDraft = ""
+    @State private var calendarDraft: FocusEventDraft?
 
     init(destination: TaskDestination = .today, openFocus: @escaping () -> Void) {
         _destination = State(initialValue: destination)
@@ -73,6 +76,9 @@ struct PlanView: View {
                                         }
                                     }
                                     Button("Task details", systemImage: "list.bullet") { inspectingTask = task }
+                                    Button("Add to Calendar", systemImage: "calendar.badge.plus") {
+                                        calendarDraft = FocusEventDraft(task: task, destination: destination, now: .now)
+                                    }
                                     Button("Rename") {
                                         titleDraft = task.title
                                         renamingTask = task
@@ -118,6 +124,10 @@ struct PlanView: View {
             Button("Save") { store.change { $0.renamePlannedTask(task.id, title: titleDraft) } }
                 .disabled(titleDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
+        .sheet(item: $calendarDraft) { draft in
+            FocusEventEditor(draft: draft) { calendarDraft = nil }
+                .interactiveDismissDisabled()
+        }
         .sheet(item: $inspectingTask) { task in
             TaskDetailsSheet(taskID: task.id, openFocus: {
                 inspectingTask = nil
@@ -131,6 +141,40 @@ struct PlanView: View {
                 dismiss()
                 openFocus()
             }).presentationDragIndicator(.visible)
+        }
+    }
+}
+
+// iOS 17+ presents this editor outside the app process. Adding an event
+// does not require connecting the user's calendar to the agenda.
+private struct FocusEventEditor: UIViewControllerRepresentable {
+    let draft: FocusEventDraft
+    let close: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(close: close) }
+
+    func makeUIViewController(context: Context) -> EKEventEditViewController {
+        let editor = EKEventEditViewController()
+        let events = EKEventStore()
+        let event = EKEvent(eventStore: events)
+        event.title = draft.title
+        event.startDate = draft.start
+        event.endDate = draft.end
+        event.addAlarm(EKAlarm(relativeOffset: 0))
+        editor.eventStore = events
+        editor.event = event
+        editor.editViewDelegate = context.coordinator
+        return editor
+    }
+
+    func updateUIViewController(_ controller: EKEventEditViewController, context: Context) {}
+
+    final class Coordinator: NSObject, EKEventEditViewDelegate {
+        let close: () -> Void
+        init(close: @escaping () -> Void) { self.close = close }
+
+        func eventEditViewController(_ controller: EKEventEditViewController, didCompleteWith action: EKEventEditViewAction) {
+            close()
         }
     }
 }

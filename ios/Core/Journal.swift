@@ -828,3 +828,21 @@ enum JournalExportFormat {
         return "\"" + prefix + value.replacingOccurrences(of: "\"", with: "\"\"") + "\""
     }
 }
+
+/// One alert follows the active deadline. Returning to Deep should leave a
+/// matching pending request alone, especially close to the end of a block.
+struct CompletionAlertPlan: Equatable {
+    let sessionID: String
+    let deadline: Date
+
+    init?(_ focus: ActiveFocus?, enabled: Bool, now: Date) {
+        guard enabled, let focus, case let .running(until) = focus.clock, until > now else { return nil }
+        sessionID = focus.id
+        deadline = until
+    }
+
+    func matches(session: String?, scheduled: Date?) -> Bool {
+        guard session == sessionID, let scheduled else { return false }
+        return abs(deadline.timeIntervalSince(scheduled)) < 0.5
+    }
+}

@@ -718,7 +718,7 @@ private struct JournalPrivacyView: View {
                     Text("Privacy policy")
                 }
                 Section("Optional connections") {
-                    Text("Calendar shows upcoming events in Plan. Reminders can sync task titles, dates, completion and a link to the task with a list you choose. That list’s account and anyone it’s shared with may see those changes.")
+                    Text("Calendar shows upcoming events in Plan. Events you save in Apple’s editor can share your task title with the chosen calendar’s account and viewers. Reminders can sync task titles, dates, completion and a link to the task with a list you choose. That list’s account and anyone it’s shared with may see those changes.")
                     #if !DEEP_PERSONAL
                     Text("Screen Time can restrict chosen apps during focus and record time away. Deep stores the selection on this device. You can stop blocking or clear the selection in App blocking.")
                     Text("Notifications give generic reminders. Live Activities can show timer status on the Lock Screen and paired Apple Watch. Manage permissions in iOS Settings.")
@@ -740,7 +740,7 @@ private struct JournalPrivacyView: View {
                 } header: {
                     Text("Retention and deletion")
                 } footer: {
-                    Text("Your journal stays until you erase it or delete Deep. Erasing clears tasks, sessions, drafts and reminders scheduled by Deep, and disconnects Calendar and Reminders. It leaves appearance settings, your original photos, Apple Reminders, backups and exported files alone. Finish or discard an active session first.")
+                    Text("Your journal stays until you erase it or delete Deep. Erasing clears tasks, sessions, drafts and reminders scheduled by Deep, and disconnects Calendar and Reminders. It leaves appearance settings, your original photos, Calendar events, Apple Reminders, backups and exported files alone. Finish or discard an active session first.")
                 }
             }
             .navigationTitle("Data & privacy")

@@ -22,7 +22,6 @@ struct FocusView: View {
     @AppStorage(timerPreference("deep.showClockFace")) private var showClockFace = false
     @AppStorage(timerPreference("deep.showHorizon")) private var showHorizon = true
     @State private var sheet: SessionSheet?
-    @State private var requestingAlerts = false
     @State private var elapsedFocus: ActiveFocus?
     @State private var day = Journal.dayKey(.now)
 
@@ -107,8 +106,7 @@ struct FocusView: View {
                                         .menuActionDismissBehavior(.enabled)
                                     Toggle("Clock face", isOn: $showClockFace)
                                         .menuActionDismissBehavior(.enabled)
-                                    Toggle("Notify when finished", isOn: Binding(get: { alertsEnabled }, set: setAlerts))
-                                        .disabled(requestingAlerts)
+                                    CompletionAlertToggle(enabled: $alertsEnabled)
                                 } label: { Label("Session options", systemImage: "ellipsis") }
                                 .accessibilityLabel("Session options")
                             }
@@ -151,21 +149,6 @@ struct FocusView: View {
                 case .jot:
                     if store.journal.active != nil { AddTaskView(destination: .later, isJot: true).presentationDragIndicator(.visible) }
                 }
-            }
-        }
-    }
-
-    private func setAlerts(_ enabled: Bool) {
-        if !enabled { alertsEnabled = false; return }
-        requestingAlerts = true
-        Task { @MainActor in
-            defer { requestingAlerts = false }
-            do {
-                let granted = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
-                alertsEnabled = granted
-                if !granted { store.message = "You can allow completion alerts in iPhone Settings. Your timer still keeps time." }
-            } catch {
-                store.message = error.localizedDescription
             }
         }
     }

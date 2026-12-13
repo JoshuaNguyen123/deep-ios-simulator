@@ -148,6 +148,16 @@ struct TodayView: View {
                         }.listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
                     }
 
+                    Section {
+                        NavigationLink {
+                            PlanningConnections()
+                        } label: {
+                            InsightActionLabel("Alerts, Calendar and Reminders", symbol: "bell")
+                        }
+                        .accessibilityIdentifier("today.connections")
+                        .accessibilityHint("Set a timer alert or connect Apple Calendar and Reminders")
+                    }
+
                     if !choices.isEmpty {
                         Section(live == nil ? "Other tasks" : "Next focus") {
                             ForEach(choices) { task in

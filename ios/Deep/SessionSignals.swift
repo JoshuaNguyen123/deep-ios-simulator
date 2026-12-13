@@ -7,6 +7,7 @@ import UserNotifications
 enum FocusCompletionAlert {
     static let identifier = "deep.current-focus"
     static let sessionKey = "focusSession"
+    static let deadlineKey = "focusDeadline"
 }
 
 enum PickupAlert {
@@ -26,6 +27,47 @@ enum PickupAlert {
 final class SessionSignals {
     private var pending: Task<Void, Never>?
     private var pickupWork: Task<Void, Never>?
+    private var reportedFailure: String?
+
+    private func scheduleCompletion(_ plan: CompletionAlertPlan?, center: UNUserNotificationCenter,
+                                    reportFailure: @escaping @MainActor (String) -> Void) async {
+        let identifier = FocusCompletionAlert.identifier
+        guard let plan else {
+            center.removePendingNotificationRequests(withIdentifiers: [identifier])
+            reportedFailure = nil
+            return
+        }
+        let settings = await center.notificationSettings()
+        let existing = await center.pendingNotificationRequests().first { $0.identifier == identifier }
+        guard plan.deadline > Date() else { return }
+        do {
+            guard settings.authorizationStatus != .denied, settings.authorizationStatus != .notDetermined else {
+                throw CocoaError(.userCancelled)
+            }
+            if let existing, let stamp = existing.content.userInfo[FocusCompletionAlert.deadlineKey] as? NSNumber,
+               plan.matches(session: existing.content.userInfo[FocusCompletionAlert.sessionKey] as? String,
+                            scheduled: Date(timeIntervalSince1970: stamp.doubleValue)) {
+                reportedFailure = nil
+                return
+            }
+            let content = UNMutableNotificationContent()
+            content.title = "Focus block complete"
+            content.body = "Open Deep to save your session."
+            content.sound = .default
+            content.userInfo = [FocusCompletionAlert.sessionKey: plan.sessionID,
+                                FocusCompletionAlert.deadlineKey: plan.deadline.timeIntervalSince1970]
+            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, plan.deadline.timeIntervalSinceNow), repeats: false)
+            // The same identifier replaces an earlier registration without a cancellation gap.
+            try await center.add(UNNotificationRequest(identifier: identifier, content: content, trigger: trigger))
+            reportedFailure = nil
+        } catch {
+            center.removePendingNotificationRequests(withIdentifiers: [identifier])
+            if reportedFailure != plan.sessionID {
+                reportedFailure = plan.sessionID
+                reportFailure(plan.sessionID)
+            }
+        }
+    }
 
     func syncPickups(_ entries: [FocusEntry], reportFailure: @escaping @MainActor () -> Void) {
         let previous = pickupWork
@@ -66,26 +108,20 @@ final class SessionSignals {
         }
     }
 
-    func sync(_ focus: ActiveFocus?, alertsEnabled: Bool, foreground: Bool) {
+    func sync(_ focus: ActiveFocus?, alertsEnabled: Bool, foreground: Bool,
+              reportFailure: @escaping @MainActor (String) -> Void) {
         // Ending the previous activity and adding the new alert are asynchronous.
         // Apply transitions in order, even when Pause and Resume are tapped together.
         let previous = pending
         pending = Task {
             await previous?.value
             let center = UNUserNotificationCenter.current()
-            let alertID = FocusCompletionAlert.identifier
-            center.removePendingNotificationRequests(withIdentifiers: [alertID])
+            let plan = CompletionAlertPlan(focus, enabled: alertsEnabled, now: Date())
+            await scheduleCompletion(plan, center: center, reportFailure: reportFailure)
             let now = Date()
             let current = focus.flatMap { $0.endDate(at: now) == nil ? $0 : nil }
-            if current != nil || focus == nil { center.removeDeliveredNotifications(withIdentifiers: [alertID]) }
-            if let current, case let .running(until) = current.clock, alertsEnabled {
-                let content = UNMutableNotificationContent()
-                content.title = "Focus block complete"
-                content.body = "Open Deep to save your session."
-                content.sound = .default
-                content.userInfo = [FocusCompletionAlert.sessionKey: current.id]
-                let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, until.timeIntervalSinceNow), repeats: false)
-                try? await center.add(UNNotificationRequest(identifier: alertID, content: content, trigger: trigger))
+            if current != nil || focus == nil {
+                center.removeDeliveredNotifications(withIdentifiers: [FocusCompletionAlert.identifier])
             }
 
             #if !DEEP_PERSONAL

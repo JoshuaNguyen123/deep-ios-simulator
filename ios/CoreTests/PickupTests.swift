@@ -224,3 +224,29 @@ extension PickupTests {
         XCTAssertEqual(store.read()?.state, .empty)
     }
 }
+
+extension PickupTests {
+    func testCompletionAlertsTrackTheRunningSessionAndItsExactDeadline() throws {
+        var journal = Journal()
+        journal.addTask(title: "Read", minutes: 5, steps: [], startImmediately: true, now: now)
+        let first = try XCTUnwrap(CompletionAlertPlan(journal.active, enabled: true, now: now))
+        XCTAssertEqual(first.deadline, now.addingTimeInterval(300))
+        XCTAssertTrue(first.matches(session: first.sessionID, scheduled: first.deadline))
+        XCTAssertFalse(first.matches(session: "earlier", scheduled: first.deadline))
+        XCTAssertFalse(first.matches(session: first.sessionID, scheduled: nil))
+        XCTAssertNil(CompletionAlertPlan(journal.active, enabled: false, now: now))
+        XCTAssertNil(CompletionAlertPlan(journal.active, enabled: true, now: first.deadline))
+        XCTAssertNil(CompletionAlertPlan(nil, enabled: true, now: now))
+        journal.pauseOrResume(at: now.addingTimeInterval(25))
+        XCTAssertNil(CompletionAlertPlan(journal.active, enabled: true, now: now.addingTimeInterval(26)))
+        journal.pauseOrResume(at: now.addingTimeInterval(90))
+        let resumed = try XCTUnwrap(CompletionAlertPlan(journal.active, enabled: true, now: now.addingTimeInterval(90)))
+        XCTAssertEqual(resumed.deadline, first.deadline.addingTimeInterval(65))
+        XCTAssertFalse(resumed.matches(session: first.sessionID, scheduled: first.deadline))
+        journal.active?.extendFiveMinutes(at: now.addingTimeInterval(110))
+        let extended = try XCTUnwrap(CompletionAlertPlan(journal.active, enabled: true, now: now.addingTimeInterval(110)))
+        XCTAssertFalse(extended.matches(session: resumed.sessionID, scheduled: resumed.deadline))
+        journal.finish(at: now.addingTimeInterval(120))
+        XCTAssertNil(CompletionAlertPlan(journal.active, enabled: true, now: now.addingTimeInterval(120)))
+    }
+}

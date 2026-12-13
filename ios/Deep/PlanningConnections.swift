@@ -1,5 +1,76 @@
 import EventKit
 import SwiftUI
+import UserNotifications
+
+struct CompletionAlertToggle: View {
+    @EnvironmentObject private var store: JournalStore
+    @Binding var enabled: Bool
+    @State private var requesting = false
+    var refresh: () -> Void = {}
+
+    var body: some View {
+        Toggle("Notify when finished", isOn: Binding(get: { enabled }, set: request))
+            .disabled(requesting)
+            .accessibilityHint("Schedules a local alert when a focus timer reaches zero")
+    }
+
+    private func request(_ value: Bool) {
+        guard value else { enabled = false; refresh(); return }
+        guard !requesting else { return }
+        requesting = true
+        Task { @MainActor in
+            defer { requesting = false; refresh() }
+            do {
+                enabled = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
+                if !enabled { store.message = "Allow notifications for Deep in iPhone Settings. Your timer still keeps time." }
+            } catch {
+                store.message = "Deep couldn’t request notifications. Check iPhone Settings or try again."
+            }
+        }
+    }
+}
+
+private struct CompletionAlertSettings: View {
+    @Environment(\.scenePhase) private var phase
+    @AppStorage("deep.focusAlerts") private var enabled = false
+    @State private var status: UNAuthorizationStatus?
+    @State private var sound = false
+    @State private var visible = false
+    @State private var revision = 0
+
+    var body: some View {
+        Section {
+            CompletionAlertToggle(enabled: $enabled, refresh: { revision += 1 })
+            if status == .denied {
+                Text("Notifications are off for Deep. Allow them in Settings to receive alerts.")
+            } else if enabled, let status, status != .notDetermined {
+                if !visible {
+                    Text("Choose a notification location in Settings to see timer alerts.")
+                }
+                if !sound {
+                    Text("Notification sounds are off for Deep.")
+                }
+            }
+            if let status, status != .notDetermined {
+                Link("Notification settings", destination: URL(string: UIApplication.openNotificationSettingsURLString)!)
+            }
+        } header: {
+            Label("Notifications", systemImage: "bell")
+        } footer: {
+            Text("Completion alerts work with your iPhone locked. They don’t include task names or notes. Silent mode and Focus can silence alerts.")
+        }
+        .task(id: revision) {
+            let settings = await UNUserNotificationCenter.current().notificationSettings()
+            guard !Task.isCancelled else { return }
+            status = settings.authorizationStatus
+            sound = settings.soundSetting == .enabled
+            visible = settings.alertSetting == .enabled || settings.lockScreenSetting == .enabled ||
+                settings.notificationCenterSetting == .enabled
+        }
+        .onChange(of: phase) { _, next in if next == .active { revision += 1 } }
+    }
+}
+
 
 struct PlanningConnections: View {
     @EnvironmentObject private var store: JournalStore
@@ -14,7 +85,10 @@ struct PlanningConnections: View {
         Form {
             Section {
                 if store.journal.calendarEnabled == true {
-                    if !planning.hasAccess(.event) { settingsLink }
+                    if !planning.hasAccess(.event) {
+                        Text("Calendar access is off. Allow full access to show events in Plan.")
+                        settingsLink
+                    }
                     Button("Disconnect Calendar") { store.change { $0.calendarEnabled = false } }
                 } else {
                     Button("Connect Calendar") {
@@ -24,7 +98,7 @@ struct PlanningConnections: View {
             } header: {
                 Label("Calendar", systemImage: "calendar")
             } footer: {
-                Text("See upcoming events in Today and Tomorrow in Plan. Deep only reads your calendar.")
+                Text("Show upcoming events and find time to focus. To schedule a task, choose Add to Calendar in its Plan menu.")
             }
 
             Section {
@@ -41,11 +115,12 @@ struct PlanningConnections: View {
                 if listID != nil {
                     Button("Disconnect Reminders") { store.change { $0.reminders?.listID = nil } }
                     if let issue = planning.syncProblem { Text(issue).foregroundStyle(.secondary) }
+                    if !planning.hasAccess(.reminder) { settingsLink }
                 }
             } header: {
                 Label("Reminders", systemImage: "checklist")
             } footer: {
-                Text("Sync open tasks with one list. Titles, planned dates and completion sync both ways. Repeating reminders stay in Reminders.")
+                Text("Sync open tasks with one list. Titles, planned dates and completion sync both ways. Anyone sharing that list can see task names. Repeating reminders stay in Reminders.")
             }
 
             if let issue = planning.accessProblem {
@@ -54,6 +129,7 @@ struct PlanningConnections: View {
                     settingsLink
                 }
             }
+            CompletionAlertSettings()
         }
         .navigationTitle("Connections")
         .navigationBarTitleDisplayMode(.inline)
@@ -63,6 +139,8 @@ struct PlanningConnections: View {
         .sheet(isPresented: $choosing) {
             NavigationStack {
                 List {
+                    Text("Choosing a list syncs your open tasks with that account. Use a private list to keep titles to yourself.")
+                        .font(.footnote).foregroundStyle(.secondary)
                     ForEach(planning.lists) { list in
                         Button {
                             connect(list.id)
@@ -77,6 +155,7 @@ struct PlanningConnections: View {
                             }
                         }
                         .accessibilityIdentifier("reminders.list." + list.name)
+                        .accessibilityAddTraits(list.id == listID ? .isSelected : [])
                     }
                     Button("Create a Deep list") {
                         if let id = planning.createList() { connect(id) }

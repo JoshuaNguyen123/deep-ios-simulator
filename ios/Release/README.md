@@ -36,3 +36,9 @@ Use only a synthetic test journal. Export a full JSON backup to Files, stop Deep
 ## Lock Screen privacy
 
 With widget names enabled, start a task with a distinctive test title. Lock the phone and verify that the rectangular widget and Live Activity show a generic countdown. Check the title is available on the unlocked Home Screen. Disable names, then pause, resume and finish a session. Confirm that the previous name stays hidden. WidgetKit controls refresh timing. In an isolated test App Group, verify that pickup-widget.json contains no title, note or resume identifier and that pickup-details.json has complete file protection. Erase the journal and confirm that the details file is removed.
+
+## iPhone connections
+
+Check the Today shortcut with a fresh install. Verify there is no system prompt until a connection is chosen. Run a one-minute timer with notifications enabled in the foreground and another with the screen locked. Pause beyond the original end time, resume and extend. Only the new deadline should trigger an alert. Revoke notifications in Settings and confirm Deep shows the problem without stopping the timer.
+
+Before connecting the agenda, use Add to Calendar from a planned task. Check the title, duration and alert, cancel once, then save a single event in a disposable calendar. Check for duplicates and verify that no checklist, pickup note or reflection appears. Connect Calendar and verify the event in Plan. Verify a test Reminders list syncs changes in both directions and stops syncing after disconnect.

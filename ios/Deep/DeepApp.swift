@@ -278,7 +278,9 @@ final class FocusNotificationDelegate: NSObject, UIApplicationDelegate, UNUserNo
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                             withCompletionHandler completionHandler: @escaping @Sendable (UNNotificationPresentationOptions) -> Void) {
-        completionHandler(PickupAlert.entryID(for: notification.request.identifier) == nil ? [] : [.banner, .list, .sound])
+        let id = notification.request.identifier
+        let show = id == FocusCompletionAlert.identifier || PickupAlert.entryID(for: id) != nil
+        completionHandler(show ? [.banner, .list, .sound] : [])
     }
 }
 
@@ -531,7 +533,10 @@ struct RootView: View {
         syncBlocking()
         #endif
         if !store.loadFailed {
-            signals.sync(store.journal.active, alertsEnabled: alertsEnabled, foreground: scenePhase == .active)
+            signals.sync(store.journal.active, alertsEnabled: alertsEnabled, foreground: scenePhase == .active) { id in
+                guard CompletionAlertPlan(store.journal.active, enabled: alertsEnabled, now: .now)?.sessionID == id else { return }
+                store.message = "The timer is running, but Deep couldn’t schedule its alert. Check Notifications in Today → Alerts, Calendar and Reminders."
+            }
         }
     }
 }

@@ -31,3 +31,27 @@ final class FocusGapTests: XCTestCase {
         XCTAssertEqual(journal.tasks.first?.minutes, 25)
     }
 }
+
+extension FocusGapTests {
+    func testCalendarProposalUsesLocalTomorrowAcrossClockChanges() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
+        let task = FocusTask(id: "a", title: "Read", day: nil, minutes: 45,
+                             steps: [TaskStep(text: "Private", done: false)], done: false, note: "Personal")
+        for (month, day) in [(3, 7), (10, 31)] {
+            let start = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: month, day: day, hour: 21, minute: 12)))
+            let draft = FocusEventDraft(task: task, destination: .tomorrow, now: start, calendar: calendar)
+            XCTAssertEqual(draft.title, "Read")
+            XCTAssertEqual(calendar.component(.hour, from: draft.start), 9)
+            XCTAssertEqual(calendar.component(.minute, from: draft.start), 0)
+            XCTAssertEqual(calendar.dateComponents([.day], from: calendar.startOfDay(for: start),
+                                                   to: calendar.startOfDay(for: draft.start)).day, 1)
+            XCTAssertEqual(draft.end.timeIntervalSince(draft.start), 2700)
+            for destination in [TaskDestination.today, .later] {
+                let next = FocusEventDraft(task: task, destination: destination, now: start, calendar: calendar)
+                XCTAssertEqual(next.start.timeIntervalSince(start), 180)
+                XCTAssertEqual(next.end.timeIntervalSince(next.start), 2700)
+            }
+        }
+    }
+}

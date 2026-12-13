@@ -48,6 +48,16 @@ Deep checks exported files with its restore reader. If a warning appears, keep t
 
 If the journal is unavailable, unlock the phone and try again. Install an update if Deep reports a different journal version. For damaged data, open **Recovery options** to save the original file privately in Files. Choose a full Deep for iPhone JSON backup and review its date and counts. Confirming replacement discards the damaged file and previous drafts. Cancel to keep the original in place.
 
+## Using iPhone notifications, Calendar and Reminders
+
+In the native iPhone app, open **Today → Alerts, Calendar and Reminders**. Each connection is optional. You can start a timer without granting access.
+
+- **Notify when finished** schedules an on-device alert for the end of a running timer. Pause cancels it. Resume and Add 5 minutes update its deadline. Check Notification settings if banners or sounds are off. Silent mode and Focus may limit delivery.
+- **Connect Calendar** shows upcoming events in Plan. For a separate event, open a task’s options in Plan, choose **Add to Calendar**, then review the proposed title, time, calendar and alert in Apple’s editor. The editor works independently of the agenda connection. Saving creates a copy. Changing a timer or erasing Deep’s journal leaves that event alone.
+- **Choose a list** connects Apple Reminders. Use a private list if task names are sensitive. Open tasks synchronize when Deep runs. Disconnecting keeps existing copies in both apps.
+
+The Home Screen website has a separate journal and uses Calendar file export and the iPhone share sheet. The native app’s permission switches do not apply to the website.
+
 ## Following a session away from Deep
 
 These interfaces belong to the full native app. The [Personal Team build](Personal/README.md) includes local alerts and omits the extensions.

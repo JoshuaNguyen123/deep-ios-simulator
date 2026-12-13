@@ -1247,6 +1247,22 @@ final class FirstSessionTests: XCTestCase {
         #endif
     }
 
+    func testTodayOffersOptionalConnectionsBeforeFirstSession() {
+        let app = launch()
+        let connections = app.buttons["today.connections"]
+        XCTAssertTrue(connections.waitForExistence(timeout: 8))
+        if !connections.isHittable { app.swipeUp() }
+        connections.tap()
+        XCTAssertTrue(app.buttons["Connect Calendar"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Choose a list"].exists)
+        let toggle = app.switches["Notify when finished"]
+        if !toggle.isHittable { app.swipeUp() }
+        XCTAssertTrue(toggle.isHittable)
+        XCTAssertFalse(XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch.exists)
+        app.navigationBars["Connections"].buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.buttons["Free focus, 25 minutes"].waitForExistence(timeout: 5))
+    }
+
     func testQuickTitleSurvivesBackgroundAndRelaunch() {
         let app = launch()
         let title = app.textFields["today.quickTitle"]
