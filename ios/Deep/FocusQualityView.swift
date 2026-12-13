@@ -26,7 +26,7 @@ private func rateText(_ rate: Double) -> String {
     return rate < 0.05 ? "Under 0.1" : decimal(rate)
 }
 
-private extension DayPart {
+extension DayPart {
     var title: String {
         switch self {
         case .morning: return "Mornings"
@@ -37,7 +37,7 @@ private extension DayPart {
     }
 }
 
-private extension LengthBand {
+extension LengthBand {
     var title: String {
         switch self {
         case .short: return "Under 30 min"

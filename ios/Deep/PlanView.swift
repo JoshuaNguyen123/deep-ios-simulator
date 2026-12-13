@@ -125,6 +125,12 @@ struct PlanView: View {
                 openFocus()
             })
         }
-        .sheet(isPresented: $adding) { AddTaskView(destination: destination).presentationDragIndicator(.visible) }
+        .sheet(isPresented: $adding) {
+            AddTaskView(destination: destination, openFocus: {
+                adding = false
+                dismiss()
+                openFocus()
+            }).presentationDragIndicator(.visible)
+        }
     }
 }

@@ -10,9 +10,11 @@
 		651EB0932EB74BCEBCE27A62 /* FocusDisplay.swift in tests */ = { isa = PBXBuildFile; fileRef = 651EB0932EB74BCEBCE27A60; };
 		651EB0932EB74BCEBCE27A63 /* PickupWidgetState.swift in tests */ = { isa = PBXBuildFile; fileRef = A78481B1F53D4C79AC9985F1; };
 		588EFCF172FF47C189194D55 /* FocusShareCard.swift in Deep */ = { isa = PBXBuildFile; fileRef = AF4CD21B4D0348FB96D61981; };
+		91AC0B96CBA943B8AA2E4F82 /* DailyFocusView.swift in Deep */ = { isa = PBXBuildFile; fileRef = 5D52B4FD46C34CEE83B14831; };
 		57A81CA6CAE24C6DAB880C26 /* FocusInsightsView.swift in Deep */ = { isa = PBXBuildFile; fileRef = 30B83BFA7C3B4EABA2113263; };
 		82E6E9F95A594139BFDBFD88 /* FocusQualityView.swift in Deep */ = { isa = PBXBuildFile; fileRef = B3FEBD8EEF39416398CFFCD7; };
 		78F3EAD7B37B48C999069190 /* FocusRhythmView.swift in Deep */ = { isa = PBXBuildFile; fileRef = 9C3BF05346B9483E88A68210; };
+		E26AAC96A24447E3B751737D /* DailyFocus.swift in Deep */ = { isa = PBXBuildFile; fileRef = 949F1E9C199249BA8B90244A; };
 		6B82D69109D34DF1BB19FB0C /* FocusInsights.swift in Deep */ = { isa = PBXBuildFile; fileRef = 16E0964A0A52450497CA2DC7; };
 		C6922E849683410FB89F87FE /* FocusQuality.swift in Deep */ = { isa = PBXBuildFile; fileRef = FFE7AB583CF54891A7FF5BA5; };
 		75E95C5DCF19403290705067 /* FocusRhythm.swift in Deep */ = { isa = PBXBuildFile; fileRef = 153098AC2EE4486DA0CA80A7; };
@@ -228,9 +230,11 @@
 /* Begin PBXFileReference section */
 		651EB0932EB74BCEBCE27A60 /* FocusDisplay.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusDisplay.swift; sourceTree = "<group>"; };
 		AF4CD21B4D0348FB96D61981 /* FocusShareCard.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusShareCard.swift; sourceTree = "<group>"; };
+		5D52B4FD46C34CEE83B14831 /* DailyFocusView.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyFocusView.swift; sourceTree = "<group>"; };
 		30B83BFA7C3B4EABA2113263 /* FocusInsightsView.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusInsightsView.swift; sourceTree = "<group>"; };
 		B3FEBD8EEF39416398CFFCD7 /* FocusQualityView.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusQualityView.swift; sourceTree = "<group>"; };
 		9C3BF05346B9483E88A68210 /* FocusRhythmView.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusRhythmView.swift; sourceTree = "<group>"; };
+		949F1E9C199249BA8B90244A /* DailyFocus.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyFocus.swift; sourceTree = "<group>"; };
 		16E0964A0A52450497CA2DC7 /* FocusInsights.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusInsights.swift; sourceTree = "<group>"; };
 		FFE7AB583CF54891A7FF5BA5 /* FocusQuality.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusQuality.swift; sourceTree = "<group>"; };
 		153098AC2EE4486DA0CA80A7 /* FocusRhythm.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusRhythm.swift; sourceTree = "<group>"; };
@@ -472,6 +476,7 @@
 				371B27F07D685EC294FC5344,
 				55BA8072187C36DF2E7A326D,
 				AF4CD21B4D0348FB96D61981,
+				5D52B4FD46C34CEE83B14831,
 				30B83BFA7C3B4EABA2113263,
 				B3FEBD8EEF39416398CFFCD7,
 				9C3BF05346B9483E88A68210,
@@ -499,6 +504,7 @@
 				8F4C2DE87CC6C844FB86E554,
 				816A9FB1F105749EB2294F78,
 				8A341B798D7D591B01B42805,
+				949F1E9C199249BA8B90244A,
 				16E0964A0A52450497CA2DC7,
 				FFE7AB583CF54891A7FF5BA5,
 				153098AC2EE4486DA0CA80A7,
@@ -762,9 +768,11 @@
 				3C3A16F0B8830329C6315FAA,
 				F93E0285052F463DC1C9B503,
 				588EFCF172FF47C189194D55,
+				91AC0B96CBA943B8AA2E4F82,
 				57A81CA6CAE24C6DAB880C26,
 				82E6E9F95A594139BFDBFD88,
 				78F3EAD7B37B48C999069190,
+				E26AAC96A24447E3B751737D,
 				6B82D69109D34DF1BB19FB0C,
 				C6922E849683410FB89F87FE,
 				75E95C5DCF19403290705067,

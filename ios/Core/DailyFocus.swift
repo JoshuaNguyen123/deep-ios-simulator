@@ -1,0 +1,123 @@
+import Foundation
+
+/// Today's short reading uses the same date boundaries, pause definitions and
+/// minimum samples as Insights. Keep the more expensive all-time work off Today.
+struct DailyFocus {
+    enum Reading: Equatable {
+        case pauses(DayPart)
+        case length(LengthBand)
+        case yesterday(seconds: Int, subject: String?)
+        case week(seconds: Int, days: Int)
+        case last(seconds: Int, subject: String?)
+    }
+
+    let rhythm: FocusRhythm
+    let focusedToday: Int
+    let reading: Reading?
+
+    init(entries: [FocusEntry], now: Date, calendar: Calendar) {
+        let today = calendar.startOfDay(for: now)
+        let month = InsightPeriod.month.bounds(ending: now, first: nil, calendar: calendar).start
+        let valid = entries.filter { $0.startedAt <= now && $0.seconds > 0 }
+        let recent = valid.filter { $0.startedAt >= month }.sorted { $0.startedAt > $1.startedAt }
+        rhythm = FocusRhythm(entries: recent, calendar: calendar)
+        focusedToday = recent.reduce(0) { $0 + ($1.startedAt >= today ? $1.seconds : 0) }
+
+        let quality = FocusQuality(source: .phone, selected: recent, previous: [], calendar: calendar)
+        if let part = quality?.bestPart?.0 {
+            reading = .pauses(part)
+        } else if let length = quality?.bestLength?.0 {
+            reading = .length(length)
+        } else {
+            let yesterday = recent.filter { calendar.isDate($0.startedAt, inSameDayAs: today.addingTimeInterval(-1)) }
+            let start = InsightPeriod.week.bounds(ending: now, first: nil, calendar: calendar).start
+            let week = recent.filter { $0.startedAt >= start }
+            if focusedToday == 0, let latest = yesterday.first {
+                let subject = latest.insightSubject
+                let same = yesterday.allSatisfy { $0.insightSubject?.lowercased() == subject?.lowercased() }
+                reading = .yesterday(seconds: yesterday.reduce(0) { $0 + $1.seconds }, subject: same ? subject : nil)
+            } else if !week.isEmpty {
+                let days = Set(week.map { calendar.startOfDay(for: $0.startedAt) })
+                reading = .week(seconds: week.reduce(0) { $0 + $1.seconds }, days: days.count)
+            } else if let last = valid.max(by: { $0.startedAt < $1.startedAt }) {
+                reading = .last(seconds: last.seconds, subject: last.insightSubject)
+            } else {
+                reading = nil
+            }
+        }
+    }
+}
+
+/// A projection of saved time. No extra counters to sync, reset or migrate.
+struct FocusGrowth {
+    struct Subject: Identifiable {
+        static let levelSeconds = 5 * 3600
+        let id: String
+        let name: String
+        let colorIndex: Int
+        var seconds = 0
+        var blocks = 0
+        var level: Int { 1 + seconds / Self.levelSeconds }
+        var secondsToNext: Int { Self.levelSeconds - seconds % Self.levelSeconds }
+        var progress: Double { 1 - Double(secondsToNext) / Double(Self.levelSeconds) }
+    }
+
+    struct Badge: Identifiable {
+        enum Kind { case showingUp, steady, dedicated }
+        let id: Kind
+        let value: Int
+        let target: Int
+        var earned: Bool { value >= target }
+    }
+
+    struct Petal {
+        let subjectID: String?
+        let colorIndex: Int?
+    }
+
+    let seconds: Int
+    let activeDays: Int
+    let subjects: [Subject]
+    let badges: [Badge]
+    let petals: [Petal]
+
+    init(entries: [FocusEntry], now: Date, calendar: Calendar) {
+        let recorded = entries.filter { $0.seconds > 0 && $0.startedAt <= now }.sorted {
+            $0.startedAt == $1.startedAt ? $0.id < $1.id : $0.startedAt < $1.startedAt
+        }
+        var grouped: [String: Subject] = [:]
+        var days = Set<Date>()
+        var total = 0, steady = 0
+        var petals = [Petal]()
+        for entry in recorded {
+            days.insert(calendar.startOfDay(for: entry.startedAt))
+            total += entry.seconds
+            // A single recorded stretch on iPhone or an explicit desktop
+            // count qualifies. Unknown measurements never count as zero.
+            if entry.seconds >= 300, (entry.resumedPauses ?? entry.desktopContext?.interruptions) == 0 {
+                steady += 1
+            }
+            if let name = entry.insightSubject {
+                let key = name.lowercased()
+                var subject = grouped[key] ?? Subject(id: key, name: name, colorIndex: grouped.count)
+                subject.seconds += entry.seconds
+                subject.blocks += 1
+                grouped[key] = subject
+                petals.append(Petal(subjectID: key, colorIndex: subject.colorIndex))
+            } else {
+                petals.append(Petal(subjectID: nil, colorIndex: nil))
+            }
+        }
+        self.petals = petals
+        seconds = total
+        activeDays = days.count
+        subjects = grouped.values.sorted {
+            $0.seconds == $1.seconds ? $0.id < $1.id : $0.seconds > $1.seconds
+        }
+        badges = [
+            Badge(id: .showingUp, value: days.count, target: 7),
+            Badge(id: .steady, value: steady, target: 5),
+            Badge(id: .dedicated, value: subjects.first?.seconds ?? 0, target: 10 * 3600)
+        ]
+    }
+}
