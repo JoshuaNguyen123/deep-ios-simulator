@@ -1,0 +1,89 @@
+name: Personalization preview
+on:
+  push:
+    branches: [deep/character-and-appearance]
+permissions:
+  contents: read
+jobs:
+  preview:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {appearance: light, compact: false}
+          - {appearance: dark, compact: true}
+    runs-on: ${{ matrix.compact && 'macos-15' || 'macos-26' }}
+    timeout-minutes: 35
+    concurrency:
+      group: deep-personalization-${{ matrix.appearance }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test the journal and countdown
+        run: swift test --package-path ios
+      - name: Build and prepare the iPhone simulator
+        id: build
+        env:
+          DEEP_COMPACT_IOS18: ${{ matrix.compact }}
+        shell: bash
+        run: |
+          xcodebuild -version
+          device_id=$(xcrun simctl list devices available -j | python3 -c '
+          import json, os, sys
+          compact = os.environ.get("DEEP_COMPACT_IOS18") == "true"
+          system = "SimRuntime.iOS-18-" if compact else "SimRuntime.iOS-26-"
+          devices = json.load(sys.stdin)["devices"]
+          for runtime, rows in devices.items():
+              if system not in runtime:
+                  continue
+              for device in rows:
+                  name = device["name"]
+                  if (name == "iPhone SE (3rd generation)" if compact else name.startswith("iPhone")):
+                      print(device["udid"])
+                      sys.exit(0)
+          sys.exit("Requested iPhone runtime is unavailable")
+          ')
+          xcrun simctl bootstatus "$device_id" -b
+          xcrun simctl ui "$device_id" appearance "${{ matrix.appearance }}"
+          args=(-project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$device_id"
+                -derivedDataPath "$RUNNER_TEMP/Deep-build" -parallel-testing-enabled NO)
+          xcodebuild build-for-testing "${args[@]}"
+          products="$RUNNER_TEMP/Deep-build/Build/Products/Debug-iphonesimulator"
+          app="$products/Deep.app"
+          bash .github/scripts/check-focus-bundle.sh "$RUNNER_TEMP/Deep-build" Debug
+          plist=/usr/libexec/PlistBuddy
+          xcrun simctl install "$device_id" "$app"
+          xcrun simctl install "$device_id" "$products/DeepUITests-Runner.app"
+          app_id=$("$plist" -c 'Print :CFBundleIdentifier' "$app/Info.plist")
+          runner_id=$("$plist" -c 'Print :CFBundleIdentifier' "$products/DeepUITests-Runner.app/Info.plist")
+          for bundle in "$app_id" "$runner_id"; do
+            xcrun simctl privacy "$device_id" grant calendar "$bundle"
+            xcrun simctl privacy "$device_id" grant reminders "$bundle"
+          done
+          echo "DEEP_TEST_DEVICE=$device_id" >> "$GITHUB_ENV"
+          echo "DEEP_TEST_RUNNER=$runner_id" >> "$GITHUB_ENV"
+      - name: Test appearance and character stats
+        run: |
+          set -o pipefail
+          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep \
+            -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" \
+            -parallel-testing-enabled NO -only-testing:DeepUITests/FocusAnalyticsTests/testPersonalAppearanceAndCharacterStats \
+            -only-testing:DeepUITests/FocusAnalyticsTests/testDailySummaryLevelsAndChallenges \
+            -resultBundlePath "$RUNNER_TEMP/Preview.xcresult" 2>&1 | tee "$RUNNER_TEMP/preview.log"
+          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Preview.xcresult" | jq -e '.passedTests == 2 and .failedTests == 0'
+      - name: Export native screens
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: xcrun xcresulttool export attachments --path "$RUNNER_TEMP/Preview.xcresult" --output-path "$RUNNER_TEMP/Screens"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        with:
+          name: preview-${{ matrix.appearance }}
+          path: |
+            ${{ runner.temp }}/Screens
+            ${{ runner.temp }}/preview.log
+      - name: Verify the session details drill-down
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep \
+            -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" \
+            -parallel-testing-enabled NO -only-testing:DeepUITests/FirstSessionTests/testInsightsRangesPatternsAndTaskDrillDown
