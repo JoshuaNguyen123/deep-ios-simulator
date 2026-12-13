@@ -353,7 +353,8 @@ struct ActiveFocus: Codable, Equatable, Identifiable {
 
     func entry(at now: Date, note: String) -> FocusEntry {
         let text = note.trimmingCharacters(in: .whitespacesAndNewlines)
-        let end = endDate(at: now) ?? now
+        // A manual clock correction should never create an un-restorable entry.
+        let end = max(startedAt, endDate(at: now) ?? now)
         var captured = recording
         captured?.stop(at: end)
         return FocusEntry(id: id, taskID: taskID, title: title, startedAt: startedAt,
@@ -667,6 +668,7 @@ struct JournalFile {
             throw ReadIssue.damaged(data)
         }
         guard book.version == 1 else { throw ReadIssue.newerVersion }
+        guard JournalRecovery.isConsistent(book) else { throw ReadIssue.damaged(data) }
         #if os(iOS)
         // Upgrade journals written by earlier builds without rewriting their contents.
         try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: url.path)
@@ -750,9 +752,11 @@ struct JournalDraftFile {
     }
 
     func update(_ changes: [String: String], removing keys: [String] = []) throws {
-        var values = try contents()
+        let original = try contents()
+        var values = original
         for key in keys { values[key] = nil }
         values.merge(changes) { _, new in new }
+        guard original != values else { return }
         if values.isEmpty {
             try clear()
             return
@@ -844,5 +848,22 @@ struct CompletionAlertPlan: Equatable {
     func matches(session: String?, scheduled: Date?) -> Bool {
         guard session == sessionID, let scheduled else { return false }
         return abs(deadline.timeIntervalSince(scheduled)) < 0.5
+    }
+}
+
+/// Reserve notification slots for the focus deadline and the independent test.
+/// Keep later reminders in the journal for reconciliation on the next launch.
+struct PickupSchedule {
+    static let limit = 62
+    let upcoming: [(id: String, date: Date)]
+    let deferred: Int
+
+    init(_ entries: [FocusEntry], now: Date) {
+        let future = entries.compactMap { entry -> (id: String, date: Date)? in
+            guard let date = entry.pickupAt, date > now else { return nil }
+            return (entry.id, date)
+        }.sorted { ($0.date, $0.id) < ($1.date, $1.id) }
+        upcoming = Array(future.prefix(Self.limit))
+        deferred = future.count - upcoming.count
     }
 }

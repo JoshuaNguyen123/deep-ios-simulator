@@ -39,6 +39,7 @@ private struct CompletionAlertSettings: View {
     @State private var revision = 0
     @State private var scheduling = false
     @State private var testStatus: String?
+    @AccessibilityFocusState private var testStatusFocused: Bool
     @State private var lockScreen = false
 
     private func testAlert() {
@@ -85,7 +86,7 @@ private struct CompletionAlertSettings: View {
                     .disabled(scheduling)
                     .accessibilityHint("Lock your phone after tapping to test the Lock Screen. Does not change your timer.")
                 if let testStatus {
-                    Text(testStatus).font(.footnote)
+                    Text(testStatus).font(.footnote).accessibilityFocused($testStatusFocused)
                 }
             }
             if let status, status != .notDetermined {
@@ -96,6 +97,7 @@ private struct CompletionAlertSettings: View {
         } footer: {
             Text("Completion alerts work with your iPhone locked. They don’t include task names or notes. Silent mode and Focus can silence alerts.")
         }
+        .onChange(of: testStatus) { _, value in testStatusFocused = value != nil }
         .task(id: revision) {
             let settings = await UNUserNotificationCenter.current().notificationSettings()
             guard !Task.isCancelled else { return }

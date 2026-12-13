@@ -109,6 +109,7 @@ final class ApplePlanning: ObservableObject {
                     events.fetchReminders(matching: predicate) { continuation.resume(returning: $0) }
                 }
                 guard !store.loadFailed, store.journal.reminders?.listID == id, hasAccess(.reminder) else { continue }
+                if refreshAgain { continue }
                 guard let fetched else { syncProblem = "Reminders couldn’t be read. Try syncing again."; return }
                 do {
                     try apply(fetched, to: store, list: list)
@@ -138,6 +139,8 @@ final class ApplePlanning: ObservableObject {
             records.append(ReminderRecord(id: item.calendarItemIdentifier, externalID: item.calendarItemExternalIdentifier ?? "",
                                           originTaskID: marker, fields: ReminderFields(title: title, day: day, done: item.isCompleted)))
         }
+        // Never commit a partial or ambiguous EventKit snapshot.
+        guard ReminderRecord.hasUniqueIDs(records) else { throw CocoaError(.fileReadCorruptFile) }
         var next = store.journal
         let writes = next.reconcileReminders(records, listID: listID)
         var saved: [(ReminderWrite, EKReminder)] = []

@@ -21,7 +21,8 @@ jobs:
         run: |
           set -euo pipefail
           xcodebuild -version
-          swift test --package-path ios --filter testLockedJournalRoundTripAndTampering
+          swift test --package-path ios 2>&1 | tee "$RUNNER_TEMP/core-tests.log"
+          grep -q "testLockedJournalRoundTripAndTampering.*passed" "$RUNNER_TEMP/core-tests.log"
           python3 ios/Personal/prepare.py
           xcodebuild -project ios/DeepPersonal.xcodeproj -scheme Deep \
             -configuration Release -destination 'generic/platform=iOS' \

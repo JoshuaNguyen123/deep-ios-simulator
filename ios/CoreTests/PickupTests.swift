@@ -250,3 +250,23 @@ extension PickupTests {
         XCTAssertNil(CompletionAlertPlan(journal.active, enabled: true, now: now.addingTimeInterval(120)))
     }
 }
+
+extension PickupTests {
+    func testNotificationsReserveTimerSlotsAndRefillAfterDeadlines() {
+        var entries = (0..<80).map { index in
+            FocusEntry(id: "id-\(index)", title: "Private", startedAt: now, endedAt: now,
+                       seconds: 0, pickupAt: now.addingTimeInterval(Double(index) * 60))
+        }
+        entries.reverse()
+        let first = PickupSchedule(entries, now: now)
+        XCTAssertEqual(first.upcoming.count, 62)
+        XCTAssertEqual(first.upcoming.first?.id, "id-1")
+        XCTAssertEqual(first.upcoming.last?.id, "id-62")
+        XCTAssertEqual(first.deferred, 17)
+        entries[0].pickupAt = nil
+        let later = PickupSchedule(entries, now: now.addingTimeInterval(1200))
+        XCTAssertEqual(later.upcoming.first?.id, "id-21")
+        XCTAssertEqual(later.upcoming.last?.id, "id-78")
+        XCTAssertEqual(later.deferred, 0)
+    }
+}

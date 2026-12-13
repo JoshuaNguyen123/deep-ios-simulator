@@ -53,18 +53,9 @@ struct JournalRecovery {
             else { throw RecoveryIssue.invalid }
             var next = file.journal
             guard !next.tasks.isEmpty || !next.sessions.isEmpty else { throw RecoveryIssue.empty }
-            let taskIDs = Set(next.tasks.map(\.id))
-            let sessionIDs = Set(next.sessions.map(\.id))
-            guard taskIDs.count == next.tasks.count, sessionIDs.count == next.sessions.count,
-                  next.tasks.count + next.sessions.count <= 100_000,
-                  next.tasks.allSatisfy({ !$0.id.isEmpty && !$0.title.isEmpty && (1...720).contains($0.minutes) }),
-                  next.sessions.allSatisfy(Self.validEntry),
-                  next.windowTrial.map({ (0..<24).contains($0.hour) && Self.valid($0.firstDay) }) ?? true
-            else { throw RecoveryIssue.invalid }
+            guard next.tasks.count + next.sessions.count <= 100_000,
+                  Self.isConsistent(next) else { throw RecoveryIssue.invalid }
             if var active = next.active {
-                guard !active.id.isEmpty, !sessionIDs.contains(active.id),
-                      next.tasks.contains(where: { $0.id == active.taskID && !$0.done })
-                else { throw RecoveryIssue.invalid }
                 try active.freezeForRestore(at: file.exportedAt)
                 next.active = active
             }
@@ -89,6 +80,31 @@ struct JournalRecovery {
             exportedAt = nil
             skipped = entries.count - additions.count
         }
+    }
+
+    // A file can decode successfully yet still be unsafe to display or sync.
+    // Local journals have no import count limit. Never freeze a live clock on launch.
+    static func isConsistent(_ journal: Journal) -> Bool {
+        var taskIDs = Set<String>()
+        for task in journal.tasks {
+            guard !task.id.isEmpty, taskIDs.insert(task.id).inserted, !task.title.isEmpty,
+                  (1...720).contains(task.minutes) else { return false }
+        }
+        var sessionIDs = Set<String>()
+        for entry in journal.sessions {
+            guard sessionIDs.insert(entry.id).inserted, validEntry(entry),
+                  entry.pickupAt.map(valid) ?? true else { return false }
+        }
+        if let trial = journal.windowTrial, !(0..<24).contains(trial.hour) || !valid(trial.firstDay) { return false }
+        if var active = journal.active {
+            guard !active.id.isEmpty, !sessionIDs.contains(active.id),
+                  journal.tasks.contains(where: { $0.id == active.taskID && !$0.done })
+            else { return false }
+            // Validate a copy so the persisted running/paused state stays intact.
+            do { try active.freezeForRestore(at: active.startedAt) }
+            catch { return false }
+        }
+        return true
     }
 
     private static func validEntry(_ e: FocusEntry) -> Bool {

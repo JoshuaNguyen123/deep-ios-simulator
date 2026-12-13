@@ -334,3 +334,96 @@ extension JournalExportTests {
     }
 }
 #endif
+
+extension JournalExportTests {
+    func testReadableButInconsistentJournalPreservesOriginalFile() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = JournalFile(url: dir.appendingPathComponent("journal.json"))
+        var live = Journal()
+        live.addTask(title: "Write", minutes: 25, steps: [], startImmediately: true, now: now)
+        try file.store(live)
+        XCTAssertEqual(try file.load(), live)
+        var invalid = live
+        invalid.active?.clock = .paused(remaining: .greatestFiniteMagnitude)
+        var duplicate = example()
+        duplicate.sessions.append(duplicate.sessions[0])
+        var badCount = example()
+        badCount.sessions[0].seconds = Int.max
+        for damaged in [invalid, duplicate, badCount] {
+            try file.store(damaged)
+            let bytes = try Data(contentsOf: file.url)
+            XCTAssertThrowsError(try file.load()) { error in
+                guard case JournalFile.ReadIssue.damaged(let copy) = error else { return XCTFail("Expected recovery") }
+                XCTAssertEqual(copy, bytes)
+            }
+            XCTAssertEqual(try Data(contentsOf: file.url), bytes)
+        }
+    }
+
+    func testClockMovingBackwardKeepsSavedSessionRestorable() throws {
+        var book = Journal()
+        book.addTask(title: "Read", minutes: 1, steps: [], startImmediately: true, now: now)
+        let earlier = now.addingTimeInterval(-1800)
+        book.finish(at: earlier)
+        book.save(sessionID: try XCTUnwrap(book.active?.id), note: "Kept", markDone: false, at: earlier)
+        XCTAssertEqual(book.sessions.first?.seconds, 0)
+        XCTAssertTrue(JournalRecovery.isConsistent(book))
+        _ = try JournalRecovery(JournalExportFormat.journal.data(from: book, at: earlier), current: Journal())
+    }
+}
+
+extension JournalExportTests {
+    func testLongHistorySurvivesRelaunchAndRestoresWithoutDoubleCounting() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = JournalFile(url: directory.appendingPathComponent("journal.json"))
+        var book = Journal()
+        book.addTask(title: "Pilot", minutes: 25, steps: ["Verify"], startImmediately: true, now: now)
+        for index in 1...10_000 {
+            let start = now.addingTimeInterval(-Double(index * 28_800))
+            book.sessions.append(FocusEntry(id: String(index), taskID: book.tasks[0].id, title: "Pilot",
+                                            startedAt: start, endedAt: start.addingTimeInterval(900),
+                                            seconds: 900, note: "Continue \(index)"))
+        }
+        try file.store(book)
+        let reopened = try file.load()
+        XCTAssertEqual(reopened, book)
+        XCTAssertEqual(reopened.active?.remaining(at: now.addingTimeInterval(900)), 600)
+        let bytes = try JournalExportFormat.journal.data(from: reopened, at: now.addingTimeInterval(900))
+        let proposal = try JournalRecovery(bytes, current: Journal())
+        XCTAssertEqual(proposal.result.sessions, book.sessions)
+        XCTAssertEqual(proposal.result.active?.clock, .paused(remaining: 600))
+        let report = FocusInsights(entries: proposal.result.sessions, period: .all, now: now,
+                                   calendar: Calendar(identifier: .gregorian))
+        XCTAssertEqual(report.seconds, 9_000_000)
+        XCTAssertEqual(report.entries.count, 10_000)
+    }
+}
+
+extension JournalExportTests {
+    func testUpgradeFromOriginalNativeJournalThroughSaveAndRelaunch() throws {
+        let source = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("DeepUITests/Fixtures/native-journal-v1.json")
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = JournalFile(url: dir.appendingPathComponent("journal.json"))
+        try file.store(encoded: Data(contentsOf: source))
+        var upgraded = try file.load()
+        let previous = upgraded.sessions
+        let id = try XCTUnwrap(upgraded.active?.id)
+        XCTAssertEqual(upgraded.active?.clock, .paused(remaining: 1200))
+        let start = try XCTUnwrap(upgraded.active?.startedAt).addingTimeInterval(1000)
+        upgraded.pauseOrResume(at: start)
+        try file.store(upgraded)
+        var resumed = try file.load()
+        let end = start.addingTimeInterval(1200)
+        resumed.save(sessionID: id, note: "Second session", markDone: false, at: end)
+        try file.store(resumed)
+        let finished = try file.load()
+        XCTAssertNil(finished.active)
+        XCTAssertEqual(Array(finished.sessions.dropLast()), previous)
+        XCTAssertEqual(finished.sessions.last?.seconds, 1500)
+        XCTAssertEqual(finished.sessions.last?.note, "Second session")
+    }
+}

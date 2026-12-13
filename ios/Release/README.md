@@ -42,3 +42,18 @@ With widget names enabled, start a task with a distinctive test title. Lock the 
 Check the Today shortcut with a fresh install. Verify there is no system prompt until a connection is chosen. Run a one-minute timer with notifications enabled in the foreground and another with the screen locked. Pause beyond the original end time, resume and extend. Only the new deadline should trigger an alert. Revoke notifications in Settings and confirm Deep shows the problem without stopping the timer.
 
 Before connecting the agenda, use Add to Calendar from a planned task. Check the title, duration and alert, cancel once, then save a single event in a disposable calendar. Check for duplicates and verify that no checklist, pickup note or reflection appears. Connect Calendar and verify the event in Plan. Verify a test Reminders list syncs changes in both directions and stops syncing after disconnect.
+
+## Pre-pilot automation
+
+The Personal workflow runs the core suite on macOS, checks the encrypted
+round trip actually ran, then compiles the unsigned arm64 application. The
+simulator regression workflow uses synthetic journals and isolated simulator
+devices. It exercises erasure and relaunch, timer alert routing, Insights,
+draft recovery and accessible controls on compact and large iPhones.
+
+For a manual durability check, use an encrypted export with synthetic data,
+review counts and cancel, then try a wrong password. Verify that the live
+journal is unchanged. The long-history test uses 10,000 sessions and compares
+the exact restored entries, duration totals and timer state. Hardware memory
+pressure, background delivery, VoiceOver gestures and energy usage still
+require a physical device.

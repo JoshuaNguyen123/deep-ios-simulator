@@ -165,7 +165,8 @@ extension Journal {
             backup = try JSONDecoder().decode(DesktopBackup.self, from: data)
         } catch {
             struct Header: Decodable { let format: String }
-            if (try? JSONDecoder().decode(Header.self, from: data).format) == "Deep Journal" {
+            if let format = try? JSONDecoder().decode(Header.self, from: data).format,
+               format == "Deep Journal" || format.hasPrefix("Deep Encrypted Journal") {
                 throw BackupError.phoneJournal
             }
             throw error

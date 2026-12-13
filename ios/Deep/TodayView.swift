@@ -220,7 +220,13 @@ struct TodayView: View {
                     }
                 }
             }
-            // Keep typing local. Snapshot to the protected draft file when leaving Today.
+            // Checkpoint idle typing as well as tab changes and backgrounding.
+            .task(id: quickTitle) {
+                guard restoredTitle, !quickTitle.isEmpty else { return }
+                do { try await Task.sleep(for: .milliseconds(500)) }
+                catch { return }
+                if !Task.isCancelled { persistTitle() }
+            }
             .onAppear {
                 guard !restoredTitle else { return }
                 if let protectedTitle = DraftRecovery.string(forKey: draftKey) {

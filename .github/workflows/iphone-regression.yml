@@ -20,7 +20,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Run focused tests on a clean iPhone
+      - name: Boot selected iPhone
         env:
           SUITE: ${{ matrix.suite }}
           APPEARANCE: ${{ matrix.appearance }}
@@ -38,6 +38,16 @@ jobs:
           sys.exit("Missing iOS runtime")')
           xcrun simctl bootstatus "$device" -b
           xcrun simctl ui "$device" appearance "$APPEARANCE"
+          echo "device=$device" >> "$GITHUB_ENV"
+      - name: Compile the simulator host and tests
+        run: |
+          xcodebuild build-for-testing -project ios/Deep.xcodeproj -scheme Deep \
+            -destination "platform=iOS Simulator,id=$device" -derivedDataPath "$RUNNER_TEMP/Deep-build" -parallel-testing-enabled NO
+      - name: Run focused tests on a clean iPhone
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: |
+          set -euo pipefail
           case "$SUITE" in
             insights) checks=(InsightsRangesPatternsAndTaskDrillDown InterruptedHistoryEditRestoresItsDraftAndBackKeepsTheSavedNote) ;;
             privacy) checks=(PrivateJournalControlsKeepEraseExplicit TodayOffersOptionalConnectionsBeforeFirstSession CompletionNotificationOpensReviewFromHistory) ;;
@@ -45,7 +55,7 @@ jobs:
           esac
           args=()
           for check in "${checks[@]}"; do args+=("-only-testing:DeepUITests/FirstSessionTests/test$check"); done
-          xcodebuild test -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$device" \
+          xcodebuild test-without-building -derivedDataPath "$RUNNER_TEMP/Deep-build" -test-timeouts-enabled YES -default-test-execution-time-allowance 420 -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$device" \
             -parallel-testing-enabled NO -resultBundlePath "$RUNNER_TEMP/Checks.xcresult" "${args[@]}"
           xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Checks.xcresult" > "$RUNNER_TEMP/counts.json"
           python3 -c 'import json,sys; stats=json.load(open(sys.argv[1])); assert stats["passedTests"]==int(sys.argv[2]),stats' "$RUNNER_TEMP/counts.json" "${#checks[@]}"

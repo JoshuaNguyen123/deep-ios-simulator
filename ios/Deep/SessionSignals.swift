@@ -29,6 +29,7 @@ final class SessionSignals {
     private var pending: Task<Void, Never>?
     private var pickupWork: Task<Void, Never>?
     private var reportedFailure: String?
+    private var lastDeferred = 0
 
     private func scheduleCompletion(_ plan: CompletionAlertPlan?, center: UNUserNotificationCenter,
                                     reportFailure: @escaping @MainActor (String) -> Void) async {
@@ -70,11 +71,19 @@ final class SessionSignals {
         }
     }
 
-    func syncPickups(_ entries: [FocusEntry], reportFailure: @escaping @MainActor () -> Void) {
+    func syncPickups(_ entries: [FocusEntry], reportFailure: @escaping @MainActor (String) -> Void) {
         let previous = pickupWork
+        previous?.cancel()
         pickupWork = Task {
             await previous?.value
             let center = UNUserNotificationCenter.current()
+            guard !Task.isCancelled else { return }
+            let plan = PickupSchedule(entries, now: .now)
+            if plan.deferred > 0 && lastDeferred != plan.deferred {
+                reportFailure("Deep prioritizes the nearest \(PickupSchedule.limit) pickup reminders first. Open Deep again after some have arrived to schedule the rest.")
+            }
+            lastDeferred = plan.deferred
+            let scheduledIDs = Set(plan.upcoming.map { PickupAlert.prefix + $0.id })
             let ids = Set(entries.map { PickupAlert.prefix + $0.id })
             let pending = await center.pendingNotificationRequests()
             // Remove older personal previews even if a replacement cannot be
@@ -84,14 +93,21 @@ final class SessionSignals {
                     (!ids.contains(request.identifier) || request.content.title != PickupAlert.title ||
                      request.content.body != PickupAlert.body)
             }
-            let obsolete = pending.filter(isObsolete).map(\.identifier)
+            guard !Task.isCancelled else { return }
+            let obsolete = pending.filter {
+                isObsolete($0) || ($0.identifier.hasPrefix(PickupAlert.prefix) && !scheduledIDs.contains($0.identifier))
+            }.map(\.identifier)
             if !obsolete.isEmpty { center.removePendingNotificationRequests(withIdentifiers: obsolete) }
             let delivered = await center.deliveredNotifications()
+            guard !Task.isCancelled else { return }
             let dismissed = delivered.map(\.request).filter(isObsolete).map(\.identifier)
             if !dismissed.isEmpty { center.removeDeliveredNotifications(withIdentifiers: dismissed) }
 
-            for entry in entries {
-                guard let date = entry.pickupAt, date > Date() else { continue }
+            var failed = false
+            for entry in plan.upcoming {
+                guard !Task.isCancelled else { return }
+                let date = entry.date
+                guard date > Date() else { continue }
                 let id = PickupAlert.prefix + entry.id
                 if let existing = pending.first(where: { $0.identifier == id }), !isObsolete(existing),
                    (existing.content.userInfo[PickupAlert.dateKey] as? NSNumber)?.doubleValue == date.timeIntervalSince1970 {
@@ -104,7 +120,13 @@ final class SessionSignals {
                 content.userInfo = [PickupAlert.dateKey: date.timeIntervalSince1970]
                 let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, date.timeIntervalSinceNow), repeats: false)
                 do { try await center.add(UNNotificationRequest(identifier: id, content: content, trigger: trigger)) }
-                catch { reportFailure() }
+                catch {
+                    center.removePendingNotificationRequests(withIdentifiers: [id])
+                    failed = true
+                }
+            }
+            if failed && !Task.isCancelled {
+                reportFailure("Your session is saved. iOS couldn’t schedule a pickup reminder. Check notifications for Deep in Settings.")
             }
         }
     }

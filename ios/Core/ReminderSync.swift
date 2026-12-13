@@ -41,6 +41,11 @@ struct ReminderFields: Codable, Equatable {
 }
 
 struct ReminderRecord {
+    static func hasUniqueIDs(_ records: [Self]) -> Bool {
+        var ids = Set<String>()
+        return records.allSatisfy { !$0.id.isEmpty && ids.insert($0.id).inserted }
+    }
+
     var id: String
     var externalID: String
     var originTaskID: String?
@@ -68,7 +73,7 @@ extension Journal {
     /// Called after a complete, successful read of one writable list. Apply to a draft;
     /// publish that draft to the journal only after EventKit commits its batch.
     mutating func reconcileReminders(_ records: [ReminderRecord], listID: String) -> [ReminderWrite] {
-        guard var settings = reminders, settings.listID == listID else { return [] }
+        guard var settings = reminders, settings.listID == listID, ReminderRecord.hasUniqueIDs(records) else { return [] }
         var links = settings.links[listID] ?? [:]
         let byID = Dictionary(uniqueKeysWithValues: records.map { ($0.id, $0) })
         let byExternal = Dictionary(grouping: records, by: \.externalID)

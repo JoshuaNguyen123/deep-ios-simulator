@@ -481,9 +481,7 @@ struct RootView: View {
 
     private func syncPickups() {
         guard !store.loadFailed else { return }
-        signals.syncPickups(pickupEntries) {
-            store.message = "Your session is saved. iOS couldn’t schedule its pickup reminder. Check notifications for Deep in Settings."
-        }
+        signals.syncPickups(pickupEntries) { store.message = $0 }
     }
 
     private func openPendingURL() {

@@ -23,6 +23,12 @@ struct FocusView: View {
     @AppStorage(timerPreference("deep.showHorizon")) private var showHorizon = true
     @State private var sheet: SessionSheet?
     @State private var elapsedFocus: ActiveFocus?
+    @Environment(\.scenePhase) private var phase
+
+    private func tickInterval(_ focus: ActiveFocus) -> TimeInterval {
+        if case .running = focus.clock, phase == .active, tab == .focus { return 1 }
+        return 60
+    }
     @State private var day = Journal.dayKey(.now)
 
     var body: some View {
@@ -38,7 +44,7 @@ struct FocusView: View {
                             let text = store.journal.pickup(for: task, from: savedSessions)
                             return text == task.title ? nil : text
                         }
-                        TimelineView(.periodic(from: focus.startedAt, by: 1)) { tick in
+                        TimelineView(.periodic(from: focus.startedAt, by: tickInterval(focus))) { tick in
                             SessionTimer(focus: focus, date: tick.date, showClockFace: showClockFace,
                                          showHorizon: showHorizon, pickup: pickup, openDetails: { sheet = .details }) {
                                 store.change { $0.pauseOrResume(at: .now) }

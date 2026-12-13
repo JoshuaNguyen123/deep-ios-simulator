@@ -122,3 +122,17 @@ final class ReminderSyncTests: XCTestCase {
         XCTAssertNil(book.reminders)
     }
 }
+
+extension ReminderSyncTests {
+    func testAmbiguousEventKitSnapshotCannotChangeOrDuplicateTasks() {
+        var book = journal
+        _ = book.reconcileReminders([record("a")], listID: list)
+        let original = book
+        for invalid in [[record("a", title: "Changed"), record("a")], [record("")]] {
+            XCTAssertTrue(book.reconcileReminders(invalid, listID: list).isEmpty)
+            XCTAssertEqual(book, original)
+        }
+        _ = book.reconcileReminders([record("a", title: "Recovered")], listID: list)
+        XCTAssertEqual(book.tasks.map(\.title), ["Recovered"])
+    }
+}
