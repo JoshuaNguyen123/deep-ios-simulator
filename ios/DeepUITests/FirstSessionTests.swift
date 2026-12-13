@@ -1863,7 +1863,10 @@ final class FocusAnalyticsTests: XCTestCase {
         let title = app.textFields["today.quickTitle"]
         XCTAssertTrue(title.waitForExistence(timeout: 8))
         title.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 8))
         title.typeText(task)
+        let entered = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", task), object: title)
+        XCTAssertEqual(XCTWaiter.wait(for: [entered], timeout: 15), .completed)
         title.typeText("\n")
 
         let timer = app.descendants(matching: .any)["session.countdown"]

@@ -13,7 +13,9 @@ struct TodayView: View {
     @SceneStorage("deep.dismissedPickup") private var dismissedPickup = ""
     @State private var earlierExpanded = false
     @State private var calendarEvents: [AgendaEvent] = []
-    @SceneStorage("deep.quickStartTitle") private var quickTitle = ""
+    @SceneStorage("deep.quickStartTitle") private var savedQuickTitle = ""
+    @State private var quickTitle = ""
+    @State private var restoredTitle = false
     @AccessibilityFocusState private var headingFocused: Bool
 
     var body: some View {
@@ -184,7 +186,22 @@ struct TodayView: View {
                 }
             }
             .navigationTitle("Today")
-            .onChange(of: scenePhase) { _, phase in if phase == .active { reloadCalendar() } }
+            // Bind rapid keyboard edits to local state. Persist a snapshot when leaving
+            // Today so scene restoration never writes an earlier prefix into the field.
+            .onAppear {
+                if !restoredTitle {
+                    quickTitle = savedQuickTitle
+                    restoredTitle = true
+                }
+            }
+            .onDisappear { savedQuickTitle = quickTitle }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { reloadCalendar() }
+                else if restoredTitle { savedQuickTitle = quickTitle }
+            }
+            .onChange(of: quickTitle.isEmpty) { _, empty in
+                if empty { savedQuickTitle = "" }
+            }
             .onReceive(NotificationCenter.default.publisher(for: .EKEventStoreChanged).receive(on: RunLoop.main)) { _ in
                 if scenePhase == .active { reloadCalendar() }
             }
