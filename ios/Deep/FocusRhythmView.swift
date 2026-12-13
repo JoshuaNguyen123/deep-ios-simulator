@@ -14,6 +14,7 @@ private func windowLabel(_ hour: Int) -> String {
 /// One tick per quarter hour. The number of starts determines length.
 /// Marks run clockwise from midnight, even in right-to-left locales.
 private struct RhythmClock: View {
+    @Environment(\.deepTheme) private var theme
     let bins: [Int]
     let hour: Int
     var miniature = false
@@ -44,7 +45,7 @@ private struct RhythmClock: View {
                 let length = bins[i] > 0 ? 0.12 + amount * (0.97 - inner - 0.12) : strength
                 let ink = i < 24 || i >= 80 ? Color(red: 0.65, green: 0.74, blue: 0.66) : FocusStyle.mist
                 let tick = bins[i] > 0 ? ink : Color.white.opacity(i % 4 == 0 ? 0.48 : 0.22)
-                let color = chosen ? FocusStyle.sunlight : tick
+                let color = chosen ? theme.highlight : tick
                 let width = r * (bins[i] > 0 ? 0.031 : 0.016)
                 stroke(point(Double(i) + 0.5, inner), point(Double(i) + 0.5, inner + length), color, width)
             }
@@ -52,11 +53,11 @@ private struct RhythmClock: View {
             arc.addArc(center: center, radius: r * (inner - 0.055),
                        startAngle: .degrees(Double(hour) * 15 - 90),
                        endAngle: .degrees(Double(hour + 2) * 15 - 90), clockwise: false)
-            context.stroke(arc, with: .color(FocusStyle.sunlight), style: StrokeStyle(lineWidth: r * 0.031, lineCap: .round))
+            context.stroke(arc, with: .color(theme.highlight), style: StrokeStyle(lineWidth: r * 0.031, lineCap: .round))
             let sun = point(Double(first + 4), inner - 0.055)
             let radius = r * 0.042
             context.fill(Path(ellipseIn: CGRect(x: sun.x - radius, y: sun.y - radius, width: radius * 2, height: radius * 2)),
-                         with: .color(FocusStyle.sunlight))
+                         with: .color(theme.highlight))
             if !miniature {
                 for h in [0, 6, 12, 18] {
                     let label = Text(h == 0 ? "00" : String(h)).font(.caption2.monospacedDigit().weight(.medium))
@@ -71,6 +72,7 @@ private struct RhythmClock: View {
 }
 
 struct WindowInvitation: View {
+    @Environment(\.deepTheme) private var theme
     @EnvironmentObject private var store: JournalStore
     @Environment(\.dynamicTypeSize) private var typeSize
     let rhythm: FocusRhythm
@@ -88,7 +90,7 @@ struct WindowInvitation: View {
                     HStack {
                         Text(trial == nil ? "Focus window" : "7-day experiment").font(.subheadline.weight(.medium))
                         Image(systemName: "chevron.right").font(.caption.bold())
-                    }.foregroundStyle(FocusStyle.sunlight)
+                    }.foregroundStyle(theme.highlight)
                     if let trial {
                         Text(windowLabel(hour)).font(.title3.bold())
                         TrialSummary(trial: trial, entries: store.journal.sessions, compact: true)
@@ -150,6 +152,7 @@ struct TodayRhythmLoader: ViewModifier {
 }
 
 private struct FocusRhythmView: View {
+    @Environment(\.deepTheme) private var theme
     @EnvironmentObject private var store: JournalStore
     @Environment(\.dismiss) private var dismiss
     let rhythm: FocusRhythm
@@ -214,7 +217,7 @@ private struct FocusRhythmView: View {
                 let result = await Task.detached(priority: .userInitiated) { model.compare(hour: value) }.value
                 if !Task.isCancelled { comparison = result; comparedHour = value }
             }
-        }.tint(FocusStyle.metal)
+        }.tint(theme.detail)
     }
 
     private var dial: some View {
@@ -225,9 +228,9 @@ private struct FocusRhythmView: View {
                 Spacer()
                 if let suggestion = rhythm.suggestedHour {
                     if suggestion == hour {
-                        Label("Most regular", systemImage: "sparkle").foregroundStyle(FocusStyle.sunlight)
+                        Label("Most regular", systemImage: "sparkle").foregroundStyle(theme.highlight)
                     } else {
-                        Button("Reset") { selected = suggestion }.buttonStyle(.borderless).tint(FocusStyle.sunlight)
+                        Button("Reset") { selected = suggestion }.buttonStyle(.borderless).tint(theme.highlight)
                     }
                 }
             }.font(.subheadline)
@@ -245,7 +248,7 @@ private struct FocusRhythmView: View {
             .frame(maxWidth: 264)
             .overlay {
                 VStack(spacing: 4) {
-                    Image(systemName: icon).font(.title3).foregroundStyle(FocusStyle.sunlight)
+                    Image(systemName: icon).font(.title3).foregroundStyle(theme.highlight)
                     Text(window.starts.formatted()).font(.system(.title, design: .rounded).bold())
                         .monospacedDigit().contentTransition(.numericText())
                     Text(window.starts == 1 ? "start" : "starts").font(.caption)
@@ -303,6 +306,7 @@ private struct FocusRhythmView: View {
 }
 
 private struct WindowComparison: View {
+    @Environment(\.deepTheme) private var theme
     let comparison: FocusRhythm.Comparison
     let openFocus: () -> Void
 
@@ -359,7 +363,7 @@ private struct WindowComparison: View {
     }
 
     @ViewBuilder private var key: some View {
-        Label("This window", systemImage: "circle.fill").foregroundStyle(FocusStyle.metal)
+        Label("This window", systemImage: "circle.fill").foregroundStyle(theme.detail)
         Label("Other times", systemImage: "circle.fill").foregroundStyle(.secondary)
     }
 
@@ -369,7 +373,7 @@ private struct WindowComparison: View {
             Text(title).font(.subheadline.weight(.semibold))
             Grid(horizontalSpacing: 12, verticalSpacing: 5) {
                 GridRow {
-                    ProgressView(value: a, total: limit).tint(FocusStyle.metal)
+                    ProgressView(value: a, total: limit).tint(theme.detail)
                     Text(first).gridColumnAlignment(.trailing)
                 }
                 GridRow {
@@ -397,6 +401,7 @@ private struct WindowComparison: View {
 }
 
 private struct TrialSummary: View {
+    @Environment(\.deepTheme) private var theme
     let trial: WindowTrial
     let entries: [FocusEntry]
     let compact: Bool
@@ -449,7 +454,7 @@ private struct TrialSummary: View {
                             Text(dateLabel(progress.days[index], weekday: true)).font(.caption2)
                                 .foregroundStyle(.secondary).dynamicTypeSize(...DynamicTypeSize.xxLarge)
                         }
-                        Capsule().fill(done ? (compact ? FocusStyle.sunlight : FocusStyle.sage) :
+                        Capsule().fill(done ? (compact ? theme.highlight : theme.ink) :
                                         (compact ? Color.white.opacity(0.26) : Color.secondary.opacity(0.2)))
                             .frame(height: compact ? 5 : 9)
                             .overlay {

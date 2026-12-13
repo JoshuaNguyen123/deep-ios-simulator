@@ -235,3 +235,39 @@ final class DailyFocusTests: XCTestCase {
         XCTAssertEqual(restored.sessions.count, 1)
     }
 }
+
+extension DailyFocusTests {
+    func testCharacterStatsUseSavedTimeAndDistinctLocalDays() {
+        let now = date(14)
+        let first = [entry(1, seconds: 1800), entry(1, 13, seconds: 1800, title: "study — Review"),
+                     entry(4, seconds: 1799, title: "Work — Read"),
+                     entry(6, seconds: 0), entry(15, seconds: 3600)]
+        let a = FocusGrowth(entries: first, now: now, calendar: calendar)
+        XCTAssertEqual(a.traits.map(\.count), [2, 2, 1])
+        XCTAssertEqual(a.traits.map(\.level), [1, 1, 2])
+        XCTAssertEqual(a.traits.map(\.remaining), [3, 3, 1])
+        XCTAssertEqual(a.traits[2].progress, 1799.0 / 3600, accuracy: 0.00001)
+        let more = first + [entry(7, title: "A walk"), entry(9), entry(13, seconds: 1801, title: "Work — Revise")]
+        let b = FocusGrowth(entries: more.reversed(), now: now, calendar: calendar)
+        XCTAssertEqual(b.traits.map(\.level), [2, 2, 3])
+        XCTAssertEqual(b.traits.map(\.count), [5, 5, 2])
+        XCTAssertEqual(b.traits.map(\.progress), [0, 0, 0])
+        let empty = FocusGrowth(entries: [], now: now, calendar: calendar)
+        XCTAssertEqual(empty.traits.map(\.level), [1, 1, 1])
+    }
+}
+
+extension DailyFocusTests {
+    func testPersonalTintsAreLegibleEvenForExtremeChoices() {
+        for rgb in [0, 0xffffff, 0x0000ff, 0xff0000, 0x00ff00, 0xcd89e0, 0xf1ff00, 0x303033] {
+            let pigment = FocusPigment(rgb)
+            for increased in [true, false] {
+                let required = increased ? 7.0 : 4.5
+                let ink = pigment.tone(light: false, increased: increased)
+                let fill = pigment.tone(light: true, increased: increased)
+                XCTAssertGreaterThanOrEqual((FocusPigment(0xf2f2f7).luminance + 0.05) / (ink.luminance + 0.05), required)
+                XCTAssertGreaterThanOrEqual((fill.luminance + 0.05) / (FocusPigment(0x1c1c1e).luminance + 0.05), required)
+            }
+        }
+    }
+}

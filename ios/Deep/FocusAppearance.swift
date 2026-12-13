@@ -102,9 +102,10 @@ struct MetadataRow<Content: View>: View {
     }
 }
 
-/// The same photograph carries through the day. A single wash of light
+/// The selected landscape carries through the day. A single wash of light
 /// follows the local clock, independent of the user's appearance setting.
 struct RidgeLight: View {
+    @Environment(\.deepTheme) private var theme
     let part: DayPart
     var paused = false
     var panorama = false
@@ -121,18 +122,19 @@ struct RidgeLight: View {
     var body: some View {
         GeometryReader { box in
             // Keep the ridgeline visible in the shallower Today and review crops.
-            let excess = max(0, box.size.width * 2 / 3 - box.size.height)
-            Image(decorative: "BlueHour").resizable().scaledToFill()
-                .offset(y: panorama ? -excess * 0.36 : 0)
+            let excess = max(0, box.size.width / theme.aspect - box.size.height)
+            let crop = !panorama && theme.scene == .ridge ? CGFloat.zero : theme.scene.crop
+            theme.backdrop.resizable().scaledToFill()
+                .offset(y: -excess * crop)
                 .frame(width: box.size.width, height: box.size.height, alignment: .top)
                 .clipped()
-                .overlay(FocusStyle.night.opacity(part == .night ? 0.54 : 0))
+                .overlay(FocusStyle.night.opacity(part == .night ? (theme.scene == .ridge ? 0.54 : 0.32) : 0))
                 .overlay {
                     RadialGradient(colors: [sky.opacity(0.32), sky.opacity(0.11), .clear],
                                    center: UnitPoint(x: part == .morning ? 0.22 : 0.83, y: 0.12),
                                    startRadius: 0, endRadius: box.size.width * 0.72)
                 }
-                .saturation(paused ? 0.08 : 0.56)
+                .saturation(paused ? 0.08 : (theme.scene == .ridge ? 0.56 : 0.93))
         }
         .accessibilityHidden(true).allowsHitTesting(false)
     }
@@ -140,6 +142,7 @@ struct RidgeLight: View {
 
 /// Keep type on an opaque base even as a note wraps to multiple lines.
 struct RidgeBackdrop: View {
+    @Environment(\.deepTheme) private var theme
     let date: Date
     let sky: CGFloat
     @Environment(\.colorSchemeContrast) private var contrast
@@ -152,13 +155,13 @@ struct RidgeBackdrop: View {
             RidgeLight(part: part, panorama: true)
                 .frame(height: sky + 70)
                 .overlay(alignment: .top) {
-                    if sky >= 50 { dayLight(part) }
+                    if sky >= 50 && theme.scene == .ridge { dayLight(part) }
                 }
                 .scaleEffect(settled || reduceMotion ? 1 : 1.05, anchor: .topTrailing)
                 .overlay {
                     LinearGradient(stops: [
                         .init(color: .clear, location: sky * 0.36 / (sky + 70)),
-                        .init(color: FocusStyle.night.opacity(contrast == .increased ? 0.94 : 0.8),
+                        .init(color: FocusStyle.night.opacity(contrast == .increased ? 0.96 : 0.86),
                               location: sky / (sky + 70)),
                         .init(color: FocusStyle.night, location: 1)
                     ], startPoint: .top, endPoint: .bottom)
@@ -179,7 +182,7 @@ struct RidgeBackdrop: View {
         let hour = CGFloat(clock.hour ?? 0) + CGFloat(clock.minute ?? 0) / 60
         let night = part == .night
         let x: CGFloat = night ? 0.78 : 0.14 + (hour - 5) * 0.72 / 17
-        let light = night ? Color.white : FocusStyle.sunlight
+        let light = night ? Color.white : theme.highlight
         return GeometryReader { box in
             ZStack {
                 Circle().fill(RadialGradient(colors: [light.opacity(0.74), light.opacity(0.24), .clear],

@@ -296,6 +296,7 @@ private struct SessionTimer: View {
 
 /// The ridge carries progress, leaving a single, steady action at thumb height.
 private struct HorizonAction: View {
+    @Environment(\.deepTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .title) private var labelSize: CGFloat = 16
     let paused: Bool
@@ -317,7 +318,7 @@ private struct HorizonAction: View {
             .background {
                 Capsule().fill(.regularMaterial)
                     .overlay {
-                        Capsule().fill(paused ? FocusStyle.sunlight : FocusStyle.mist.opacity(0.93))
+                        Capsule().fill(paused ? theme.highlight : FocusStyle.mist.opacity(0.93))
                     }
                     .shadow(color: .black.opacity(overRidge ? 0.28 : 0.13), radius: 14, y: 6)
             }
@@ -397,6 +398,7 @@ private struct FocusHorizon: View {
 }
 
 private struct SunPath: View {
+    @Environment(\.deepTheme) private var theme
     let progress: CGFloat
     let paused: Bool
     let dark: Bool
@@ -404,7 +406,7 @@ private struct SunPath: View {
     var body: some View {
         Canvas { context, size in
             let track = dark ? Color.white : FocusStyle.night
-            let ink = paused ? track : (dark ? FocusStyle.sunlight : FocusStyle.metal)
+            let ink = paused ? track : (dark ? theme.highlight : theme.detail)
             let radius = min(15, size.height * 0.054)
             let start = CGPoint(x: size.width * 0.1, y: size.height * 0.35)
             let span = size.width * 0.8
@@ -433,12 +435,12 @@ private struct SunPath: View {
             }
 
             let center = point(progress)
-            let glow = paused ? Color.white : Color.orange
+            let glow = paused ? Color.white : (theme.color == nil ? Color.orange : theme.highlight)
             context.fill(disc(at: center, radius: radius * 4),
                          with: .radialGradient(Gradient(colors: [glow.opacity(0.62), glow.opacity(0)]),
                                                center: center, startRadius: 0, endRadius: radius * 4))
             let orb = disc(at: center, radius: radius)
-            context.fill(orb, with: .linearGradient(Gradient(colors: paused ? [.white, .gray] : [.yellow, .orange]),
+            context.fill(orb, with: .linearGradient(Gradient(colors: paused ? [.white, .gray] : (theme.color == nil ? [.yellow, .orange] : [.white, theme.highlight])),
                                                     startPoint: CGPoint(x: center.x, y: center.y - radius),
                                                     endPoint: CGPoint(x: center.x, y: center.y + radius)))
             context.stroke(orb, with: .color(.white.opacity(0.85)), lineWidth: 1.5)
@@ -447,6 +449,7 @@ private struct SunPath: View {
 }
 
 private struct ClockFace: View {
+    @Environment(\.deepTheme) private var theme
     let remainingFraction: Double
 
     var body: some View {
@@ -454,7 +457,7 @@ private struct ClockFace: View {
             Circle().strokeBorder(.quaternary, lineWidth: 2)
             Circle().inset(by: 1)
                 .trim(from: 0, to: CGFloat(min(1, max(0, remainingFraction))))
-                .stroke(FocusStyle.metal, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                .stroke(theme.detail, style: StrokeStyle(lineWidth: 3, lineCap: .round))
                 .rotationEffect(.degrees(-90))
             ForEach(0..<4) { quarter in
                 Capsule().fill(.tertiary).frame(width: 1.5, height: 5)
@@ -634,6 +637,7 @@ private struct SwitchTaskView: View {
 }
 
 private struct ReviewSession: View {
+    @Environment(\.deepTheme) private var theme
     @EnvironmentObject private var blocking: AppBlocking
     @EnvironmentObject private var store: JournalStore
     let focus: ActiveFocus
@@ -743,7 +747,7 @@ private struct ReviewSession: View {
                     .scaleEffect(arrived || reduceMotion ? 1 : 0.4)
                     .accessibilityHidden(true)
                 Text(reached ? "Target reached" : "Session complete")
-            }.font(.subheadline.weight(.medium)).foregroundStyle(FocusStyle.sunlight)
+            }.font(.subheadline.weight(.medium)).foregroundStyle(theme.highlight)
             Text(durationLabel(entry.seconds))
                 .font(.system(.largeTitle, design: .serif, weight: .medium)).monospacedDigit()
             Text(focus.title).font(.headline).fixedSize(horizontal: false, vertical: true)

@@ -516,6 +516,7 @@ private struct HorizonPrint: View {
 }
 
 private struct WeekHistorySummary: View {
+    @Environment(\.deepTheme) private var theme
     @ScaledMetric(relativeTo: .body) private var plotHeight: CGFloat = 56
     let days: [DailyFocusTotal]
     let openInsights: () -> Void
@@ -561,18 +562,18 @@ private struct WeekHistorySummary: View {
             let y = PlottableValue.value("Focused minutes", Double(item.seconds) / 60)
             AreaMark(x: x, y: y)
                 .interpolationMethod(.monotone)
-                .foregroundStyle(LinearGradient(colors: [FocusStyle.slate.opacity(0.36),
-                                                         FocusStyle.slate.opacity(0.04)],
+                .foregroundStyle(LinearGradient(colors: [theme.tint.opacity(0.36),
+                                                         theme.tint.opacity(0.04)],
                                                 startPoint: .top, endPoint: .bottom))
                 .accessibilityHidden(true)
             LineMark(x: x, y: y)
                 .interpolationMethod(.monotone)
                 .lineStyle(StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
-                .foregroundStyle(FocusStyle.slate)
+                .foregroundStyle(theme.tint)
                 .accessibilityHidden(true)
             PointMark(x: x, y: y)
                 .symbolSize(item.day == days.last?.day ? 35 : 12)
-                .foregroundStyle(item.day == days.last?.day ? FocusStyle.metal : FocusStyle.slate)
+                .foregroundStyle(item.day == days.last?.day ? theme.detail : theme.tint)
                 .accessibilityLabel(item.day.formatted(.dateTime.weekday(.wide).month().day()))
                 .accessibilityValue(durationLabel(item.seconds))
         }

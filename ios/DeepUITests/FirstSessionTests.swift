@@ -375,23 +375,41 @@ final class FirstSessionTests: XCTestCase {
         let updated = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", duration(10500)), object: total)
         XCTAssertEqual(XCTWaiter.wait(for: [updated], timeout: 5), .completed)
         let measures = app.buttons["Session details"]
-        // The subject summary can put this row just below the fold on the SE.
-        // Scroll a short distance so the detail rows stay within reach.
-        for _ in 0..<3 where !measures.exists || !measures.isHittable {
-            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.84, dy: 0.77))
-            let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.84, dy: 0.46))
+        // The added subject rows put Session details just below the fold
+        // on compact screens. A full swipe can skip the entire section.
+        func scrollDetails(towardTop: Bool) {
+            let start: CGFloat = towardTop ? 0.49 : 0.74
+            let end: CGFloat = towardTop ? 0.74 : 0.49
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.84, dy: start))
+            let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.84, dy: end))
             from.press(forDuration: 0.1, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.2)
         }
-        XCTAssertTrue(measures.isHittable)
+        for _ in 0..<4 where !measures.exists || !measures.isHittable {
+            scrollDetails(towardTop: false)
+        }
+        XCTAssertTrue(measures.exists && measures.isHittable)
         measures.tap()
+        XCTAssertEqual(measures.value as? String, "Expanded")
         let target = app.descendants(matching: .any)
             .matching(NSPredicate(format: "label BEGINSWITH %@", "Ran to target")).firstMatch
-        // List materializes off-screen rows as the user scrolls on a compact iPhone.
-        for _ in 0..<3 where !target.exists || !target.isHittable { app.swipeUp() }
-        XCTAssertTrue(target.waitForExistence(timeout: 5))
+        // This row displays a value. Test visibility without requiring a tap target.
+        let viewport = app.frame.insetBy(dx: 0, dy: app.frame.height * 0.16)
+        func targetVisible() -> Bool {
+            guard target.exists else { return false }
+            let frame = target.frame
+            return !frame.isEmpty && viewport.contains(CGPoint(x: frame.midX, y: frame.midY))
+        }
+        for _ in 0..<4 where !targetVisible() {
+            scrollDetails(towardTop: false)
+        }
+        XCTAssertTrue(targetVisible())
         photograph(app, "Session measures and targets")
-        for _ in 0..<3 where !measures.exists || !measures.isHittable { app.swipeDown() }
+        for _ in 0..<4 where !measures.exists || !measures.isHittable {
+            scrollDetails(towardTop: true)
+        }
+        XCTAssertTrue(measures.exists && measures.isHittable)
         measures.tap()
+        XCTAssertEqual(measures.value as? String, "Collapsed")
         let patterns = app.buttons["Focus patterns"]
         if !patterns.isHittable { app.swipeUp() }
         patterns.tap()
@@ -2230,5 +2248,73 @@ final class FocusAnalyticsTests: XCTestCase {
         XCTAssertTrue(last.label.contains("Mood 5/10"), last.label)
         last.tap()
         XCTAssertTrue(app.navigationBars["Session note"].waitForExistence(timeout: 8))
+    }
+}
+
+extension FocusAnalyticsTests {
+    func testPersonalAppearanceAndCharacterStats() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
+        let plan: [[String: Any]] = [
+            ["id": "essay", "title": "Study — Read a chapter", "day": formatter.string(from: Date()), "targetMinutes": 25]
+        ]
+        let entries: [[String: Any]] = (1...12).map { index in
+            let date = Calendar.current.date(byAdding: .day, value: -index, to: Date())!
+            return ["id": "read-\(index)", "task": "Study notes", "subject": index % 3 == 0 ? "Guitar" : "Study",
+                    "startedAt": Int(date.timeIntervalSince1970 * 1000), "durationSeconds": index % 3 == 0 ? 900 : 2100]
+        }
+        let data = try JSONSerialization.data(withJSONObject: ["version": 3, "dailyItems": plan, "sessions": entries] as [String: Any])
+        app.launchEnvironment["DEEP_UI_TEST_JOURNAL"] = UUID().uuidString
+        app.launchEnvironment["DEEP_UI_TEST_BACKUP"] = try XCTUnwrap(String(data: data, encoding: .utf8))
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let appearance = app.buttons["today.appearance"]
+        XCTAssertTrue(appearance.waitForExistence(timeout: 12))
+        appearance.tap()
+        let scene = app.buttons["appearance.scene.Corcoran"]
+        XCTAssertTrue(scene.waitForExistence(timeout: 8))
+        scene.tap()
+        captureScreen("Appearance", in: app)
+        let moss = app.buttons["appearance.color.Moss"]
+        if !moss.isHittable { app.swipeUp() }
+        XCTAssertTrue(moss.isHittable)
+        moss.tap()
+        XCTAssertTrue(moss.isSelected)
+        captureScreen("Accent controls", in: app)
+        app.buttons["appearance.done"].tap()
+        XCTAssertTrue(appearance.waitForExistence(timeout: 8))
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(appearance.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["today.growth"].waitForExistence(timeout: 8))
+        captureScreen("Corcoran Today", in: app)
+        appearance.tap()
+        XCTAssertTrue(scene.waitForExistence(timeout: 8))
+        XCTAssertTrue(scene.isSelected)
+        if !moss.isHittable { app.swipeUp() }
+        XCTAssertTrue(moss.isSelected)
+        app.buttons["Cancel"].tap()
+        let growth = app.buttons["today.growth"]
+        XCTAssertTrue(growth.waitForExistence(timeout: 8))
+        growth.tap()
+        let stat = app.buttons["growth.trait.depth"]
+        XCTAssertTrue(stat.waitForExistence(timeout: 8))
+        if !stat.isHittable { app.swipeUp() }
+        XCTAssertTrue((stat.value as? String)?.contains("Level 2") == true)
+        stat.tap()
+        XCTAssertTrue(app.staticTexts["growth.explanation"].waitForExistence(timeout: 6))
+        captureScreen("Character stats", in: app)
+        app.tabBars.buttons["Today"].tap()
+        if !appearance.waitForExistence(timeout: 2) { app.navigationBars.buttons.element(boundBy: 0).tap() }
+        app.buttons["Add a task"].tap()
+        let start = app.buttons["task.addAndBegin"]
+        XCTAssertTrue(start.waitForExistence(timeout: 8))
+        captureScreen("Corcoran dial", in: app)
+        start.tap()
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 8))
+        captureScreen("Corcoran focus", in: app)
     }
 }

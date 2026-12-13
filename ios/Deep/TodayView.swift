@@ -2,12 +2,15 @@ import EventKit
 import SwiftUI
 
 struct TodayView: View {
+    @Environment(\.deepTheme) private var theme
     @EnvironmentObject private var store: JournalStore
     @EnvironmentObject private var planning: ApplePlanning
     @Environment(\.scenePhase) private var scenePhase
     @Binding var tab: AppTab
     @State private var configuringBlocking = false
     @State private var adding = false
+    @EnvironmentObject private var appearance: AppearanceStore
+    @State private var customizing = false
     @State private var daily: DailyFocus?
     private var focusedToday: Int { daily?.focusedToday ?? 0 }
     @SceneStorage("deep.dismissedPickup") private var dismissedPickup = ""
@@ -85,7 +88,7 @@ struct TodayView: View {
                             } label: {
                                 VStack(alignment: .leading, spacing: 6) {
                                     Label(durationLabel(focusedToday) + " focused today", systemImage: "checkmark.circle.fill")
-                                        .font(.subheadline.weight(.medium)).foregroundStyle(FocusStyle.metal)
+                                        .font(.subheadline.weight(.medium)).foregroundStyle(theme.detail)
                                     Text(first.map { "First tomorrow · " + $0.title } ?? "Plan tomorrow’s first task")
                                         .font(.headline).fixedSize(horizontal: false, vertical: true)
                                     if let first {
@@ -185,8 +188,10 @@ struct TodayView: View {
                 .modifier(TodayRhythmLoader(date: timeline.date, daily: $daily))
                 .task(id: store.journal.calendarEnabled == true ? day : nil) { reloadCalendar() }
                 .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
+                    ToolbarItemGroup(placement: .topBarLeading) {
                         NavigationLink { PlanView { tab = .focus } } label: { Label("Plan", systemImage: "calendar") }
+                        Button("Appearance", systemImage: "paintpalette") { customizing = true }
+                            .accessibilityIdentifier("today.appearance")
                     }
                     ToolbarItemGroup(placement: .topBarTrailing) {
                         Button { configuringBlocking = true } label: { Label("App blocking", systemImage: "shield") }
@@ -213,6 +218,7 @@ struct TodayView: View {
             .onReceive(NotificationCenter.default.publisher(for: .EKEventStoreChanged).receive(on: RunLoop.main)) { _ in
                 if scenePhase == .active { reloadCalendar() }
             }
+            .sheet(isPresented: $customizing) { AppearanceSheet(store: appearance) }
             .sheet(isPresented: $configuringBlocking) { BlockingSettings() }
             .sheet(isPresented: $adding) {
                 AddTaskView(initialTitle: quickTitle, openFocus: { tab = .focus }) { quickTitle = "" }.presentationDragIndicator(.visible)
@@ -227,6 +233,7 @@ struct TodayView: View {
 }
 
 private struct TodayFeature: View {
+    @Environment(\.deepTheme) private var theme
     @EnvironmentObject private var planning: ApplePlanning
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.verticalSizeClass) private var verticalSize
@@ -254,7 +261,7 @@ private struct TodayFeature: View {
             if let subject = heading.subject {
                 Text(subject)
                     .font(.subheadline.weight(.medium))
-                    .foregroundStyle(FocusStyle.sunlight)
+                    .foregroundStyle(theme.highlight)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.bottom, 5)
                     .accessibilityHidden(true)
@@ -267,7 +274,7 @@ private struct TodayFeature: View {
                 .accessibilityIdentifier("today.heading")
             if let live {
                 SessionTiming(focus: live, date: date)
-                    .foregroundStyle(FocusStyle.sunlight).padding(.top, 6)
+                    .foregroundStyle(theme.highlight).padding(.top, 6)
             }
             if let draft {
                 TextField("Task name", text: draft, prompt: Text(typeSize.isAccessibilitySize ? "Optional" : "e.g. Read #Study 25m").foregroundColor(.white.opacity(0.85)))
@@ -304,7 +311,7 @@ private struct TodayFeature: View {
                     .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : nil)
                 }
                 .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large)
-                .tint(FocusStyle.sunlight)
+                .tint(theme.highlight)
                 .foregroundStyle(FocusStyle.night)
                 .environment(\.colorScheme, .dark)
                 .accessibilityLabel(duration.map { "\(buttonTitle), \(spokenMinutes($0))" } ?? actionTitle)
