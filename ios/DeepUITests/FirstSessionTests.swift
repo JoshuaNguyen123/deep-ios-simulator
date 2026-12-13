@@ -2277,6 +2277,7 @@ extension FocusAnalyticsTests {
         let scene = app.buttons["appearance.scene.Corcoran"]
         XCTAssertTrue(scene.waitForExistence(timeout: 8))
         scene.tap()
+        XCTAssertTrue(scene.isSelected)
         captureScreen("Appearance", in: app)
         let moss = app.buttons["appearance.color.Moss"]
         if !moss.isHittable { app.swipeUp() }
@@ -2312,9 +2313,65 @@ extension FocusAnalyticsTests {
         app.buttons["Add a task"].tap()
         let start = app.buttons["task.addAndBegin"]
         XCTAssertTrue(start.waitForExistence(timeout: 8))
+        app.textFields["What will you work on?"].typeText("Read a chapter #Study 25m")
         captureScreen("Corcoran dial", in: app)
         start.tap()
         XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 8))
         captureScreen("Corcoran focus", in: app)
+    }
+
+    func testMuseumGalleryAndRotatingTimer() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["DEEP_UI_TEST_JOURNAL"] = UUID().uuidString
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        let device = XCUIDevice.shared
+        device.orientation = .portrait
+        addTeardownBlock { XCUIDevice.shared.orientation = .portrait }
+        app.launch()
+        let appearance = app.buttons["today.appearance"]
+        XCTAssertTrue(appearance.waitForExistence(timeout: 12))
+        appearance.tap()
+        let gallery = app.buttons["appearance.gallery"]
+        XCTAssertTrue(gallery.waitForExistence(timeout: 8))
+        gallery.tap()
+        let painting = app.buttons["appearance.scene.MoonWatch"]
+        XCTAssertTrue(painting.waitForExistence(timeout: 8))
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 6))
+        captureScreen("Museum collection", in: app)
+        search.tap()
+        search.typeText("Friedrich")
+        XCTAssertFalse(app.buttons["appearance.scene.Corcoran"].exists)
+        XCTAssertTrue(painting.isHittable)
+        painting.tap()
+        XCTAssertTrue(gallery.waitForExistence(timeout: 6))
+        XCTAssertTrue(painting.isSelected)
+        captureScreen("Moon Watch preview", in: app)
+        app.buttons["appearance.done"].tap()
+        XCTAssertTrue(appearance.waitForExistence(timeout: 8))
+        app.buttons["Add a task"].tap()
+        let name = app.textFields["What will you work on?"]
+        XCTAssertTrue(name.waitForExistence(timeout: 8))
+        name.typeText("Read the field notes")
+        app.buttons["task.addAndBegin"].tap()
+        let pause = app.buttons["Pause"]
+        XCTAssertTrue(pause.waitForExistence(timeout: 8))
+        captureScreen("Moon Watch focus", in: app)
+        device.orientation = .landscapeLeft
+        XCTAssertTrue(pause.isHittable)
+        XCTAssertGreaterThan(app.frame.width, app.frame.height)
+        captureScreen("Landscape timer", in: app)
+        pause.tap()
+        let resume = app.buttons["Resume"]
+        XCTAssertTrue(resume.waitForExistence(timeout: 6))
+        let timer = app.descendants(matching: .any)["session.countdown"]
+        let time = timer.value as? String
+        XCTAssertNotNil(time)
+        device.orientation = .portrait
+        XCTAssertTrue(resume.isHittable)
+        XCTAssertEqual(timer.value as? String, time)
+        resume.tap()
+        XCTAssertTrue(pause.waitForExistence(timeout: 6))
     }
 }

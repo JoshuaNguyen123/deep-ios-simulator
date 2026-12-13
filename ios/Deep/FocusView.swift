@@ -189,12 +189,52 @@ private struct SessionTimer: View {
         let remaining = focus.remaining(at: date)
         let seconds = Int(ceil(remaining))
         let progress = focus.completedFraction(at: date)
-        let scenery = showHorizon && verticalSize != .compact
+        let wide = verticalSize == .compact
+        let scenery = showHorizon && !wide
         let hasFooter = blocking.reading?.segment != nil || blocking.checkingAccess || blocking.problem != nil || blocking.armedFocus == focus
         GeometryReader { viewport in
-            timerLayout(seconds: seconds, progress: progress, size: viewport.size, scenery: scenery)
+            if wide && !typeSize.isAccessibilitySize && viewport.size.height > 205 {
+                deskClock(seconds: seconds, progress: progress, size: viewport.size)
+            } else {
+                timerLayout(seconds: seconds, progress: progress, size: viewport.size, scenery: scenery)
+            }
+        }
+        .background {
+            if showHorizon {
+                TimerSky(wide: wide, paused: paused)
+                    .ignoresSafeArea(.container, edges: hasFooter ? [.top, .horizontal] : .all)
+            }
         }
         .ignoresSafeArea(.container, edges: scenery && !hasFooter ? .bottom : [])
+        .toolbarBackground(.hidden, for: .navigationBar)
+    }
+
+    // Rotate the same running session. Only its layout changes.
+    private func deskClock(seconds: Int, progress: Double, size: CGSize) -> some View {
+        let width = showHorizon ? size.width * 0.57 : size.width * 0.75
+        let diameter = min(width * 0.68, max(90, size.height - 164))
+        let digitSize = min(width * 0.32, size.height * (showClockFace ? 0.16 : 0.39))
+        return HStack(spacing: 0) {
+            if !showHorizon { Spacer() }
+            VStack(spacing: 8) {
+                Spacer(minLength: 0)
+                Text(focus.title)
+                    .font(.system(.title3, design: .serif, weight: .medium))
+                    .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.75)
+                    .accessibilityAddTraits(.isHeader)
+                countdown(seconds: seconds, progress: progress, diameter: diameter, size: digitSize)
+                SessionTiming(focus: focus, date: date)
+                    .foregroundStyle(FocusStyle.supportingText)
+                if !showClockFace && size.height > 280 { pickupButton }
+                Spacer(minLength: 0)
+                HorizonAction(paused: paused, overRidge: false, toggle: toggle)
+                    .padding(.bottom, 10)
+            }
+            .padding(.horizontal, 12)
+            .frame(width: width)
+            Spacer(minLength: 0)
+        }
+        .frame(width: size.width, height: size.height)
     }
 
     private func horizon(progress: Double) -> some View {
@@ -364,6 +404,50 @@ struct SessionTiming: View {
     }
 }
 
+/// Diffuse the selected image behind the digits. A system-colored veil
+/// preserves text contrast even when the user picks a very bright photo.
+private struct TimerSky: View {
+    @Environment(\.deepTheme) private var theme
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    let wide: Bool
+    let paused: Bool
+
+    var body: some View {
+        GeometryReader { proxy in
+            let size = proxy.size
+            let base = Color(uiColor: .systemBackground)
+            let wash = contrast == .increased ? 0.14 : (scheme == .dark ? 0.26 : 0.32)
+            ZStack(alignment: .trailing) {
+                base
+                theme.backdrop.resizable().scaledToFill()
+                    .frame(width: size.width, height: size.height)
+                    .scaleEffect(1.22)
+                    .saturation(paused ? 0.22 : 1.45)
+                    .blur(radius: 46, opaque: true)
+                    .opacity(wash)
+                    .overlay(LinearGradient(colors: [base.opacity(0.22), base.opacity(0.42), .clear],
+                                            startPoint: .top, endPoint: .bottom))
+                if wide {
+                    theme.backdrop.resizable().scaledToFill()
+                        .scaleEffect(theme.scene.work != nil ? 1.05 : 1)
+                        .frame(width: size.width * 0.54, height: size.height)
+                        .clipped()
+                        .saturation(paused ? 0.22 : 1)
+                        .overlay(Color.black.opacity(scheme == .dark ? 0.24 : 0))
+                        .overlay(LinearGradient(colors: [base.opacity(0.85), .clear],
+                                                startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.27)))
+                        .mask(LinearGradient(stops: [
+                            .init(color: .clear, location: 0.14), .init(color: .black, location: 0.57)
+                        ], startPoint: .leading, endPoint: .trailing))
+                }
+            }
+            .clipped()
+        }
+        .allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
 /// The sun follows elapsed focus, including pauses, relaunches and extensions.
 /// The session's existing timeline is the only clock.
 private struct FocusHorizon: View {
@@ -377,17 +461,12 @@ private struct FocusHorizon: View {
             let size = proxy.size
             let dark = scheme == .dark
             ZStack(alignment: .bottom) {
-                LinearGradient(stops: [
-                    .init(color: Color(uiColor: .systemBackground), location: 0),
-                    .init(color: dark ? Color(white: 0.17) : Color(white: 0.94), location: 0.25),
-                    .init(color: paused ? Color(white: 0.56) : FocusStyle.mist, location: 0.54)
-                ], startPoint: .top, endPoint: .bottom)
                 RidgeLight(part: part, paused: paused)
-                    .frame(width: size.width, height: size.height * 0.72)
+                    .frame(width: size.width, height: size.height * 0.88)
                     .overlay(FocusStyle.night.opacity(dark ? 0.36 : 0))
                     .mask(LinearGradient(stops: [
                         .init(color: .clear, location: 0),
-                        .init(color: .black, location: 0.19)
+                        .init(color: .black, location: 0.39)
                     ], startPoint: .top, endPoint: .bottom))
                 SunPath(progress: CGFloat(progress), paused: paused, dark: dark)
             }

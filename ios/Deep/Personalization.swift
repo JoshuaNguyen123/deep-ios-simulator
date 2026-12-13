@@ -2,40 +2,65 @@ import SwiftUI
 import PhotosUI
 import ImageIO
 
-enum FocusScene: String, CaseIterable, Codable {
-    case ridge = "BlueHour"
-    case corcoran = "Corcoran"
-    case yosemite = "Yosemite"
-    case matterhorn = "Matterhorn"
-    case photo = "Photo"
+struct FocusScene: Hashable, Decodable {
+    let rawValue: String
+    let title: String
+    let aspect: CGFloat
+    let crop: CGFloat
+    var artist: String? = nil
+    var category: String? = nil
+    var work: String? = nil
 
-    var title: String {
-        switch self {
-        case .ridge: return "Blue Hour"
-        case .corcoran: return "Mount Corcoran"
-        case .yosemite: return "Yosemite"
-        case .matterhorn: return "Matterhorn"
-        case .photo: return "My photo"
-        }
+    private var original: URL? {
+        guard work != nil else { return nil }
+        return Bundle.main.url(forResource: rawValue, withExtension: "jpg", subdirectory: "Landscapes")
     }
 
-    var crop: CGFloat {
-        switch self {
-        case .ridge: return 0.36
-        case .corcoran, .yosemite: return 0.06
-        case .matterhorn: return 0.18
-        case .photo: return 0.5
-        }
+    private static let images: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.totalCostLimit = 24 * 1024 * 1024
+        return cache
+    }()
+
+    // The grid decodes only visible thumbnails, never the full catalogue.
+    func image(thumbnail: Bool = false) -> UIImage? {
+        guard let url = original else { return UIImage(named: rawValue) }
+        let key = (rawValue + (thumbnail ? ".small" : "")) as NSString
+        if let cached = Self.images.object(forKey: key) { return cached }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: thumbnail ? 480 : 1600
+        ]
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        let result = UIImage(cgImage: cg)
+        Self.images.setObject(result, forKey: key, cost: cg.bytesPerRow * cg.height)
+        return result
     }
 
-    var aspect: CGFloat {
-        switch self {
-        case .ridge: return 1.50
-        case .corcoran: return 1280.0 / 804
-        case .yosemite: return 1280.0 / 851
-        case .matterhorn: return 1280.0 / 1751
-        case .photo: return 1
-        }
+    static let ridge = FocusScene(rawValue: "BlueHour", title: "Blue Hour", aspect: 1.5, crop: 0.36, category: "Mountains")
+    static let photo = FocusScene(rawValue: "Photo", title: "My photo", aspect: 1, crop: 0.5)
+
+    // Keep stable asset keys for previously saved choices. Crop is the fraction
+    // of excess height to remove above the subject in a shallow landscape.
+    static let gallery: [FocusScene] = [
+        .ridge,
+        FocusScene(rawValue: "Corcoran", title: "Mount Corcoran", aspect: 1280.0 / 804, crop: 0.06, artist: "Albert Bierstadt", category: "Mountains"),
+        FocusScene(rawValue: "Yosemite", title: "Yosemite", aspect: 1280.0 / 851, crop: 0.06, artist: "Albert Bierstadt", category: "Countryside"),
+        FocusScene(rawValue: "Matterhorn", title: "Matterhorn", aspect: 1280.0 / 1751, crop: 0.18, artist: "Albert Bierstadt", category: "Mountains"),
+    ] + museum
+
+    private static let museum: [FocusScene] = {
+        guard let url = Bundle.main.url(forResource: "Catalog", withExtension: "json", subdirectory: "Landscapes"),
+              let data = try? Data(contentsOf: url),
+              let entries = try? JSONDecoder().decode([FocusScene].self, from: data) else { return [] }
+        return entries
+    }()
+
+    static func restored(_ key: String?) -> FocusScene {
+        if key == photo.rawValue { return photo }
+        return gallery.first { $0.rawValue == key } ?? ridge
     }
 }
 
@@ -64,7 +89,8 @@ struct DeepTheme {
 
     var backdrop: Image {
         if scene == .photo, let photo { return Image(uiImage: photo) }
-        return Image(decorative: scene == .photo ? FocusScene.ridge.rawValue : scene.rawValue)
+        if let artwork = scene.image() { return Image(uiImage: artwork) }
+        return Image(decorative: FocusScene.ridge.rawValue)
     }
 
     var aspect: CGFloat {
@@ -101,7 +127,7 @@ final class AppearanceStore: ObservableObject {
         let directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         url = directory.appendingPathComponent(identifier + ".jpg")
         let prefs = UserDefaults.standard
-        var scene = FocusScene(rawValue: prefs.string(forKey: key) ?? "") ?? .ridge
+        var scene = FocusScene.restored(prefs.string(forKey: key))
         let photo = scene == .photo ? UIImage(contentsOfFile: url.path) : nil
         if scene == .photo && photo == nil { scene = .ridge }
         current = DeepTheme(scene: scene, color: prefs.object(forKey: key + ".accent") as? Int, photo: photo)
@@ -156,6 +182,51 @@ struct AppearanceSheet: View {
     @State private var imported: Data?
     @State private var loading = false
     @State private var message: String?
+    @State private var browsing = false
+    @State private var search = ""
+    @State private var collection = "All"
+
+    private var filtered: [FocusScene] {
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        let ordered = Array(FocusScene.gallery.dropFirst(4)) + Array(FocusScene.gallery.prefix(4))
+        return ordered.filter { scene in
+            (collection == "All" || scene.category == collection) &&
+                (query.isEmpty || [scene.title, scene.artist ?? "", scene.work ?? ""]
+                    .contains { $0.localizedStandardContains(query) })
+        }
+    }
+
+    private var galleryView: some View {
+        let results = filtered
+        let groups = Set(FocusScene.gallery.compactMap(\.category))
+        let categories = ["All"] + (groups.contains("Montana") ? ["Montana"] : []) + groups.subtracting(["Montana"]).sorted()
+        return ScrollView {
+            ScrollView(.horizontal) {
+                HStack(spacing: 8) {
+                    ForEach(categories, id: \.self) { name in
+                        Button(name) { collection = name }
+                            .font(.subheadline.weight(.medium))
+                            .padding(.horizontal, 14).padding(.vertical, 8)
+                            .foregroundStyle(collection == name ? FocusStyle.night : Color.primary)
+                            .background(collection == name ? draft.highlight : Color.secondary.opacity(0.12), in: Capsule())
+                            .frame(minHeight: 44)
+                            .accessibilityAddTraits(collection == name ? .isSelected : [])
+                    }
+                }
+                .padding(.horizontal, 20)
+            }
+            .scrollIndicators(.hidden)
+            if results.isEmpty {
+                ContentUnavailableView.search(text: search)
+            } else {
+                landscapeGrid(results, expanded: true).padding(.horizontal, 20).padding(.vertical, 10)
+            }
+        }
+        .scrollDismissesKeyboard(.immediately)
+        .navigationTitle("Landscapes")
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Title or artist")
+    }
 
     private let accents: [(name: String, value: Int?)] = [
         ("Sunlight", nil), ("Moss", 0x77A689), ("Lake", 0x6994B5),
@@ -172,12 +243,23 @@ struct AppearanceSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     preview
-                    Text("Landscape").font(.headline)
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12),
-                                             count: typeSize.isAccessibilitySize ? 1 : 2), spacing: 12) {
-                        ForEach(FocusScene.allCases.filter { $0 != .photo }, id: \.self) { scene in
-                            landscape(scene)
+                    VStack(spacing: 8) {
+                        HStack {
+                            Text("Landscape").font(.headline)
+                            Spacer()
+                            Button {
+                                search = ""
+                                collection = "All"
+                                browsing = true
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Text("See all \(FocusScene.gallery.count)")
+                                    Image(systemName: "chevron.right").font(.caption.bold())
+                                }.font(.subheadline).frame(minHeight: 44)
+                            }
+                            .accessibilityIdentifier("appearance.gallery")
                         }
+                        landscapeGrid(quickChoices, expanded: false)
                     }
                     photoChoice
                     Divider()
@@ -194,6 +276,7 @@ struct AppearanceSheet: View {
                 .padding(.horizontal, 20).padding(.vertical, 12)
             }
             .navigationTitle("Appearance").navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(isPresented: $browsing) { galleryView }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
@@ -235,15 +318,37 @@ struct AppearanceSheet: View {
         .accessibilityIdentifier("appearance.preview")
     }
 
-    private func landscape(_ scene: FocusScene) -> some View {
+    private var quickChoices: [FocusScene] {
+        let original = FocusScene.gallery.prefix(4)
+        if draft.scene == .photo || original.contains(draft.scene) { return Array(original) }
+        return [draft.scene] + Array(original.prefix(3))
+    }
+
+    private func landscapeGrid(_ scenes: [FocusScene], expanded: Bool) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top),
+                                 count: typeSize.isAccessibilitySize ? 1 : 2), spacing: expanded ? 18 : 12) {
+            ForEach(scenes, id: \.self) { scene in
+                VStack(alignment: .leading, spacing: 5) {
+                    landscape(scene, expanded: expanded)
+                    if expanded {
+                        Text(scene.artist ?? "Deep").font(.caption).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+        }
+    }
+
+    private func landscape(_ scene: FocusScene, expanded: Bool) -> some View {
         let selected = draft.scene == scene
         return Button {
             picker = nil
             draft.scene = scene
+            if expanded { browsing = false }
         } label: {
-            Color.clear.frame(height: 82)
+            Color.clear.frame(height: typeSize.isAccessibilitySize ? 175 : (expanded ? 112 : 82))
                 .overlay {
-                    Image(decorative: scene.rawValue).resizable().scaledToFill()
+                    SceneThumbnail(scene: scene).scaleEffect(scene.work != nil ? 1.05 : 1).allowsHitTesting(false)
                 }
                 .clipped()
                 .overlay(LinearGradient(colors: [.clear, .black.opacity(0.76)], startPoint: .center, endPoint: .bottom))
@@ -262,6 +367,8 @@ struct AppearanceSheet: View {
                     RoundedRectangle(cornerRadius: 15, style: .continuous)
                         .strokeBorder(selected ? draft.ink : .clear, lineWidth: 2)
                 }
+                // A tall painting scaled to fill must not steal a tap from another row.
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(scene.title)
@@ -337,6 +444,23 @@ struct AppearanceSheet: View {
             draft.scene = .photo
         } catch {
             if !Task.isCancelled { message = "This photo couldn’t load. Try a different image." }
+        }
+    }
+}
+
+private struct SceneThumbnail: View {
+    let scene: FocusScene
+    @State private var image: UIImage?
+
+    var body: some View {
+        ZStack {
+            FocusStyle.night
+            if let image { Image(uiImage: image).resizable().scaledToFill() }
+        }
+        .task(id: scene.rawValue) {
+            let selected = scene
+            let next = await Task.detached(priority: .userInitiated) { selected.image(thumbnail: true) }.value
+            if !Task.isCancelled { image = next }
         }
     }
 }

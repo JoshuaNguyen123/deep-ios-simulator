@@ -125,6 +125,7 @@ struct RidgeLight: View {
             let excess = max(0, box.size.width / theme.aspect - box.size.height)
             let crop = !panorama && theme.scene == .ridge ? CGFloat.zero : theme.scene.crop
             theme.backdrop.resizable().scaledToFill()
+                .scaleEffect(theme.scene.work != nil ? 1.05 : 1)
                 .offset(y: -excess * crop)
                 .frame(width: box.size.width, height: box.size.height, alignment: .top)
                 .clipped()

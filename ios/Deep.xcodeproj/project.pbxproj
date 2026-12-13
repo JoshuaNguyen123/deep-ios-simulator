@@ -68,6 +68,7 @@
 			isa = PBXBuildFile;
 			fileRef = 8A341B798D7D591B01B42805;
 		};
+		3AFF81396BB450F3A4CF0522 /* Landscapes in Resources */ = { isa = PBXBuildFile; fileRef = 32AE62D5270283D9D1BD7B4B; };
 		6752785EED0E38686FB0DD85 /* appDeep/Assets.xcassets */ = {
 			isa = PBXBuildFile;
 			fileRef = 7D9AC54C02EDA6954CA2325E;
@@ -251,6 +252,7 @@
 		F8AFC616D9A040E5818B596B /* TaskPace.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskPace.swift; sourceTree = "<group>"; };
 		A78481B1F53D4C79AC9985F1 /* PickupWidgetState.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PickupWidgetState.swift; sourceTree = "<group>"; };
 		9079919D3338480B9BB5EE89 /* PickupWidget.entitlements */ = { isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = PickupWidget.entitlements; sourceTree = "<group>"; };
+		32AE62D5270283D9D1BD7B4B /* Landscapes */ = { isa = PBXFileReference; lastKnownFileType = folder; path = Landscapes; sourceTree = "<group>"; };
 		7D9AC54C02EDA6954CA2325E /* Deep/Assets.xcassets */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = folder.assetcatalog;
@@ -486,6 +488,7 @@
 			children = (
 				000085013A02852372159CB9,
 				7D9AC54C02EDA6954CA2325E,
+				32AE62D5270283D9D1BD7B4B,
 				AB81C55CD338A15281E556BA,
 				97213161EED9BE8DF3897D8F,
 				60CC4688B57742E1FCC4A3C0,
@@ -747,6 +750,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				6752785EED0E38686FB0DD85,
+				3AFF81396BB450F3A4CF0522,
 				038F9FF8AD532C1702CE696D,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

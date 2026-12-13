@@ -69,8 +69,9 @@ jobs:
             -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" \
             -parallel-testing-enabled NO -only-testing:DeepUITests/FocusAnalyticsTests/testPersonalAppearanceAndCharacterStats \
             -only-testing:DeepUITests/FocusAnalyticsTests/testDailySummaryLevelsAndChallenges \
+            -only-testing:DeepUITests/FocusAnalyticsTests/testMuseumGalleryAndRotatingTimer \
             -resultBundlePath "$RUNNER_TEMP/Preview.xcresult" 2>&1 | tee "$RUNNER_TEMP/preview.log"
-          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Preview.xcresult" | jq -e '.passedTests == 2 and .failedTests == 0'
+          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Preview.xcresult" | jq -e '.passedTests == 3 and .failedTests == 0'
       - name: Export native screens
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: xcrun xcresulttool export attachments --path "$RUNNER_TEMP/Preview.xcresult" --output-path "$RUNNER_TEMP/Screens"
