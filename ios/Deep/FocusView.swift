@@ -673,6 +673,7 @@ struct SessionNoteDraft: DynamicProperty {
 
     static func discard(sessionID: String) {
         UserDefaults.standard.removeObject(forKey: key(sessionID))
+        UserDefaults.standard.removeObject(forKey: key("reflection." + sessionID))
     }
 }
 
@@ -722,7 +723,9 @@ private struct ReviewSession: View {
     let focus: ActiveFocus
     @Binding var tab: AppTab
     @SessionNoteDraft private var note: String
+    @SessionNoteDraft private var reflection: String
     @FocusState private var writingNote: Bool
+    @FocusState private var reflecting: Bool
     @State private var mood: Int?
     @State private var wantsPickupReminder = false
     @State private var firstTomorrow = false
@@ -740,6 +743,7 @@ private struct ReviewSession: View {
         self.focus = focus
         _tab = tab
         _note = SessionNoteDraft(sessionID: focus.id)
+        _reflection = SessionNoteDraft(sessionID: "reflection." + focus.id)
     }
 
     var body: some View {
@@ -760,6 +764,15 @@ private struct ReviewSession: View {
                 }
             }
             Section {
+                TextField("How did it go? (optional)", text: $reflection, axis: .vertical)
+                    .lineLimit(1...5)
+                    .focused($reflecting)
+                    .frame(minHeight: 44, alignment: .leading)
+                    .accessibilityIdentifier("review.reflection")
+                    .accessibilityHint("Saved in History, separate from your next step")
+                MoodPicker(rating: $mood)
+            }
+            Section {
                 if remaining > 0 { Text(remaining == 1 ? "1 step remaining" : "\(remaining) steps remaining").foregroundStyle(FocusStyle.supportingText) }
                 TextField("Where to pick up next", text: $note,
                           prompt: Text("Where to pick up next").foregroundColor(FocusStyle.supportingText), axis: .vertical)
@@ -769,7 +782,6 @@ private struct ReviewSession: View {
                     .contentShape(Rectangle())
                     .simultaneousGesture(TapGesture().onEnded { writingNote = true })
                     .accessibilityIdentifier("review.nextStep")
-                MoodPicker(rating: $mood)
                 Toggle("Make this first tomorrow", isOn: $firstTomorrow)
                     .accessibilityIdentifier("review.firstTomorrow")
                     .accessibilityHint("Save to move this task to the top of tomorrow’s plan")
@@ -805,12 +817,13 @@ private struct ReviewSession: View {
             }
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
-                Button("Done") { writingNote = false }
+                Button("Done") { writingNote = false; reflecting = false }
                     .accessibilityLabel("Done editing note")
             }
         }
         .onAppear {
             _note.preservePreviousDraft()
+            _reflection.preservePreviousDraft()
             withAnimation(reduceMotion ? nil : .spring(duration: 0.55, bounce: 0.24)) { arrived = true }
         }
         .sensoryFeedback(.success, trigger: arrived) { _, value in value }
@@ -843,7 +856,8 @@ private struct ReviewSession: View {
         guard !requestingReminder else { return }
         func commit(pickupAt: Date? = nil) -> Bool {
             guard store.journal.active?.id == focus.id,
-                  store.change({ $0.save(sessionID: focus.id, note: note, markDone: markDone, pickupAt: pickupAt, mood: mood, firstTomorrow: firstTomorrow, at: .now) }),
+                  store.change({ $0.save(sessionID: focus.id, note: note, markDone: markDone, pickupAt: pickupAt,
+                                         mood: mood, firstTomorrow: firstTomorrow, reflection: reflection, at: .now) }),
                   store.journal.active == nil else { return false }
             tab = .today
             return true

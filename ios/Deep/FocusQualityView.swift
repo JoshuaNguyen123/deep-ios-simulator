@@ -4,12 +4,15 @@ import SwiftUI
 struct MoodPicker: View {
     @Binding var rating: Int?
     var original: Int? = nil
+    @AppStorage("deep.moodWords") private var useWords = false
+    private let words = ["Very low", "Low", "Difficult", "Uneasy", "Okay",
+                         "Steady", "Good", "Very good", "Great", "Excellent"]
 
     var body: some View {
         Picker("Mood", selection: $rating) {
             Text(original.map { "Desktop · \($0)/10" } ?? "Unrated").tag(nil as Int?)
             ForEach(1...10, id: \.self) { value in
-                Text("\(value)/10").tag(Optional(value))
+                Text(useWords ? words[value - 1] : "\(value)/10").tag(Optional(value))
             }
         }
         .pickerStyle(.menu)
@@ -250,6 +253,7 @@ struct MoodTrendView: View {
     let calendar: Calendar
     let openFocus: () -> Void
     @State private var selection: Date?
+    @AppStorage("deep.moodWords") private var useWords = false
 
     var body: some View {
         List {
@@ -305,6 +309,22 @@ struct MoodTrendView: View {
         }
         .tint(FocusStyle.metal)
         .navigationTitle("Mood trend")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Picker("Mood input", selection: $useWords) {
+                        Text("Numbers (1–10)").tag(false)
+                        Text("Words").tag(true)
+                    }
+                    Text("Both use the same 10-point scale in Insights.")
+                } label: {
+                    Text(useWords ? "Words" : "1–10").font(.subheadline.weight(.medium))
+                }
+                .accessibilityLabel("Mood input")
+                .accessibilityValue(useWords ? "Words" : "Numbers")
+                .accessibilityIdentifier("insights.moodInput")
+            }
+        }
         .navigationBarTitleDisplayMode(.inline)
     }
 

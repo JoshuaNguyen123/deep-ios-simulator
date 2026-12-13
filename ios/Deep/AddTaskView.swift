@@ -61,9 +61,6 @@ struct AddTaskView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel", systemImage: "xmark") { dismiss() }.labelStyle(.iconOnly)
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Add") { add() }.disabled(!canAdd)
-                }
                 if field == .steps {
                     ToolbarItemGroup(placement: .keyboard) {
                         Spacer()
@@ -126,19 +123,36 @@ struct AddTaskView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if canBegin {
-                Button { add(start: true) } label: {
-                    Label(draft.title.isEmpty ? "Free focus" : "Add & begin", systemImage: "play.fill")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity, minHeight: 44)
+            let layout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 10))
+            layout {
+                if !canBegin || !draft.title.isEmpty {
+                    Button { add() } label: {
+                        Text("Add")
+                            .font(.headline)
+                            .frame(minWidth: 64, maxWidth: canBegin && !typeSize.isAccessibilitySize ? 76 : .infinity,
+                                   minHeight: 44)
+                    }
+                    .buttonStyle(.bordered).buttonBorderShape(.capsule)
+                    .disabled(!canAdd)
+                    .accessibilityIdentifier("task.add")
+                    .accessibilityHint("Save the task without starting a timer")
                 }
-                .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
-                .tint(theme.highlight).foregroundStyle(FocusStyle.night)
-                .disabled(focusName == nil)
-                .padding(.horizontal, 20).padding(.vertical, 8)
-                .background(paper)
-                .accessibilityIdentifier("task.addAndBegin")
+                if canBegin {
+                    Button { add(start: true) } label: {
+                        Label(draft.title.isEmpty ? "Free focus" : "Add & begin", systemImage: "play.fill")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+                    .tint(theme.highlight).foregroundStyle(FocusStyle.night)
+                    .disabled(focusName == nil)
+                    .accessibilityIdentifier("task.addAndBegin")
+                    .accessibilityHint("Start a \(minutes) minute focus session")
+                }
             }
+            .padding(.horizontal, 20).padding(.vertical, 8)
+            .background(paper)
         }
     }
 

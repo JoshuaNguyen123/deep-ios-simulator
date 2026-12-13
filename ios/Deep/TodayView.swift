@@ -195,7 +195,13 @@ struct TodayView: View {
                     }
                     ToolbarItemGroup(placement: .topBarTrailing) {
                         Button { configuringBlocking = true } label: { Label("App blocking", systemImage: "shield") }
-                        Button { adding = true } label: { Label("Add a task", systemImage: "plus") }
+                        Button { adding = true } label: {
+                            Label("Add a task", systemImage: "plus")
+                                .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                        }
+                        .keyboardShortcut("n", modifiers: .command)
+                        .accessibilityInputLabels(["Add a task", "New task", "Add task"])
+                        .accessibilityHint("Type a task and press Go to begin, or tap Add to save it")
                     }
                 }
             }

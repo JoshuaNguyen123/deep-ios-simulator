@@ -10,6 +10,7 @@ struct FocusScene: Hashable, Decodable {
     var artist: String? = nil
     var category: String? = nil
     var work: String? = nil
+    var stereograph: Bool? = nil
 
     private var original: URL? {
         guard work != nil else { return nil }
@@ -30,11 +31,22 @@ struct FocusScene: Hashable, Decodable {
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: thumbnail ? 480 : 1600
+            kCGImageSourceThumbnailMaxPixelSize: thumbnail && stereograph != true ? 480 : 1600
         ]
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
-        let result = UIImage(cgImage: cg)
+        // Historical survey plates contain two adjacent camera views.
+        // Frame the left view, excluding the rounded edges of the mount.
+        let frame: CGImage
+        if stereograph == true {
+            let w = CGFloat(cg.width), h = CGFloat(cg.height)
+            let rect = CGRect(x: 0.035 * w, y: 0.13 * h, width: 0.425 * w, height: 0.8 * h)
+            guard let left = cg.cropping(to: rect) else { return nil }
+            frame = left
+        } else {
+            frame = cg
+        }
+        let result = UIImage(cgImage: frame)
         Self.images.setObject(result, forKey: key, cost: cg.bytesPerRow * cg.height)
         return result
     }
@@ -199,7 +211,8 @@ struct AppearanceSheet: View {
     private var galleryView: some View {
         let results = filtered
         let groups = Set(FocusScene.gallery.compactMap(\.category))
-        let categories = ["All"] + (groups.contains("Montana") ? ["Montana"] : []) + groups.subtracting(["Montana"]).sorted()
+        let featured = ["Historic Montana", "Montana"].filter { groups.contains($0) }
+        let categories = ["All"] + featured + groups.subtracting(featured).sorted()
         return ScrollView {
             ScrollView(.horizontal) {
                 HStack(spacing: 8) {

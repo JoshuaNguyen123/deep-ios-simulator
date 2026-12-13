@@ -67,7 +67,7 @@ final class FirstSessionTests: XCTestCase {
             steps.tap()
             steps.typeText(step)
         }
-        app.navigationBars["New task"].buttons["Add"].tap()
+        app.buttons["task.add"].tap()
     }
 
     private func beginButton(in app: XCUIApplication) -> XCUIElement {
@@ -342,6 +342,7 @@ final class FirstSessionTests: XCTestCase {
         """
         let app = launch(backup: backup)
         app.tabBars.buttons["History"].tap()
+        XCTAssertTrue(app.buttons["history.insights"].waitForExistence(timeout: 20))
         app.buttons["history.insights"].tap()
         let total = app.descendants(matching: .any).matching(identifier: "insights.total").firstMatch
         XCTAssertTrue(total.waitForExistence(timeout: 8))
@@ -1677,9 +1678,11 @@ final class FocusAnalyticsTests: XCTestCase {
         if !link.isHittable { app.swipeUp() }
         link.tap()
         let study = app.descendants(matching: .any).matching(identifier: "growth.subject.study").firstMatch
-        XCTAssertTrue(study.waitForExistence(timeout: 8))
+        let total = app.staticTexts["growth.total"]
+        XCTAssertTrue(total.waitForExistence(timeout: 20))
         captureScreen("My growth", in: app)
-        if !study.isHittable { app.swipeUp() }
+        if !study.exists || !study.isHittable { app.swipeUp() }
+        XCTAssertTrue(study.waitForExistence(timeout: 12))
         study.tap()
         captureScreen("Study sessions", in: app)
         let badge = app.descendants(matching: .any).matching(identifier: "growth.badge.dedicated").firstMatch
@@ -1692,7 +1695,9 @@ final class FocusAnalyticsTests: XCTestCase {
         XCTAssertTrue(insights.waitForExistence(timeout: 8))
         if !insights.isHittable { app.swipeUp() }
         insights.tap()
-        XCTAssertTrue(study.waitForExistence(timeout: 8))
+        XCTAssertTrue(total.waitForExistence(timeout: 20))
+        if !study.exists { app.swipeUp() }
+        XCTAssertTrue(study.waitForExistence(timeout: 12))
     }
 
     func testSubjectChartSelectionAndPalettes() throws {
@@ -1796,7 +1801,7 @@ final class FocusAnalyticsTests: XCTestCase {
         guitar.tap()
         XCTAssertTrue(subjects.waitForExistence(timeout: 6))
         XCTAssertTrue(subjects.label.contains("Guitar"))
-        app.navigationBars["New task"].buttons["Add"].tap()
+        app.buttons["task.add"].tap()
         let heading = app.staticTexts["today.heading"]
         XCTAssertTrue(heading.waitForExistence(timeout: 8))
         XCTAssertEqual(heading.label, "Guitar — Practice scales")
@@ -2252,6 +2257,44 @@ final class FocusAnalyticsTests: XCTestCase {
 }
 
 extension FocusAnalyticsTests {
+    func testNewTaskAndSessionReflection() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["DEEP_UI_TEST_JOURNAL"] = UUID().uuidString
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        app.buttons["Add a task"].tap()
+        let title = app.textFields["What will you work on?"]
+        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        title.typeText("Practice scales #Guitar 15m")
+        let start = app.buttons["task.addAndBegin"]
+        XCTAssertTrue(app.buttons["task.add"].isHittable && start.isHittable)
+        captureScreen("Quick entry", in: app)
+        start.tap()
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 12))
+        app.buttons["Session options"].tap()
+        app.buttons["Finish session"].tap()
+        let reflection = app.descendants(matching: .any)["review.reflection"]
+        XCTAssertTrue(reflection.waitForExistence(timeout: 12))
+        reflection.tap()
+        reflection.typeText("Slowing down helped.")
+        app.buttons["Done editing note"].tap()
+        captureScreen("Reflection", in: app)
+        let finish = app.buttons["Finish task"]
+        if !finish.isHittable { app.swipeUp() }
+        finish.tap()
+        XCTAssertTrue(app.buttons["Add a task"].waitForExistence(timeout: 10))
+        app.tabBars.buttons["History"].tap()
+        let row = app.buttons.matching(identifier: "history.entry").firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 20))
+        if !row.isHittable { app.swipeUp() }
+        row.tap()
+        let saved = app.descendants(matching: .any)["history.reflection"]
+        XCTAssertTrue(saved.waitForExistence(timeout: 10))
+        XCTAssertEqual(saved.value as? String, "Slowing down helped.")
+        captureScreen("Reflection in History", in: app)
+    }
+
     func testPersonalAppearanceAndCharacterStats() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -2340,6 +2383,12 @@ extension FocusAnalyticsTests {
         let search = app.searchFields.firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 6))
         captureScreen("Museum collection", in: app)
+        let historic = app.buttons["Historic Montana"]
+        XCTAssertTrue(historic.waitForExistence(timeout: 6))
+        historic.tap()
+        XCTAssertTrue(app.buttons["appearance.scene.SunRiver"].waitForExistence(timeout: 10))
+        captureScreen("Historic Montana", in: app)
+        app.buttons["All"].tap()
         search.tap()
         search.typeText("Friedrich")
         XCTAssertFalse(app.buttons["appearance.scene.Corcoran"].exists)

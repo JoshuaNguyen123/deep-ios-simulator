@@ -135,6 +135,9 @@ struct FocusEntry: Codable, Identifiable, Equatable {
     var runs: [FocusRun]? = nil
     var desktopContext: DesktopSessionContext? = nil
     var localMood: Int? = nil
+    // A reflection belongs to History. Only the pickup note can appear
+    // on Today, in a notification or on the next timer.
+    var reflection: String? = nil
     // nil means unmeasured. Zero means Screen Time reported no full minute.
     var offTaskMinutes: Int? = nil
 
@@ -527,13 +530,21 @@ struct Journal: Codable, Equatable {
         sessions[index].localMood = rating
     }
 
+    mutating func updateReflection(id: String, text: String) {
+        guard let index = sessions.firstIndex(where: { $0.id == id }) else { return }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        sessions[index].reflection = trimmed.isEmpty ? nil : trimmed
+    }
+
     func matchingSessions(query: String, notesOnly: Bool) -> [FocusEntry] {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty || notesOnly else { return sessions }
         return sessions.filter { entry in
             let note = (entry.note ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            return (!notesOnly || !note.isEmpty) &&
+            let reflection = entry.reflection ?? ""
+            return (!notesOnly || !note.isEmpty || !reflection.isEmpty) &&
                 (text.isEmpty || entry.title.localizedCaseInsensitiveContains(text) || note.localizedCaseInsensitiveContains(text) ||
+                 reflection.localizedCaseInsensitiveContains(text) ||
                  entry.subject?.localizedCaseInsensitiveContains(text) == true)
         }
     }
@@ -566,9 +577,11 @@ struct Journal: Codable, Equatable {
     mutating func finish(at now: Date) { active?.finish(at: now) }
 
     mutating func save(sessionID: String, note: String, markDone: Bool, pickupAt: Date? = nil,
-                       mood: Int? = nil, firstTomorrow: Bool = false, at now: Date) {
+                       mood: Int? = nil, firstTomorrow: Bool = false, reflection: String = "", at now: Date) {
         guard let focus = active, focus.id == sessionID, focus.endDate(at: now) != nil else { return }
         var entry = focus.entry(at: now, note: note)
+        let thought = reflection.trimmingCharacters(in: .whitespacesAndNewlines)
+        entry.reflection = thought.isEmpty ? nil : thought
         if let mood, (1...10).contains(mood) { entry.localMood = mood }
         if !markDone, let pickupAt, pickupAt > now { entry.pickupAt = pickupAt }
         clearPickupReminders(for: focus.taskID)

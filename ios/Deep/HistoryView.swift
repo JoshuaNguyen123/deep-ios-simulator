@@ -151,13 +151,17 @@ struct HistoryView: View {
                                     .fixedSize(horizontal: false, vertical: true)
                                     .padding(.top, 3)
                             }
+                            if let thought = entry.reflection {
+                                Text(thought).font(.callout).italic()
+                                    .foregroundStyle(FocusStyle.supportingText).lineLimit(3)
+                            }
                         }
                         .padding(.vertical, 4)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
                     }
                     .accessibilityIdentifier("history.entry")
-                    .accessibilityHint("Opens the pickup note for editing")
+                    .accessibilityHint("Edit the reflection, pickup note or mood")
                 }
             } header: {
                 let total = durationLabel(entries.reduce(0) { $0 + $1.seconds })
@@ -231,20 +235,22 @@ enum InterruptedHistoryEdit {
     static let entryKey = "deep.historyNoteDraft.entry"
 
     static func textKey(_ id: String) -> String { "deep.historyNoteDraft.text." + id }
+    static func reflectionKey(_ id: String) -> String { "deep.historyNoteDraft.reflection." + id }
 
     static func discard(_ id: String) {
         let defaults = UserDefaults.standard
         defaults.removeObject(forKey: textKey(id))
+        defaults.removeObject(forKey: reflectionKey(id))
         if defaults.string(forKey: entryKey) == id { defaults.removeObject(forKey: entryKey) }
     }
 
     static func entry(in journal: Journal) -> String? {
         let defaults = UserDefaults.standard
         guard let id = defaults.string(forKey: entryKey),
-              let draft = defaults.string(forKey: textKey(id)),
-              let entry = journal.sessions.first(where: { $0.id == id }),
-              draft != (entry.note ?? "") else { return nil }
-        return id
+              let entry = journal.sessions.first(where: { $0.id == id }) else { return nil }
+        if let draft = defaults.string(forKey: textKey(id)), draft != (entry.note ?? "") { return id }
+        if let draft = defaults.string(forKey: reflectionKey(id)), draft != (entry.reflection ?? "") { return id }
+        return nil
     }
 }
 
@@ -255,6 +261,7 @@ private struct SessionNoteEditor: View {
     // The editor owns the live text. Defaults is a recovery copy, never a
     // competing source of text while the keyboard is delivering keystrokes.
     @State private var draft: String?
+    @State private var reflection: String
     @State private var mood: Int?
     let entry: FocusEntry
 
@@ -268,6 +275,8 @@ private struct SessionNoteEditor: View {
         self.discardsOnDisappear = discardsOnDisappear
         _mood = State(initialValue: entry.localMood)
         _draft = State(initialValue: UserDefaults.standard.string(forKey: InterruptedHistoryEdit.textKey(entry.id)))
+        _reflection = State(initialValue: UserDefaults.standard.string(forKey: InterruptedHistoryEdit.reflectionKey(entry.id))
+                            ?? entry.reflection ?? "")
     }
 
     private var note: String { draft ?? entry.note ?? "" }
@@ -276,7 +285,8 @@ private struct SessionNoteEditor: View {
         Binding(get: { note }, set: { text in
             if text == (entry.note ?? "") {
                 draft = nil
-                clearDraft()
+                UserDefaults.standard.removeObject(forKey: InterruptedHistoryEdit.textKey(entry.id))
+                if reflection == (entry.reflection ?? "") { clearDraft() }
             } else {
                 draft = text
                 let defaults = UserDefaults.standard
@@ -297,6 +307,23 @@ private struct SessionNoteEditor: View {
             VStack(alignment: .leading, spacing: 21) {
                 SessionNoteHeader(entry: entry)
                 Divider()
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Reflection").font(.subheadline.weight(.semibold))
+                    TextField("How did it go? (optional)", text: $reflection, axis: .vertical)
+                        .lineLimit(1...8)
+                        .frame(minHeight: 44, alignment: .leading)
+                        .accessibilityIdentifier("history.reflection")
+                        .onChange(of: reflection) { _, text in
+                            let defaults = UserDefaults.standard
+                            if text == (entry.reflection ?? "") {
+                                defaults.removeObject(forKey: InterruptedHistoryEdit.reflectionKey(entry.id))
+                                if draft == nil { clearDraft() }
+                            } else {
+                                defaults.set(text, forKey: InterruptedHistoryEdit.reflectionKey(entry.id))
+                                defaults.set(entry.id, forKey: InterruptedHistoryEdit.entryKey)
+                            }
+                        }
+                }
                 VStack(alignment: .leading, spacing: 9) {
                     Text("Where should I pick up?")
                         .font(.subheadline.weight(.semibold))
@@ -325,6 +352,7 @@ private struct SessionNoteEditor: View {
                     Button {
                         let saved = store.change { journal in
                             journal.updateSessionNote(id: entry.id, note: note)
+                            journal.updateReflection(id: entry.id, text: reflection)
                             journal.updateMood(id: entry.id, rating: mood)
                             journal.startPlannedTask(id, from: entry.id, at: .now)
                         }
@@ -380,10 +408,12 @@ private struct SessionNoteEditor: View {
         }
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                if note.trimmingCharacters(in: .whitespacesAndNewlines) != (entry.note ?? "") || mood != entry.localMood {
+                if note.trimmingCharacters(in: .whitespacesAndNewlines) != (entry.note ?? "") ||
+                    reflection.trimmingCharacters(in: .whitespacesAndNewlines) != (entry.reflection ?? "") || mood != entry.localMood {
                     Button("Save") {
                         if store.change({ journal in
                             journal.updateSessionNote(id: entry.id, note: note)
+                            journal.updateReflection(id: entry.id, text: reflection)
                             journal.updateMood(id: entry.id, rating: mood)
                         }) {
                             clearDraft()

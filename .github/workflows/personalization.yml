@@ -70,8 +70,9 @@ jobs:
             -parallel-testing-enabled NO -only-testing:DeepUITests/FocusAnalyticsTests/testPersonalAppearanceAndCharacterStats \
             -only-testing:DeepUITests/FocusAnalyticsTests/testDailySummaryLevelsAndChallenges \
             -only-testing:DeepUITests/FocusAnalyticsTests/testMuseumGalleryAndRotatingTimer \
+            -only-testing:DeepUITests/FocusAnalyticsTests/testNewTaskAndSessionReflection \
             -resultBundlePath "$RUNNER_TEMP/Preview.xcresult" 2>&1 | tee "$RUNNER_TEMP/preview.log"
-          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Preview.xcresult" | jq -e '.passedTests == 3 and .failedTests == 0'
+          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Preview.xcresult" | jq -e '.passedTests == 4 and .failedTests == 0'
       - name: Export native screens
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: xcrun xcresulttool export attachments --path "$RUNNER_TEMP/Preview.xcresult" --output-path "$RUNNER_TEMP/Screens"
