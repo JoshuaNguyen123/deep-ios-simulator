@@ -1363,6 +1363,7 @@ final class FirstSessionTests: XCTestCase {
         XCTAssertTrue(app.frame.contains(pause.frame))
         XCTAssertGreaterThanOrEqual(pause.frame.height, 44)
         XCTAssertLessThan(timer.frame.maxY, pause.frame.minY)
+        XCTAssertLessThan(timer.frame.width, app.frame.width * 0.6)
         let actionY = pause.frame.midY
         photograph(app, "Focus with accessibility text")
         pause.tap()
@@ -1654,6 +1655,42 @@ final class FocusAnalyticsTests: XCTestCase {
                 add(capture)
             }
         }
+    }
+
+    func testFocusReadoutLeavesSpaceForTheTask() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["DEEP_UI_TEST_JOURNAL"] = UUID().uuidString
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let task = "Compare the field notes and revise the introduction"
+        let title = app.textFields["today.quickTitle"]
+        XCTAssertTrue(title.waitForExistence(timeout: 8))
+        title.tap()
+        title.typeText(task)
+        title.typeText("\n")
+
+        let timer = app.descendants(matching: .any)["session.countdown"]
+        XCTAssertTrue(timer.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts[task].isHittable)
+        XCTAssertLessThan(timer.frame.width, app.frame.width * 0.55)
+        let status = app.staticTexts["session.timing"]
+        XCTAssertTrue(status.label.hasPrefix("Ends"))
+        XCTAssertFalse(status.label.contains("%"))
+        let pause = app.buttons["Pause"]
+        let frame = pause.frame
+        XCTAssertGreaterThanOrEqual(frame.height, 44)
+        XCTAssertTrue(app.frame.contains(frame))
+        captureScreen("Quiet focus", in: app)
+        pause.tap()
+        let resume = app.buttons["Resume"]
+        XCTAssertTrue(resume.waitForExistence(timeout: 5))
+        XCTAssertEqual(status.label, "Paused")
+        XCTAssertEqual(resume.frame.midY, frame.midY, accuracy: 2)
+        XCTAssertEqual(resume.frame.width, frame.width, accuracy: 2)
+        captureScreen("Quiet pause", in: app)
+        resume.tap()
+        XCTAssertTrue(pause.waitForExistence(timeout: 5))
     }
 
     func testStartWithoutTypingAndFinishTask() {

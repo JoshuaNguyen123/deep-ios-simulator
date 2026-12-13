@@ -167,7 +167,8 @@ private enum SessionSheet: String, Identifiable {
 }
 
 private struct SessionTimer: View {
-    @ScaledMetric(relativeTo: .largeTitle) private var digits: CGFloat = 80
+    @ScaledMetric(relativeTo: .largeTitle) private var digits: CGFloat = 52
+    @ScaledMetric(relativeTo: .largeTitle) private var titleSize: CGFloat = 18
     let focus: ActiveFocus
     let date: Date
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -191,24 +192,7 @@ private struct SessionTimer: View {
         let scenery = showHorizon && verticalSize != .compact
         let hasFooter = blocking.reading?.segment != nil || blocking.checkingAccess || blocking.problem != nil || blocking.armedFocus == focus
         GeometryReader { viewport in
-            let size = viewport.size
-            let diameter = min(max(0, size.width - 48), min(digits * 3, 350))
-            if typeSize.isAccessibilitySize {
-                largeTimer(seconds: seconds, progress: progress, size: size, scenery: scenery)
-            } else {
-                let fraction: CGFloat = showClockFace ? 0.25 : 0.39
-                let artHeight = scenery ? min(size.height * fraction, size.width * 0.84) : 0
-                ScrollView {
-                    VStack(spacing: 0) {
-                        controls(seconds: seconds, progress: progress, diameter: diameter)
-                            .frame(maxWidth: .infinity, minHeight: size.height - artHeight)
-                        if artHeight > 0 {
-                            horizon(progress: progress).frame(height: artHeight)
-                        }
-                    }
-                }
-                .scrollBounceBehavior(.basedOnSize)
-            }
+            timerLayout(seconds: seconds, progress: progress, size: viewport.size, scenery: scenery)
         }
         .ignoresSafeArea(.container, edges: scenery && !hasFooter ? .bottom : [])
     }
@@ -220,22 +204,26 @@ private struct SessionTimer: View {
 
     // Keep the action outside the scrolling content. At the largest sizes,
     // let the clock take precedence if a long task would push it offscreen.
-    private func largeTimer(seconds: Int, progress: Double, size: CGSize, scenery: Bool) -> some View {
+    private func timerLayout(seconds: Int, progress: Double, size: CGSize, scenery: Bool) -> some View {
         let height = scenery ? min(size.height * 0.40, size.width * 0.84) : 0
-        let diameter = min(max(0, size.width - 56), max(176, size.height * 0.39))
-        let clock = VStack(spacing: 8) {
-            countdown(seconds: seconds, progress: progress, diameter: diameter, availableWidth: size.width)
+        // Keep a five-character readout near half the available width. Longer
+        // durations can still scale down to fit on a single line.
+        let digitSize = min(digits, max(1, size.width * 0.17))
+        let diameter = min(max(0, size.width - 56), digitSize * 3.8, max(176, size.height * 0.39))
+        let clock = VStack(spacing: showClockFace ? 14 : 4) {
+            countdown(seconds: seconds, progress: progress, diameter: diameter, size: digitSize)
             SessionTiming(focus: focus, date: date, simplified: true)
                 .foregroundStyle(FocusStyle.supportingText)
         }
         let title = Text(focus.title)
-            .font(.system(.footnote, design: .serif, weight: .semibold))
+            .font(.system(size: titleSize, weight: .medium, design: .serif))
             .multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : 300)
             .accessibilityAddTraits(.isHeader)
         return VStack(spacing: 0) {
             ViewThatFits(in: .vertical) {
-                VStack(spacing: 16) {
+                VStack(spacing: 20) {
                     title
                     clock
                     pickupButton
@@ -264,15 +252,8 @@ private struct SessionTimer: View {
         .frame(width: size.width, height: size.height)
     }
 
-    private var timerTitle: some View {
-        Text(focus.title).font(.system(.title2, design: .serif, weight: .semibold))
-            .multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
-    }
-
-    private func countdown(seconds: Int, progress: Double, diameter: CGFloat, availableWidth: CGFloat? = nil) -> some View {
-        let size = availableWidth.map { min(digits, max(1, $0 * 0.28)) } ?? digits
-        return Text(clockDigits(seconds))
+    private func countdown(seconds: Int, progress: Double, diameter: CGFloat, size: CGFloat) -> some View {
+        Text(clockDigits(seconds))
             .font(.system(size: size, weight: .light, design: .rounded)).monospacedDigit()
             .lineLimit(1).minimumScaleFactor(showClockFace ? 0.25 : 0.4)
             .padding(.horizontal, showClockFace ? 22 : 0)
@@ -311,51 +292,28 @@ private struct SessionTimer: View {
             .accessibilityHint("Opens task details")
         }
     }
-
-    private func controls(seconds: Int, progress: Double, diameter: CGFloat) -> some View {
-        VStack(spacing: 0) {
-            timerTitle
-            countdown(seconds: seconds, progress: progress, diameter: diameter)
-                .padding(.top, showClockFace ? 20 : 6)
-            SessionTiming(focus: focus, date: date)
-                .foregroundStyle(FocusStyle.supportingText)
-                .padding(.top, showClockFace ? 16 : 4)
-            Button(action: toggle) {
-                Label(paused ? "Resume" : "Pause", systemImage: paused ? "play.fill" : "pause.fill")
-                    .font(.headline).foregroundStyle(paused ? FocusStyle.night : Color.white)
-                    .padding(.horizontal, 12).frame(minHeight: 34)
-            }
-            .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large)
-            .tint(paused ? FocusStyle.sunlight : FocusStyle.filledSlate)
-            .accessibilityLabel(paused ? "Resume" : "Pause")
-            .sensoryFeedback(.selection, trigger: paused)
-            .padding(.top, 28)
-            pickupButton.padding(.top, 12)
-        }
-        .padding(.horizontal, 24).padding(.vertical, 24)
-    }
 }
 
 /// The ridge carries progress, leaving a single, steady action at thumb height.
 private struct HorizonAction: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ScaledMetric(relativeTo: .body) private var buttonWidth: CGFloat = 112
+    @ScaledMetric(relativeTo: .title) private var labelSize: CGFloat = 16
     let paused: Bool
     let overRidge: Bool
     let toggle: () -> Void
 
     var body: some View {
         Button(action: toggle) {
-            HStack(spacing: 12) {
-                Image(systemName: paused ? "play.fill" : "pause.fill")
-                    .imageScale(.small).accessibilityHidden(true)
-                Text(paused ? "Resume" : "Pause")
+            // Reserve the larger label's width so the capsule stays put.
+            ZStack {
+                Label("Resume", systemImage: "play.fill").hidden()
+                Label(paused ? "Resume" : "Pause", systemImage: paused ? "play.fill" : "pause.fill")
             }
-            .font(.body.weight(.semibold))
+            .font(.system(size: labelSize, weight: .semibold))
             .foregroundStyle(FocusStyle.night)
-            .padding(.horizontal, 20)
-            .frame(maxWidth: max(232, buttonWidth), minHeight: 64)
-            .padding(.vertical, 6)
+            .padding(.horizontal, 22)
+            .padding(.vertical, 12)
+            .frame(minWidth: 132, minHeight: 50)
             .background {
                 Capsule().fill(.regularMaterial)
                     .overlay {
@@ -387,8 +345,7 @@ struct SessionTiming: View {
                 Text("Ready to review")
             } else if simplified {
                 if case let .running(until) = focus.clock {
-                    Text("\(Image(systemName: "clock")) Ends \(until, style: .time)")
-                        .accessibilityLabel(Text("Ends \(until, style: .time)"))
+                    Text("Ends \(until, style: .time)")
                 } else {
                     Text("Paused")
                 }
@@ -398,7 +355,7 @@ struct SessionTiming: View {
                 Text("\(percent)% · Paused")
             }
         }
-        .font((simplified ? Font.footnote : Font.subheadline).weight(.medium).monospacedDigit())
+        .font((simplified ? Font.caption2 : Font.subheadline.weight(.medium)).monospacedDigit())
         .multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: true)
         .accessibilityIdentifier("session.timing")
