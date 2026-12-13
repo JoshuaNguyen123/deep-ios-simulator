@@ -94,19 +94,24 @@ final class FirstSessionTests: XCTestCase {
             XCTAssertTrue(button.waitForExistence(timeout: 10))
             button.tap()
             let receiver = XCUIApplication(bundleIdentifier: "com.example.DeepFocus")
-            let alert = receiver.alerts["Deep"]
-            // iOS can remember the last destination. Only tap an actual share
-            // cell in the sending app, never the similarly named switcher card.
+            // A cold launch through the iOS 18 share sheet can take over a
+            // minute. Send the document once. Tapping again while iOS is
+            // delivering it can queue a second import for the next launch.
             let deep = exporter.cells.matching(NSPredicate(format: "identifier == %@ AND label IN %@",
                                                             "shareCell", ["Deep", "Open in Deep", "Copy to Deep"])).firstMatch
-            for _ in 0..<3 {
-                if receiver.state == .runningForeground { break }
-                if exporter.state == .runningForeground, deep.waitForExistence(timeout: 8), deep.isHittable {
-                    deep.tap()
-                }
-                if receiver.wait(for: .runningForeground, timeout: 10) { break }
+            let destination = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                receiver.state == .runningForeground ||
+                    (exporter.state == .runningForeground && deep.exists && deep.isHittable)
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [destination], timeout: 20), .completed, exporter.debugDescription)
+            // iOS may remember the last destination and open it directly.
+            if receiver.state != .runningForeground, exporter.state == .runningForeground, deep.isHittable {
+                deep.tap()
             }
-            XCTAssertTrue(alert.waitForExistence(timeout: 45), receiver.debugDescription + exporter.debugDescription)
+            XCTAssertTrue(receiver.wait(for: .runningForeground, timeout: 105),
+                          "iOS did not open \(filename) in Deep. " + exporter.debugDescription)
+            let alert = receiver.alerts["Deep"]
+            XCTAssertTrue(alert.waitForExistence(timeout: 20), receiver.debugDescription)
             XCTAssertTrue(alert.staticTexts[receipt].exists, alert.debugDescription)
             alert.buttons["OK"].tap()
         }
