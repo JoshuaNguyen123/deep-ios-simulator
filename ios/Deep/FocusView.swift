@@ -768,6 +768,24 @@ private struct ReviewSession: View {
     }
 
     var body: some View {
+        ScrollViewReader { proxy in
+            reviewForm
+                .toolbar {
+                    if typeSize.isAccessibilitySize {
+                        ToolbarItem(placement: .topBarLeading) {
+                            Button {
+                                proxy.scrollTo("review.nextStep", anchor: .center)
+                            } label: {
+                                Label("Show next step", systemImage: "square.and.pencil")
+                            }
+                            .accessibilityIdentifier("review.showNextStep")
+                        }
+                    }
+                }
+        }
+    }
+
+    private var reviewForm: some View {
         let task = store.journal.tasks.first { $0.id == focus.taskID }
         let remaining = task?.steps.filter { !$0.done }.count ?? 0
         Form {
@@ -810,6 +828,7 @@ private struct ReviewSession: View {
                     .contentShape(Rectangle())
                     .simultaneousGesture(TapGesture().onEnded { writingNote = true })
                     .accessibilityIdentifier("review.nextStep")
+                    .id("review.nextStep")
                 Toggle("Make this first tomorrow", isOn: $choices.firstTomorrow)
                     .onChange(of: choices.firstTomorrow) { _, selected in
                         let key = ReviewChoices.planKey(focus.id)

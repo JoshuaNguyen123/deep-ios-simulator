@@ -350,13 +350,19 @@ final class FirstSessionTests: XCTestCase {
         XCTAssertTrue(start.waitForExistence(timeout: 10))
         start.tap()
         XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 8))
-        app.swipeRight()
+        // Stay clear of the system back gesture and start within the timer.
+        let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.28, dy: 0.5))
+        middle.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.78, dy: 0.5)))
         let plan = app.buttons["Plan"]
         XCTAssertTrue(plan.waitForExistence(timeout: 8))
         plan.tap()
         let row = app.staticTexts["Free focus"].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 8))
-        row.swipeLeft()
+        // Use the row width even when the title is very short.
+        let startPoint = row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let offset = app.frame.width * 0.7 - row.frame.midX
+        startPoint.withOffset(CGVector(dx: offset, dy: 0)).press(forDuration: 0.05,
+            thenDragTo: startPoint.withOffset(CGVector(dx: offset - app.frame.width * 0.45, dy: 0)))
         let deletion = app.buttons["Delete"].firstMatch
         XCTAssertTrue(deletion.waitForExistence(timeout: 6), app.debugDescription)
         deletion.tap()
@@ -1578,13 +1584,11 @@ final class FirstSessionTests: XCTestCase {
         app.buttons["Session options"].tap()
         app.buttons["Finish session"].tap()
         let note = app.descendants(matching: .any).matching(identifier: "review.nextStep").firstMatch
-        // With large text, a full landscape flick can skip right over the field.
-        for _ in 0..<8 where !note.exists || !note.isHittable {
-            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.74))
-            let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.43))
-            from.press(forDuration: 0.1, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.2)
-        }
-        XCTAssertTrue(note.isHittable)
+        let shortcut = app.buttons["review.showNextStep"]
+        XCTAssertTrue(shortcut.waitForExistence(timeout: 8), app.debugDescription)
+        shortcut.tap()
+        XCTAssertTrue(note.waitForExistence(timeout: 6), app.debugDescription)
+        XCTAssertTrue(note.isHittable, app.debugDescription)
         note.tap()
         note.typeText("Compare both abstracts.")
         let done = app.buttons["Done editing note"]
