@@ -139,6 +139,12 @@ struct FocusInsightsView: View {
                 }
                 .padding(.vertical, 6)
             }
+            if report.latestSessionDate != nil {
+                NavigationLink {
+                    FocusGrowthView()
+                } label: { InsightActionLabel("My growth · All time", symbol: "leaf") }
+                    .accessibilityIdentifier("insights.growth")
+            }
             if report.entries.isEmpty {
                 if let date = report.latestSessionDate, let year = calendar.dateInterval(of: .year, for: date) {
                     Section {

@@ -16,6 +16,7 @@ enum TaskDestination: String, CaseIterable {
 
 /// Reads a time target at the end of a newly typed title, using Deep's desktop notation.
 struct TaskDraft {
+    static let presets = [5, 15, 45, 90]
     let title: String
     let minutes: Int?
 
@@ -23,22 +24,39 @@ struct TaskDraft {
         pattern: #"\s+(?:(\d{1,2})\s?h(?:rs?|ours?)?(?:\s?(\d{1,2})(?:\s?m(?:ins?|inutes?)?)?)?|(\d{1,3})\s?m(?:ins?|inutes?)?)$"#,
         options: .caseInsensitive)
 
+    // Convert a final #subject to the same title format used by Insights,
+    // Reminders and desktop imports. Quoting the whole title keeps it literal.
+    private static let tag = try! NSRegularExpression(pattern: #"\s+#([\p{L}][\p{L}\p{M}\p{N}_-]*)$"#)
+
     init(_ input: String) {
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        let (name, duration) = Self.splitDuration(text)
+        if let tag = Self.tag.firstMatch(in: name, range: NSRange(name.startIndex..., in: name)),
+           let suffix = Range(tag.range, in: name), let label = Range(tag.range(at: 1), in: name),
+           name[label].utf16.count <= 48, FocusEntry.subject(in: name) == nil {
+            let before = String(name[..<suffix.lowerBound])
+            let (task, earlier) = Self.splitDuration(before)
+            let body = duration == nil ? task : before
+            title = "\(name[label]) — \(Self.unquoted(body))"
+            minutes = duration ?? earlier
+        } else {
+            title = Self.unquoted(name)
+            minutes = duration
+        }
+    }
+
+    private static func splitDuration(_ text: String) -> (String, Int?) {
         let range = NSRange(text.startIndex..., in: text)
-        if let match = Self.target.firstMatch(in: text, range: range), let suffix = Range(match.range, in: text) {
+        if let match = target.firstMatch(in: text, range: range), let suffix = Range(match.range, in: text) {
             func number(_ index: Int) -> Int {
                 Range(match.range(at: index), in: text).flatMap { Int(text[$0]) } ?? 0
             }
             let total = number(1) * 60 + number(2) + number(3)
             if total > 0 {
-                title = Self.unquoted(String(text[..<suffix.lowerBound]))
-                minutes = min(total, 720)
-                return
+                return (String(text[..<suffix.lowerBound]), min(total, 720))
             }
         }
-        title = Self.unquoted(text)
-        minutes = nil
+        return (text, nil)
     }
 
     private static func unquoted(_ text: String) -> String {

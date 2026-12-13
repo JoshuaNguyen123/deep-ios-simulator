@@ -128,8 +128,7 @@ struct WindowInvitation: View {
 struct TodayRhythmLoader: ViewModifier {
     @EnvironmentObject private var store: JournalStore
     let date: Date
-    @Binding var rhythm: FocusRhythm?
-    @Binding var focusedToday: Int
+    @Binding var daily: DailyFocus?
 
     private struct Key: Equatable {
         let entries: [FocusEntry]
@@ -143,16 +142,9 @@ struct TodayRhythmLoader: ViewModifier {
         content.task(id: key) {
             let now = date
             let result = await Task.detached(priority: .utility) {
-                let start = InsightPeriod.month.bounds(ending: now, first: nil, calendar: key.calendar).start
-                let recent = key.entries.filter { $0.startedAt >= start && $0.startedAt <= now && $0.seconds > 0 }
-                    .sorted { $0.startedAt > $1.startedAt }
-                let seconds = recent.reduce(0) { $0 + ($1.startedAt >= key.day ? $1.seconds : 0) }
-                return (FocusRhythm(entries: recent, calendar: key.calendar), seconds)
+                DailyFocus(entries: key.entries, now: now, calendar: key.calendar)
             }.value
-            if !Task.isCancelled {
-                rhythm = result.0
-                focusedToday = result.1
-            }
+            if !Task.isCancelled { daily = result }
         }
     }
 }

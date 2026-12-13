@@ -8,8 +8,8 @@ struct TodayView: View {
     @Binding var tab: AppTab
     @State private var configuringBlocking = false
     @State private var adding = false
-    @State private var rhythm: FocusRhythm?
-    @State private var focusedToday = 0
+    @State private var daily: DailyFocus?
+    private var focusedToday: Int { daily?.focusedToday ?? 0 }
     @SceneStorage("deep.dismissedPickup") private var dismissedPickup = ""
     @State private var earlierExpanded = false
     @State private var calendarEvents: [AgendaEvent] = []
@@ -63,8 +63,7 @@ struct TodayView: View {
                             }
                         }
                     } header: {
-                        Text(timeline.date, format: .dateTime.weekday(.wide).month(.wide).day())
-                            .textCase(nil).foregroundStyle(FocusStyle.supportingText)
+                        DailyHeading(date: timeline.date, welcome: live == nil && focusedToday == 0 && daily?.reading != nil)
                     }
                     .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
 
@@ -117,7 +116,18 @@ struct TodayView: View {
                         }
                     }
 
-                    if live == nil, let rhythm, rhythm.suggestedHour != nil || store.journal.windowTrial != nil {
+                    if live == nil, let reading = daily?.reading {
+                        Section {
+                            NavigationLink {
+                                FocusGrowthView()
+                            } label: {
+                                DailyReadingLabel(reading: reading)
+                            }
+                            .accessibilityIdentifier("today.growth")
+                        }
+                    }
+
+                    if live == nil, let rhythm = daily?.rhythm, rhythm.suggestedHour != nil || store.journal.windowTrial != nil {
                         Section {
                             WindowInvitation(rhythm: rhythm, period: "Last 30 days") { tab = .focus }
                         }.listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
@@ -161,7 +171,7 @@ struct TodayView: View {
                     }
                 }
                 .listStyle(.insetGrouped)
-                .modifier(TodayRhythmLoader(date: timeline.date, rhythm: $rhythm, focusedToday: $focusedToday))
+                .modifier(TodayRhythmLoader(date: timeline.date, daily: $daily))
                 .task(id: store.journal.calendarEnabled == true ? day : nil) { reloadCalendar() }
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
@@ -180,7 +190,7 @@ struct TodayView: View {
             }
             .sheet(isPresented: $configuringBlocking) { BlockingSettings() }
             .sheet(isPresented: $adding) {
-                AddTaskView(initialTitle: quickTitle) { quickTitle = "" }.presentationDragIndicator(.visible)
+                AddTaskView(initialTitle: quickTitle, openFocus: { tab = .focus }) { quickTitle = "" }.presentationDragIndicator(.visible)
             }
         }
     }
@@ -224,7 +234,7 @@ private struct TodayFeature: View {
                     .foregroundStyle(FocusStyle.sunlight).padding(.top, 6)
             }
             if let draft {
-                TextField("Task name", text: draft, prompt: Text(typeSize.isAccessibilitySize ? "Optional" : "Optional · e.g. Draft 25m").foregroundColor(.white.opacity(0.85)))
+                TextField("Task name", text: draft, prompt: Text(typeSize.isAccessibilitySize ? "Optional" : "e.g. Read #Study 25m").foregroundColor(.white.opacity(0.85)))
                     .font(.body).tint(.white)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.vertical, 6)
@@ -233,7 +243,7 @@ private struct TodayFeature: View {
                     .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(.white.opacity(0.35)).allowsHitTesting(false) }
                     .padding(.top, 12)
                     .submitLabel(.go).onSubmit { action(duration, duration) }
-                    .accessibilityLabel("Task name").accessibilityHint("Optional. You can end the title with a duration, such as 25m.")
+                    .accessibilityLabel("Task name").accessibilityHint("Optional. Add a subject and length, such as Read #Study 25m.")
                     .accessibilityIdentifier("today.quickTitle")
             }
             if let note {
@@ -263,7 +273,7 @@ private struct TodayFeature: View {
                 if let minutes, let duration {
                     if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
                     Menu {
-                        ForEach(Set([10, 25, 50, minutes, duration]).sorted(), id: \.self) { value in
+                        ForEach(Set(TaskDraft.presets + [10, 25, 50, minutes, duration]).sorted(), id: \.self) { value in
                             Button { chosenMinutes = value } label: {
                                 if value == duration { Label("\(value) min", systemImage: "checkmark") }
                                 else { Text("\(value) min") }
@@ -352,23 +362,26 @@ struct AddTaskView: View {
     @EnvironmentObject private var store: JournalStore
     @State private var title: String
     let onAdd: () -> Void
+    let openFocus: (() -> Void)?
     @State private var chosenMinutes: Int?
     @State private var steps = ""
     @State private var destination: TaskDestination
     let isJot: Bool
     @FocusState private var typingTitle: Bool
 
-    init(initialTitle: String = "", destination: TaskDestination = .today, isJot: Bool = false, onAdd: @escaping () -> Void = {}) {
+    init(initialTitle: String = "", destination: TaskDestination = .today, isJot: Bool = false,
+         openFocus: (() -> Void)? = nil, onAdd: @escaping () -> Void = {}) {
         _title = State(initialValue: initialTitle)
         _destination = State(initialValue: destination)
         self.isJot = isJot
+        self.openFocus = openFocus
         self.onAdd = onAdd
     }
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("Task") {
+                Section {
                     TextField("What will you work on?", text: $title).focused($typingTitle)
                         .submitLabel(isJot ? .done : .return)
                         .onSubmit { if isJot { add() } }
@@ -377,6 +390,22 @@ struct AddTaskView: View {
                     }
                     .pickerStyle(.menu).accessibilityIdentifier("task.schedule")
                     if !isJot { focusTime }
+                } header: {
+                    Text("Task")
+                } footer: {
+                    Text("Add a subject with #, like “Practice scales #Guitar 15m”.")
+                }
+                if canBegin {
+                    Button {
+                        add(start: true)
+                    } label: {
+                        Label("Add & begin", systemImage: "play.fill").font(.headline)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .nativeActionStyle(prominent: true)
+                    .disabled(!canAdd)
+                    .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+                    .accessibilityIdentifier("task.addAndBegin")
                 }
                 if isJot {
                     DisclosureGroup("Focus time and checklist") { focusTime; checklist }
@@ -388,7 +417,7 @@ struct AddTaskView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Add", action: add).disabled(!canAdd)
+                    Button("Add") { add() }.disabled(!canAdd)
                 }
             }
             .onAppear { typingTitle = true }
@@ -398,7 +427,15 @@ struct AddTaskView: View {
     private var parsed: TaskDraft { TaskDraft(title) }
     private var minutes: Int { chosenMinutes ?? parsed.minutes ?? 25 }
 
-    private var focusTime: some View {
+    @ViewBuilder private var focusTime: some View {
+        Picker("Quick length", selection: Binding(get: { minutes }, set: { chosenMinutes = $0 })) {
+            ForEach(TaskDraft.presets, id: \.self) { value in
+                Text("\(value)m").tag(value)
+            }
+            if !TaskDraft.presets.contains(minutes) { Text("\(minutes)m").tag(minutes) }
+        }
+        .pickerStyle(.segmented)
+        .accessibilityIdentifier("task.lengths")
         LabeledContent("Focus time") {
             TextField("Minutes", value: Binding(get: { minutes }, set: { chosenMinutes = $0 }), format: .number)
                 .keyboardType(.numberPad).multilineTextAlignment(.trailing).frame(width: 60)
@@ -415,13 +452,18 @@ struct AddTaskView: View {
         !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (1...720).contains(minutes)
     }
 
-    private func add() {
-        guard canAdd else { return }
+    private var canBegin: Bool {
+        !isJot && destination == .today && openFocus != nil && store.journal.active == nil
+    }
+
+    private func add(start: Bool = false) {
+        guard canAdd, !start || canBegin else { return }
         if store.change({ $0.addTask(title: parsed.title, minutes: minutes, steps: steps.components(separatedBy: .newlines),
-                                     destination: destination, selectForFocus: !isJot, now: .now) }) {
+                                     destination: destination, selectForFocus: !isJot, startImmediately: start, now: .now) }) {
             title = ""
             onAdd()
             dismiss()
+            if start, store.journal.active != nil { openFocus?() }
         }
     }
 }

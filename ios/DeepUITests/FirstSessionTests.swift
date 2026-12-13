@@ -1598,6 +1598,92 @@ final class FirstSessionTests: XCTestCase {
 }
 
 final class FocusAnalyticsTests: XCTestCase {
+    func testDailySummaryLevelsAndChallenges() throws {
+        continueAfterFailure = false
+        let calendar = Calendar.current
+        let now = Date()
+        let today = calendar.startOfDay(for: now)
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
+        let tasks: [[String: Any]] = [
+            ["id": "essay", "title": "Study — Revise the introduction", "day": formatter.string(from: now), "targetMinutes": 45],
+            ["id": "proposal", "title": "Work — Review outline", "day": formatter.string(from: now), "targetMinutes": 15]
+        ]
+        var entries: [[String: Any]] = []
+        let subjects = ["Study", "Work", "Guitar"]
+        for day in 1...15 {
+            let start = try XCTUnwrap(calendar.date(byAdding: .day, value: -day, to: today))
+            for slot in 0..<3 {
+                let date = try XCTUnwrap(calendar.date(bySettingHour: [9, 14, 19][slot], minute: 0, second: 0, of: start))
+                let topic = (slot + day) % 3
+                var entry: [String: Any] = [
+                    "id": "daily-\(day)-\(slot)", "task": ["Revise the introduction", "Review outline", "Practice scales"][topic],
+                    "startedAt": Int(date.timeIntervalSince1970 * 1000), "durationSeconds": [2100, 1500, 900][topic],
+                    "subject": subjects[topic], "interruptions": slot
+                ]
+                if topic == 0 {
+                    entry["itemId"] = "essay"
+                    if day == 1 { entry["notes"] = "Compare the two sources in paragraph three." }
+                }
+                entries.append(entry)
+            }
+        }
+        let backup = try JSONSerialization.data(withJSONObject: ["version": 3, "dailyItems": tasks, "sessions": entries] as [String: Any])
+        let app = XCUIApplication()
+        app.launchEnvironment["DEEP_UI_TEST_JOURNAL"] = UUID().uuidString
+        app.launchEnvironment["DEEP_UI_TEST_BACKUP"] = try XCTUnwrap(String(data: backup, encoding: .utf8))
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let link = app.buttons["today.growth"]
+        XCTAssertTrue(link.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Compare the two sources in paragraph three."].exists)
+        captureScreen("Daily welcome", in: app)
+        if !link.isHittable { app.swipeUp() }
+        link.tap()
+        let study = app.descendants(matching: .any).matching(identifier: "growth.subject.study").firstMatch
+        XCTAssertTrue(study.waitForExistence(timeout: 8))
+        captureScreen("My growth", in: app)
+        if !study.isHittable { app.swipeUp() }
+        study.tap()
+        captureScreen("Study sessions", in: app)
+        let badge = app.descendants(matching: .any).matching(identifier: "growth.badge.dedicated").firstMatch
+        for _ in 0..<3 where !badge.isHittable { app.swipeUp() }
+        XCTAssertTrue(badge.exists)
+        captureScreen("Three challenges", in: app)
+        app.tabBars.buttons["History"].tap()
+        app.buttons["history.insights"].tap()
+        let insights = app.buttons["insights.growth"]
+        XCTAssertTrue(insights.waitForExistence(timeout: 8))
+        if !insights.isHittable { app.swipeUp() }
+        insights.tap()
+        XCTAssertTrue(study.waitForExistence(timeout: 8))
+    }
+
+    func testDailyTaskSizeAndSubjectStartTogether() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["DEEP_UI_TEST_JOURNAL"] = UUID().uuidString
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        app.buttons["Add a task"].tap()
+        let name = app.textFields["What will you work on?"]
+        XCTAssertTrue(name.waitForExistence(timeout: 8))
+        name.tap()
+        name.typeText("Practice scales #Guitar")
+        let length = app.segmentedControls.buttons["15m"]
+        XCTAssertTrue(length.waitForExistence(timeout: 8))
+        length.tap()
+        XCTAssertTrue(length.isSelected)
+        let start = app.buttons["task.addAndBegin"]
+        if !start.isHittable { app.swipeUp() }
+        captureScreen("Size a task", in: app)
+        start.tap()
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Guitar — Practice scales"].exists)
+        captureScreen("Guitar practice", in: app)
+    }
+
     /// Exercise the same SwiftUI content used by the widget extension. These are
     /// layout previews, not screenshots of a paired Watch or of system chrome.
     @MainActor
