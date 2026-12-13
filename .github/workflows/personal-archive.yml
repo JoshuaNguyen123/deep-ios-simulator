@@ -1,0 +1,35 @@
+name: Build Deep Personal
+on:
+  push:
+    branches: [deep/device-build-check]
+permissions:
+  contents: read
+jobs:
+  personal:
+    runs-on: macos-26
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate the personal iOS project
+        run: |
+          python3 ios/Personal/prepare.py
+          plutil -lint ios/DeepPersonal.xcodeproj/project.pbxproj ios/Config/Personal-Info.plist
+      - name: Verify a single arm64 app without paid capabilities
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcodebuild -project ios/DeepPersonal.xcodeproj -scheme Deep -configuration Debug \
+            -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/Build" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM=ABCDEFGHIJ build
+          app="$RUNNER_TEMP/Build/Build/Products/Debug-iphoneos/Deep.app"
+          xcrun lipo -verify_arch arm64 "$app/Deep"
+          test ! -d "$app/PlugIns"
+          plutil -lint "$app/PrivacyInfo.xcprivacy"
+          test -f "$app/Landscapes/Catalog.json"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" = dev.deepfocus.personal.tABCDEFGHIJ
+          if otool -L "$app"/Deep* | grep -E 'FamilyControls|ManagedSettings|DeviceActivity|ActivityKit|WidgetKit'; then
+            echo 'Unexpected linked framework'
+            exit 1
+          fi
+          echo 'Verified the single-app iPhone build'
