@@ -496,44 +496,58 @@ struct FocusHeatmap: View {
         }
     }
 
+    private func hourCell(day: Int, index: Int, maximum: Int, width: CGFloat) -> some View {
+        let value = report.hoursByWeekday[day][index]
+        let level = maximum > 0 ? Int(ceil(Double(value) * 4 / Double(maximum))) : 0
+        return cell(level)
+            .overlay {
+                if day == weekday && index == hour {
+                    RoundedRectangle(cornerRadius: 3).strokeBorder(Color.primary, lineWidth: 2).padding(-1)
+                }
+            }
+            .padding(.horizontal, 0.7).frame(width: width)
+    }
+
+    private func dayRow(_ day: Int, maximum: Int) -> some View {
+        GeometryReader { geometry in
+            let width: CGFloat = geometry.size.width / 24
+            HStack(spacing: 0) {
+                ForEach(0..<24, id: \.self) { index in
+                    hourCell(day: day, index: index, maximum: maximum, width: width)
+                }
+            }
+            .environment(\.layoutDirection, .leftToRight)
+            .contentShape(Rectangle())
+            .onTapGesture { (point: CGPoint) in
+                guard width > 0 else { return }
+                weekday = day
+                hour = Swift.max(0, Swift.min(23, Int(point.x / width)))
+            }
+        }.frame(height: 26)
+    }
+
+    private var ticks: some View {
+        let labels: [Int] = typeSize.isAccessibilitySize ? [0, 12] : [0, 6, 12, 18]
+        return HStack(spacing: 0) {
+            ForEach(labels, id: \.self) { tick in
+                Text(hourLabel(tick, hourOnly: true)).frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }.environment(\.layoutDirection, .leftToRight)
+    }
+
     private func grid(maximum: Int) -> some View {
-        Grid(horizontalSpacing: 6, verticalSpacing: 3) {
+        let names = typeSize.isAccessibilitySize ? calendar.veryShortWeekdaySymbols : calendar.shortWeekdaySymbols
+        return Grid(horizontalSpacing: 6, verticalSpacing: 3) {
             GridRow {
                 Color.clear.frame(width: 1, height: 1)
-                HStack(spacing: 0) {
-                    ForEach(typeSize.isAccessibilitySize ? [0, 12] : [0, 6, 12, 18], id: \.self) { tick in
-                        Text(hourLabel(tick, hourOnly: true)).frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }.environment(\.layoutDirection, .leftToRight)
+                ticks
             }
             ForEach(days, id: \.self) { day in
                 GridRow {
-                    Text(typeSize.isAccessibilitySize ? calendar.veryShortWeekdaySymbols[day] : calendar.shortWeekdaySymbols[day])
+                    Text(names[day])
                         .foregroundStyle(weekday == day ? FocusStyle.metal : Color.secondary)
                         .gridColumnAlignment(.leading)
-                    GeometryReader { geometry in
-                        let width = geometry.size.width / 24
-                        HStack(spacing: 0) {
-                            ForEach(0..<24, id: \.self) { index in
-                                let value = report.hoursByWeekday[day][index]
-                                let level = maximum > 0 ? Int(ceil(Double(value) * 4 / Double(maximum))) : 0
-                                cell(level)
-                                    .overlay {
-                                        if day == weekday && index == hour {
-                                            RoundedRectangle(cornerRadius: 3).strokeBorder(Color.primary, lineWidth: 2)
-                                                .padding(-1)
-                                        }
-                                    }
-                                    .padding(.horizontal, 0.7).frame(width: width)
-                            }
-                        }.environment(\.layoutDirection, .leftToRight)
-                        .contentShape(Rectangle())
-                        .onTapGesture { point in
-                            guard width > 0 else { return }
-                            weekday = day
-                            hour = max(0, min(23, Int(point.x / width)))
-                        }
-                    }.frame(height: 26)
+                    dayRow(day, maximum: maximum)
                 }
             }
         }

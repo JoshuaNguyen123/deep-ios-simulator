@@ -750,16 +750,30 @@ private struct JournalPrivacyView: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { isPresented = false } }
             }
             .sheet(isPresented: $exporting) { JournalExportView(report: nil) }
-            .alert("Erase this iPhone’s journal?", isPresented: $confirmingErase) {
-                Button("Erase journal permanently", role: .destructive) { eraseJournal() }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("All tasks, sessions, notes, reflections and ratings in Deep will be lost. You can export a copy before erasing. This can’t be undone.")
-            }
-            .alert("Couldn’t finish erasing", isPresented: $eraseError) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text("Some local data may remain. Unlock your device and try erasing again.")
+            .navigationDestination(isPresented: $confirmingErase) {
+                List {
+                    Section {
+                        Text("This permanently removes tasks, sessions, notes, drafts and ratings from Deep on this iPhone. It cannot be undone.")
+                        LabeledContent("Tasks", value: String(store.journal.tasks.count))
+                        LabeledContent("Sessions", value: String(store.journal.sessions.count))
+                    } footer: {
+                        Text("Cancel to export a backup first. Calendar events, Apple Reminders and exported files are kept.")
+                    }
+                    Section {
+                        Button("Cancel", role: .cancel) { confirmingErase = false }
+                            .accessibilityIdentifier("privacy.cancelErase")
+                        Button("Erase journal permanently", role: .destructive) { eraseJournal() }
+                            .disabled(!canErase)
+                            .accessibilityIdentifier("privacy.confirmErase")
+                    }
+                }
+                .navigationTitle("Erase journal?")
+                .navigationBarTitleDisplayMode(.inline)
+                .alert("Couldn’t finish erasing", isPresented: $eraseError) {
+                    Button("OK", role: .cancel) {}
+                } message: {
+                    Text("Some local data may remain. Unlock your device and try erasing again.")
+                }
             }
         }
     }
