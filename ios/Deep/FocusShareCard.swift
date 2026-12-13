@@ -14,7 +14,7 @@ private struct ShareablePNG: Transferable {
 
 private struct LegacyShareItem: Identifiable {
     let id = UUID()
-    let value: Any
+    let value: URL
 }
 
 private struct LegacyShareSheet: UIViewControllerRepresentable {
@@ -52,7 +52,7 @@ struct FocusShareView: View {
                             .accessibilityLabel(report.summary)
                             .accessibilityIdentifier("insights.card.preview")
                     } else if renderFailed {
-                        Text("The focus card couldn’t be drawn. You can still share the text summary.")
+                        Text("The focus card couldn’t be drawn. Your journal can still be exported.")
                     } else {
                         ProgressView("Preparing focus card")
                     }
@@ -73,16 +73,6 @@ struct FocusShareView: View {
                         }
                         .accessibilityIdentifier("insights.card.share")
                     }
-                    Group {
-                        if #available(iOS 18, *) {
-                            ShareLink(item: report.summary) { InsightActionLabel("Share as text", symbol: "text.alignleft") }
-                        } else {
-                            Button { legacyItem = LegacyShareItem(value: report.summary) } label: {
-                                InsightActionLabel("Share as text", symbol: "text.alignleft")
-                            }
-                        }
-                    }
-                    .accessibilityIdentifier("insights.text.share")
                 } footer: {
                     Text("Shares dates and focus totals. Your tasks, subjects, notes and mood stay private.")
                         .foregroundStyle(FocusStyle.supportingText)
@@ -255,5 +245,119 @@ private struct FocusCardArtwork: View {
             Text(value).font(.system(size: 24, design: .serif)).lineLimit(1).minimumScaleFactor(0.6)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct JournalDocument: FileDocument {
+    static let readableContentTypes: [UTType] = [.json, .commaSeparatedText]
+    let data: Data
+
+    init(data: Data) { self.data = data }
+
+    init(configuration: ReadConfiguration) throws {
+        guard let contents = configuration.file.regularFileContents else { throw CocoaError(.fileReadCorruptFile) }
+        data = contents
+    }
+
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: data)
+    }
+}
+
+struct JournalExportView: View {
+    let report: FocusShareReport?
+    @EnvironmentObject private var store: JournalStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var format = JournalExportFormat.journal
+    @State private var document: JournalDocument?
+    @State private var filename = ""
+    @State private var preparing = false
+    @State private var showingFiles = false
+    @State private var showingCard = false
+    @State private var failed = false
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    exportButton(.journal, "Full journal", "Tasks, checklists and sessions", "doc.text")
+                    exportButton(.sessions, "Sessions", "One row per session for spreadsheets", "tablecells")
+                    if preparing { ProgressView("Preparing file") }
+                } header: {
+                    Text("All dates")
+                } footer: {
+                    Text("Both files include notes, reflections and mood ratings in plain text. Choose On My iPhone in Files to keep your copy on this device.")
+                }
+                if let report, report.sessions > 0 {
+                    Section {
+                        Button { showingCard = true } label: {
+                            InsightActionLabel("Preview focus card", symbol: "photo")
+                        }
+                        .accessibilityIdentifier("export.card")
+                    } header: {
+                        Text(report.dateRange)
+                    } footer: {
+                        Text("The card shows dates and totals only.")
+                    }
+                }
+            }
+            .navigationTitle("Export my data")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+        }
+        .tint(FocusStyle.slate)
+        .sheet(isPresented: $showingCard) {
+            if let report { FocusShareView(report: report) }
+        }
+        .fileExporter(isPresented: $showingFiles, document: document,
+                      contentType: format == .journal ? .json : .commaSeparatedText,
+                      defaultFilename: filename) { result in
+            document = nil
+            if case .failure(let error) = result, (error as? CocoaError)?.code != .userCancelled {
+                failed = true
+            }
+        }
+        .alert("Couldn’t save the file", isPresented: $failed) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Your journal is unchanged. Try another location in Files.")
+        }
+    }
+
+    private func exportButton(_ choice: JournalExportFormat, _ title: String, _ detail: String, _ icon: String) -> some View {
+        let kind = choice == .journal ? "JSON" : "CSV"
+        return Button {
+            let snapshot = store.journal
+            let now = Date()
+            preparing = true
+            Task { @MainActor in
+                defer { preparing = false }
+                do {
+                    let data = try await Task.detached(priority: .userInitiated) {
+                        try choice.data(from: snapshot, at: now)
+                    }.value
+                    format = choice
+                    filename = choice.fileName(on: now)
+                    document = JournalDocument(data: data)
+                    showingFiles = true
+                } catch {
+                    failed = true
+                }
+            }
+        } label: {
+            Label {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("\(title) · \(kind)").font(.body.weight(.medium))
+                    Text(detail).font(.subheadline).foregroundStyle(.secondary)
+                }
+                .frame(minHeight: 44, alignment: .leading)
+            } icon: {
+                Image(systemName: icon)
+            }
+        }
+        .accessibilityIdentifier(choice == .journal ? "export.json" : "export.csv")
+        .disabled(preparing || store.loadFailed || (choice == .sessions && store.journal.sessions.isEmpty))
     }
 }

@@ -632,3 +632,59 @@ struct JournalFile {
         try encoded.write(to: url, options: .atomic)
     }
 }
+
+// Export a snapshot of the user's journal, independent of the Insights period.
+// Device-specific EventKit identifiers and sync caches are deliberately omitted.
+enum JournalExportFormat {
+    case journal, sessions
+
+    func fileName(on date: Date) -> String {
+        let day = Journal.dayKey(date)
+        return self == .journal ? "Deep-Journal-\(day)" : "Deep-Sessions-\(day)"
+    }
+
+    func data(from journal: Journal, at date: Date) throws -> Data {
+        switch self {
+        case .journal:
+            var snapshot = journal
+            snapshot.reminders = nil
+            snapshot.calendarEnabled = nil
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .millisecondsSince1970
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+            return try encoder.encode(Archive(exportedAt: date, journal: snapshot))
+        case .sessions:
+            let dates = ISO8601DateFormatter()
+            dates.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            var csv = "\u{FEFF}Started UTC,Ended UTC,Task,Subject,Seconds,Target seconds,Mood (1-10),Reflection,Next step,Pauses,Interruptions,Off-task minutes\r\n"
+            for entry in journal.sessions {
+                let row: [String] = [
+                    dates.string(from: entry.startedAt), dates.string(from: entry.endedAt),
+                    FocusEntry.taskHeading(for: entry.title).task, entry.insightSubject ?? "",
+                    String(entry.seconds), number(entry.targetSeconds), number(entry.moodRating),
+                    entry.reflection ?? "", entry.note ?? "", number(entry.resumedPauses),
+                    number(entry.desktopContext?.interruptions), number(entry.offTaskMinutes)
+                ]
+                csv += row.map(cell).joined(separator: ",") + "\r\n"
+            }
+            return Data(csv.utf8)
+        }
+    }
+
+    private struct Archive: Encodable {
+        let format = "Deep Journal"
+        let version = 1
+        let timestampUnit = "milliseconds since 1970 UTC"
+        let exportedAt: Date
+        let journal: Journal
+    }
+
+    private func number(_ value: Int?) -> String { value.map { String($0) } ?? "" }
+
+    private func cell(_ value: String) -> String {
+        // A quoted field can still be interpreted as a formula by a spreadsheet.
+        let first = value.drop(while: { $0.isWhitespace || $0 == "\u{FEFF}" }).first
+        let prefix = first.map { "=+-@＝＋－＠".contains($0) } == true ? "'" : ""
+        return "\"" + prefix + value.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+    }
+}

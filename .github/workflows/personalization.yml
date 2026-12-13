@@ -1,4 +1,4 @@
-name: Personalization preview
+name: iPhone export preview
 on:
   push:
     branches: [deep/character-and-appearance]
@@ -15,7 +15,7 @@ jobs:
     runs-on: ${{ matrix.compact && 'macos-15' || 'macos-26' }}
     timeout-minutes: 35
     concurrency:
-      group: deep-task-type-${{ matrix.appearance }}
+      group: deep-journal-export-${{ matrix.appearance }}
       cancel-in-progress: true
     steps:
       - uses: actions/checkout@v4
@@ -62,18 +62,14 @@ jobs:
           done
           echo "DEEP_TEST_DEVICE=$device_id" >> "$GITHUB_ENV"
           echo "DEEP_TEST_RUNNER=$runner_id" >> "$GITHUB_ENV"
-      - name: Test appearance and character stats
+      - name: Verify file exports and the separate focus card
         run: |
           set -o pipefail
-          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep \
+          TEST_RUNNER_DEEP_TEST_FILES_EXPORT=1 xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep \
             -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" \
-            -parallel-testing-enabled NO -only-testing:DeepUITests/FocusAnalyticsTests/testPersonalAppearanceAndCharacterStats \
-            -only-testing:DeepUITests/FocusAnalyticsTests/testDailySummaryLevelsAndChallenges \
-            -only-testing:DeepUITests/FocusAnalyticsTests/testMuseumGalleryAndRotatingTimer \
-            -only-testing:DeepUITests/FocusAnalyticsTests/testNewTaskAndSessionReflection \
-            -only-testing:DeepUITests/FocusAnalyticsTests/testExploreHeatmapQualityAndMood \
+            -parallel-testing-enabled NO -only-testing:DeepUITests/FirstSessionTests/testExportJournalAndPreviewPrivateFocusCard \
             -resultBundlePath "$RUNNER_TEMP/Preview.xcresult" 2>&1 | tee "$RUNNER_TEMP/preview.log"
-          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Preview.xcresult" | jq -e '.passedTests == 5 and .failedTests == 0'
+          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Preview.xcresult" | jq -e '.passedTests == 1 and .failedTests == 0'
       - name: Export native screens
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: xcrun xcresulttool export attachments --path "$RUNNER_TEMP/Preview.xcresult" --output-path "$RUNNER_TEMP/Screens"
@@ -84,9 +80,3 @@ jobs:
           path: |
             ${{ runner.temp }}/Screens
             ${{ runner.temp }}/preview.log
-      - name: Verify the session details drill-down
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: |
-          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep \
-            -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" \
-            -parallel-testing-enabled NO -only-testing:DeepUITests/FirstSessionTests/testInsightsRangesPatternsAndTaskDrillDown

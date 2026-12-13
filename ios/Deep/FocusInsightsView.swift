@@ -79,12 +79,12 @@ struct FocusInsightsView: View {
             .navigationTitle("Insights")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if let report, loadedPeriod == period, !report.entries.isEmpty {
+                if let report, loadedPeriod == period {
                     ToolbarItem(placement: .topBarLeading) {
                         Button {
                             shareReport = FocusShareReport(report, calendar: calendar, formatDuration: durationLabel)
                         } label: {
-                            Label("Share focus summary", systemImage: "square.and.arrow.up")
+                            Label("Export my data", systemImage: "square.and.arrow.up")
                         }.accessibilityIdentifier("insights.share")
                     }
                 }
@@ -93,7 +93,7 @@ struct FocusInsightsView: View {
         }
         .tint(theme.tint)
         .sheet(isPresented: $choosingPeriod) { periodPicker }
-        .sheet(item: $shareReport) { FocusShareView(report: $0) }
+        .sheet(item: $shareReport) { JournalExportView(report: $0) }
     }
 
     private func dashboard(_ report: FocusInsights) -> some View {

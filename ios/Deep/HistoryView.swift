@@ -15,6 +15,7 @@ struct HistoryView: View {
     @State private var query = ""
     @State private var notesOnly = false
     @State private var showingInsights = false
+    @State private var showingExport = false
     @State private var history: HistoryResults?
 
     var body: some View {
@@ -58,6 +59,7 @@ struct HistoryView: View {
             .onChange(of: isVisible) { _, visible in
                 if !visible { showingInsights = false }
             }
+            .sheet(isPresented: $showingExport) { JournalExportView(report: nil) }
             .sheet(isPresented: $showingInsights) {
                 FocusInsightsView(entries: store.journal.sessions, tasks: store.journal.tasks, calendar: localCalendar) {
                     showingInsights = false
@@ -68,6 +70,13 @@ struct HistoryView: View {
                 SessionNoteDestination(entryID: id, openFocus: openFocus, discardsOnDisappear: false)
             }
             .toolbar {
+                if store.journal.sessions.isEmpty && !store.journal.tasks.isEmpty {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button { showingExport = true } label: {
+                            Label("Export my data", systemImage: "square.and.arrow.up")
+                        }
+                    }
+                }
                 if !store.journal.sessions.isEmpty {
                     ToolbarItem(placement: .topBarLeading) {
                         Toggle(isOn: $notesOnly) {

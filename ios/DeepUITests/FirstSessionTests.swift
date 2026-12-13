@@ -469,7 +469,7 @@ final class FirstSessionTests: XCTestCase {
         XCTAssertEqual(details.value as? String, "Expanded")
     }
 
-    func testFocusCardOffersAnImageAndPrivateTextForTheDisplayedPeriod() throws {
+    func testExportJournalAndPreviewPrivateFocusCard() throws {
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: Date())
         func stamp(_ daysAgo: Int) throws -> Int {
@@ -486,18 +486,40 @@ final class FirstSessionTests: XCTestCase {
         """
         let app = launch(backup: backup)
         app.tabBars.buttons["History"].tap()
-        app.buttons["history.insights"].tap()
+        let insights = app.buttons["history.insights"]
+        XCTAssertTrue(insights.waitForExistence(timeout: 20))
+        insights.tap()
         let share = app.buttons["insights.share"]
         XCTAssertTrue(share.waitForExistence(timeout: 8))
         share.tap()
+        let json = app.buttons["export.json"]
+        let csv = app.buttons["export.csv"]
+        XCTAssertTrue(json.waitForExistence(timeout: 12))
+        XCTAssertTrue(csv.isEnabled)
+        photograph(app, "Export my data")
+        #if targetEnvironment(simulator)
+        if ProcessInfo.processInfo.environment["DEEP_TEST_FILES_EXPORT"] == "1" {
+            for (format, button) in [("JSON", json), ("CSV", csv)] {
+                button.tap()
+                let picker = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"]
+                let save = picker.buttons["Save"]
+                XCTAssertTrue(save.waitForExistence(timeout: 45))
+                photograph(app, "Save \(format) in Files")
+                save.tap()
+                let replace = app.alerts.buttons["Replace"]
+                if replace.waitForExistence(timeout: 2) { replace.tap() }
+                XCTAssertTrue(json.waitForExistence(timeout: 12))
+            }
+        }
+        #endif
+        app.buttons["export.card"].tap()
         let preview = app.descendants(matching: .any).matching(identifier: "insights.card.preview").firstMatch
         XCTAssertTrue(preview.waitForExistence(timeout: 10))
         XCTAssertTrue(preview.label.contains("Sessions · 5"))
         XCTAssertFalse(preview.label.localizedCaseInsensitiveContains("Private"))
         let image = app.buttons["insights.card.share"]
-        let text = app.buttons["insights.text.share"]
         XCTAssertTrue(image.exists)
-        XCTAssertTrue(text.exists)
+        XCTAssertFalse(app.buttons["insights.text.share"].exists)
         photograph(app, "Personal focus card preview")
 
         #if targetEnvironment(simulator)
@@ -520,7 +542,9 @@ final class FirstSessionTests: XCTestCase {
         }
         #endif
         app.navigationBars["Share focus"].buttons["Done"].tap()
-        XCTAssertTrue(app.navigationBars["Insights"].waitForExistence(timeout: 5))
+        XCTAssertTrue(json.waitForExistence(timeout: 8))
+        app.navigationBars["Export my data"].buttons["Done"].tap()
+        XCTAssertTrue(app.navigationBars["Insights"].waitForExistence(timeout: 8))
     }
 
     func testHourOpensTheSessionsAndShowsOnlyThePortionInThatHour() throws {
@@ -773,6 +797,9 @@ final class FirstSessionTests: XCTestCase {
         let share = app.buttons["insights.share"]
         XCTAssertTrue(share.waitForExistence(timeout: 10))
         share.tap()
+        let card = app.buttons["export.card"]
+        XCTAssertTrue(card.waitForExistence(timeout: 10))
+        card.tap()
         let preview = app.descendants(matching: .any).matching(identifier: "insights.card.preview").firstMatch
         XCTAssertTrue(preview.waitForExistence(timeout: 8))
         XCTAssertTrue(preview.label.contains("Most in a day"))
