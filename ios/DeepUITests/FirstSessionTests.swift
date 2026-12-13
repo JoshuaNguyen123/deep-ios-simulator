@@ -77,11 +77,15 @@ final class FirstSessionTests: XCTestCase {
         erase.tap()
         XCTAssertTrue(confirm.waitForExistence(timeout: 6))
         confirm.tap()
-        XCTAssertTrue(app.staticTexts["No sessions yet"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars["Data & privacy"].waitForNonExistence(timeout: 10), app.debugDescription)
+        let empty = app.descendants(matching: .any).matching(identifier: "history.empty").firstMatch
+        XCTAssertTrue(empty.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertFalse(app.buttons["history.entry"].firstMatch.exists)
         app.terminate()
         app.launch()
         history.tap()
-        XCTAssertTrue(app.staticTexts["No sessions yet"].waitForExistence(timeout: 10))
+        XCTAssertTrue(empty.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertFalse(app.buttons["history.entry"].firstMatch.exists)
     }
 
     private func photograph(_ app: XCUIApplication, _ name: String) {
@@ -495,7 +499,7 @@ final class FirstSessionTests: XCTestCase {
         photograph(app, "Time by task")
         chapter.tap()
         app.buttons["insights.session.a"].tap()
-        let note = app.descendants(matching: .any).matching(identifier: "history.note").firstMatch
+        let note = app.textViews["history.note"].firstMatch
         XCTAssertTrue(note.waitForExistence(timeout: 8))
         XCTAssertEqual(note.value as? String, "Return to the opening paragraph.")
         app.navigationBars.buttons.element(boundBy: 0).tap()
@@ -706,7 +710,7 @@ final class FirstSessionTests: XCTestCase {
         XCTAssertFalse(app.buttons["insights.session.elsewhere"].exists)
         photograph(app, "Earlier work on the selected task")
         older.tap()
-        let note = app.descendants(matching: .any).matching(identifier: "history.note").firstMatch
+        let note = app.textViews["history.note"].firstMatch
         XCTAssertEqual(note.value as? String, "Read the first margin note.")
         note.tap()
         note.typeText(" Keep it.")
@@ -779,7 +783,7 @@ final class FirstSessionTests: XCTestCase {
         writing.tap()
         XCTAssertFalse(app.buttons["insights.session.s1"].exists)
         app.buttons["insights.session.old"].tap()
-        let note = app.descendants(matching: .any).matching(identifier: "history.note").firstMatch
+        let note = app.textViews["history.note"].firstMatch
         XCTAssertTrue(note.waitForExistence(timeout: 6))
         XCTAssertEqual(note.value as? String, "Compare the opening of the earlier draft.")
     }
@@ -805,7 +809,7 @@ final class FirstSessionTests: XCTestCase {
         research.tap()
         XCTAssertFalse(app.buttons["insights.session.draft"].exists)
         app.buttons["insights.session.proof"].tap()
-        let note = app.descendants(matching: .any).matching(identifier: "history.note").firstMatch
+        let note = app.textViews["history.note"].firstMatch
         XCTAssertTrue(note.waitForExistence(timeout: 6))
         XCTAssertEqual(note.value as? String, "Recheck the primary source.")
     }
@@ -836,7 +840,7 @@ final class FirstSessionTests: XCTestCase {
         app.buttons["insights.dates"].tap()
         app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "insights.date.")).firstMatch.tap()
         app.buttons["insights.session.latest"].tap()
-        let note = app.descendants(matching: .any).matching(identifier: "history.note").firstMatch
+        let note = app.textViews["history.note"].firstMatch
         XCTAssertTrue(note.waitForExistence(timeout: 8))
         XCTAssertEqual(note.value as? String, "Compare line seven.")
     }

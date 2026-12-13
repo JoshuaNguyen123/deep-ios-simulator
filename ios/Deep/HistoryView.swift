@@ -26,6 +26,7 @@ struct HistoryView: View {
                 if store.journal.sessions.isEmpty {
                     ContentUnavailableView("No sessions yet", systemImage: "clock",
                                            description: Text("Saved focus blocks and pickup notes appear here."))
+                        .accessibilityIdentifier("history.empty")
                 } else {
                     let journal = store.journal
                     let request = HistoryRequest(entries: journal.sessions,
@@ -67,7 +68,7 @@ struct HistoryView: View {
             .onChange(of: isVisible) { _, visible in
                 if !visible { showingInsights = false }
             }
-            .sheet(isPresented: $showingPrivacy) { JournalPrivacyView() }
+            .sheet(isPresented: $showingPrivacy) { JournalPrivacyView(isPresented: $showingPrivacy) }
             .sheet(isPresented: $showingExport) { JournalExportView(report: nil) }
             .sheet(isPresented: $showingInsights) {
                 FocusInsightsView(entries: store.journal.sessions, tasks: store.journal.tasks, calendar: localCalendar) {
@@ -676,7 +677,7 @@ private struct BackupPicker: UIViewControllerRepresentable {
 
 private struct JournalPrivacyView: View {
     @EnvironmentObject private var store: JournalStore
-    @Environment(\.dismiss) private var dismiss
+    @Binding var isPresented: Bool
     #if !DEEP_PERSONAL
     @AppStorage("deep.widgetTitles") private var showWidgetTitles = false
     #endif
@@ -746,7 +747,7 @@ private struct JournalPrivacyView: View {
             .navigationTitle("Data & privacy")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { isPresented = false } }
             }
             .sheet(isPresented: $exporting) { JournalExportView(report: nil) }
             .alert("Erase this iPhone’s journal?", isPresented: $confirmingErase) {
@@ -764,8 +765,8 @@ private struct JournalPrivacyView: View {
     }
 
     private func eraseJournal() {
-        guard canErase else { return }
-        guard store.change({ $0 = Journal() }) else { eraseError = true; return }
+        guard canErase else { eraseError = true; return }
+        guard store.change(hideWidgetTitles: true, { $0 = Journal() }) else { eraseError = true; return }
         #if !DEEP_PERSONAL
         showWidgetTitles = false
         #endif
@@ -777,7 +778,7 @@ private struct JournalPrivacyView: View {
             #if !DEEP_PERSONAL
             try FocusShieldStore.ledger().stop(keeping: nil)
             #endif
-            dismiss()
+            isPresented = false
         } catch {
             eraseError = true
         }

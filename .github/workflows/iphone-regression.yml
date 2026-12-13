@@ -1,0 +1,51 @@
+name: iPhone regression checks
+on:
+  push:
+    branches: [deep/iphone-personal]
+permissions:
+  contents: read
+jobs:
+  simulator:
+    if: github.event.repository.private == false
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-26, appearance: light, suite: insights }
+          - { runner: macos-26, appearance: dark, suite: privacy }
+          - { runner: macos-15, appearance: dark, suite: compact }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Run focused tests on a clean iPhone
+        env:
+          SUITE: ${{ matrix.suite }}
+          APPEARANCE: ${{ matrix.appearance }}
+        run: |
+          set -euo pipefail
+          device=$(xcrun simctl list devices available -j | python3 -c '
+          import json, os, sys
+          small = os.environ["SUITE"] == "compact"
+          for runtime, rows in json.load(sys.stdin)["devices"].items():
+              if ("iOS-18-" if small else "iOS-26-") in runtime:
+                  for row in rows:
+                      if (row["name"] == "iPhone SE (3rd generation)" if small else row["name"].startswith("iPhone")):
+                          print(row["udid"])
+                          sys.exit()
+          sys.exit("Missing iOS runtime")')
+          xcrun simctl bootstatus "$device" -b
+          xcrun simctl ui "$device" appearance "$APPEARANCE"
+          case "$SUITE" in
+            insights) checks=(InsightsRangesPatternsAndTaskDrillDown InterruptedHistoryEditRestoresItsDraftAndBackKeepsTheSavedNote) ;;
+            privacy) checks=(PrivateJournalControlsKeepEraseExplicit TodayOffersOptionalConnectionsBeforeFirstSession CompletionNotificationOpensReviewFromHistory) ;;
+            compact) checks=(QuickTitleSurvivesBackgroundAndRelaunch TodayOffersOptionalConnectionsBeforeFirstSession AccessibilitySizeKeepsTimerAndPauseReachable PrivateJournalControlsKeepEraseExplicit) ;;
+          esac
+          args=()
+          for check in "${checks[@]}"; do args+=("-only-testing:DeepUITests/FirstSessionTests/test$check"); done
+          xcodebuild test -project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$device" \
+            -parallel-testing-enabled NO -resultBundlePath "$RUNNER_TEMP/Checks.xcresult" "${args[@]}"
+          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Checks.xcresult" > "$RUNNER_TEMP/counts.json"
+          python3 -c 'import json,sys; stats=json.load(open(sys.argv[1])); assert stats["passedTests"]==int(sys.argv[2]),stats' "$RUNNER_TEMP/counts.json" "${#checks[@]}"
