@@ -1677,7 +1677,11 @@ final class FocusAnalyticsTests: XCTestCase {
         length.tap()
         XCTAssertTrue(length.isSelected)
         let start = app.buttons["task.addAndBegin"]
-        if !start.isHittable { app.swipeUp() }
+        XCTAssertTrue(start.isHittable)
+        let keyboard = app.keyboards.firstMatch
+        if keyboard.exists {
+            XCTAssertLessThanOrEqual(start.frame.maxY, keyboard.frame.minY + 1)
+        }
         captureScreen("Size a task", in: app)
         start.tap()
         XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 8))

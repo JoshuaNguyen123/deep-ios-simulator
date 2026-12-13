@@ -395,6 +395,14 @@ struct AddTaskView: View {
                 } footer: {
                     Text("Add a subject with #, like “Practice scales #Guitar 15m”.")
                 }
+                if isJot {
+                    DisclosureGroup("Focus time and checklist") { focusTime; checklist }
+                } else {
+                    Section("Checklist") { checklist }
+                }
+            }
+            // Keep the start action reachable above the keyboard on a compact phone.
+            .safeAreaInset(edge: .bottom, spacing: 0) {
                 if canBegin {
                     Button {
                         add(start: true)
@@ -405,13 +413,9 @@ struct AddTaskView: View {
                     .nativeActionStyle(prominent: true)
                     .tint(FocusStyle.filledSlate).foregroundStyle(.white)
                     .disabled(!canAdd)
-                    .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+                    .padding(.horizontal, 16).padding(.vertical, 8)
+                    .background(.regularMaterial)
                     .accessibilityIdentifier("task.addAndBegin")
-                }
-                if isJot {
-                    DisclosureGroup("Focus time and checklist") { focusTime; checklist }
-                } else {
-                    Section("Checklist") { checklist }
                 }
             }
             .navigationTitle(isJot ? "Jot a task" : "New task").navigationBarTitleDisplayMode(.inline)
