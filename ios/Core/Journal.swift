@@ -633,7 +633,22 @@ struct Journal: Codable, Equatable {
 }
 
 struct JournalFile {
+    enum ReadIssue: Error { case damaged(Data), newerVersion }
+    private struct Header: Decodable { let version: Int }
     let url: URL
+
+    /// The user has reviewed a full backup and confirmed replacement. Never
+    /// treat an unlock error, a newer format, or a changed file as damage.
+    func replaceDamaged(_ expected: Data, with recovery: JournalRecovery) throws {
+        guard recovery.replaces, recovery.original == Journal() else { throw RecoveryIssue.invalid }
+        do {
+            _ = try load()
+            throw RecoveryIssue.changed
+        } catch ReadIssue.damaged(let actual) {
+            guard actual == expected else { throw RecoveryIssue.changed }
+            try store(recovery.result)
+        }
+    }
 
     func load() throws -> Journal {
         let data: Data
@@ -642,8 +657,16 @@ struct JournalFile {
         } catch let error as NSError where error.domain == NSCocoaErrorDomain && error.code == NSFileReadNoSuchFileError {
             return Journal()
         }
-        let book = try JSONDecoder().decode(Journal.self, from: data)
-        guard book.version == 1 else { throw CocoaError(.fileReadUnknown) }
+        let book: Journal
+        do {
+            book = try JSONDecoder().decode(Journal.self, from: data)
+        } catch is DecodingError {
+            if let header = try? JSONDecoder().decode(Header.self, from: data), header.version != 1 {
+                throw ReadIssue.newerVersion
+            }
+            throw ReadIssue.damaged(data)
+        }
+        guard book.version == 1 else { throw ReadIssue.newerVersion }
         #if os(iOS)
         // Upgrade journals written by earlier builds without rewriting their contents.
         try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: url.path)
@@ -658,6 +681,62 @@ struct JournalFile {
     func store(encoded: Data) throws {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try encoded.write(to: url, options: [.atomic, .completeFileProtection])
+    }
+}
+
+/// Review choices survive an interruption but cannot authorize notifications.
+/// A plan for tomorrow is only valid on the day the user made that choice.
+struct ReviewChoices: Equatable {
+    var mood: Int?
+    var firstTomorrow: Bool
+
+    static func moodKey(_ id: String) -> String { "deep.reviewMood." + id }
+    static func planKey(_ id: String) -> String { "deep.reviewPlan." + id }
+
+    init(sessionID: String, drafts: [String: String], today: String) {
+        mood = drafts[Self.moodKey(sessionID)].flatMap { Int($0) }.flatMap { (1...10).contains($0) ? $0 : nil }
+        firstTomorrow = drafts[Self.planKey(sessionID)] == today
+    }
+}
+
+/// Only changed fields are persisted. A missing key keeps the saved value,
+/// while an empty string deliberately clears a field (including a rating).
+struct HistoryEditDraft {
+    static let entryKey = "deep.historyNoteDraft.entry"
+    let entry: FocusEntry
+    var note: String
+    var reflection: String
+    var mood: Int?
+
+    private var noteKey: String { "deep.historyNoteDraft.text." + entry.id }
+    private var reflectionKey: String { "deep.historyNoteDraft.reflection." + entry.id }
+    private var moodKey: String { "deep.historyNoteDraft.mood." + entry.id }
+
+    init(entry: FocusEntry, drafts: [String: String]) {
+        self.entry = entry
+        note = entry.note ?? ""
+        reflection = entry.reflection ?? ""
+        mood = entry.localMood
+        if let text = drafts[noteKey] { note = text }
+        if let text = drafts[reflectionKey] { reflection = text }
+        if let rating = drafts[moodKey] {
+            if rating.isEmpty { mood = nil }
+            else if let value = Int(rating), (1...10).contains(value) { mood = value }
+        }
+    }
+
+    var changes: [String: String] {
+        var values = [String: String]()
+        if note != (entry.note ?? "") { values[noteKey] = note }
+        if reflection != (entry.reflection ?? "") { values[reflectionKey] = reflection }
+        if mood != entry.localMood { values[moodKey] = mood.map { String($0) } ?? "" }
+        if !values.isEmpty { values[Self.entryKey] = entry.id }
+        return values
+    }
+
+    static func keys(for id: String, current: String?) -> [String] {
+        let fields = ["text", "reflection", "mood"].map { "deep.historyNoteDraft." + $0 + "." + id }
+        return current == id ? fields + [entryKey] : fields
     }
 }
 

@@ -40,6 +40,14 @@ Manually verify VoiceOver order and adjustment, Switch Control, Reduce Motion, I
 
 Open **History → Data & privacy** for the privacy policy, title visibility, file export and journal deletion. Export all dates as JSON or save sessions as CSV. Both files contain readable personal data. Choose **Restore from file** on the privacy screen and select a full Deep for iPhone JSON backup to replace the local journal after review. A restored timer is paused at the export time. A full restore clears recovery drafts and notification schedules, disconnects Calendar and Reminders, and hides widget task names. Reconnect or show names again by choice. A sessions CSV adds missing sessions and leaves existing tasks and history in place. Use the separate desktop import to merge desktop backups. Finish or discard any active timer before erasing the journal. Erasure disconnects planning accounts, cancels scheduled Deep reminders, and clears saved tasks, entries and drafts. It leaves original Apple Reminders, device backups and previously exported files. Save a built-in landscape to remove a selected photo. Clear any Screen Time selection separately in App blocking.
 
+### Recovering interrupted work
+
+Notes, reflections and mood edits are stored in a protected draft file on the iPhone. Reopening a review on the same day also recovers the choice to put the task first tomorrow. Reminder requests still require an explicit save. Use Back to discard an unsaved History edit.
+
+Deep checks exported files with its restore reader. If a warning appears, keep the original journal. A reference copy may exceed the import limit or omit sessions on restore. A full JSON export preserves the task links and timer that a CSV leaves out.
+
+If the journal is unavailable, unlock the phone and try again. Install an update if Deep reports a different journal version. For damaged data, open **Recovery options** to save the original file privately in Files. Choose a full Deep for iPhone JSON backup and review its date and counts. Confirming replacement discards the damaged file and previous drafts. Cancel to keep the original in place.
+
 ## Following a session away from Deep
 
 These interfaces belong to the full native app. The [Personal Team build](Personal/README.md) includes local alerts and omits the extensions.

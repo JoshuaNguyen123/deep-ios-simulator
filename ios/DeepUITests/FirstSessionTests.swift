@@ -2150,6 +2150,12 @@ final class FocusAnalyticsTests: XCTestCase {
         schedule.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
         XCTAssertEqual(schedule.value as? String, "1")
         XCTAssertEqual(app.switches["review.pickupReminder"].value as? String, "0")
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(schedule.waitForExistence(timeout: 8))
+        XCTAssertEqual(schedule.value as? String, "1")
+        XCTAssertEqual(app.switches["review.pickupReminder"].value as? String, "0")
+        if !schedule.isHittable { app.swipeUp() }
         captureScreen("Tomorrow in review", in: app)
         let note = app.descendants(matching: .any).matching(identifier: "review.nextStep").firstMatch
         note.tap()

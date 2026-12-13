@@ -12,6 +12,8 @@ import WidgetKit
 final class JournalStore: ObservableObject {
     @Published private(set) var journal = Journal()
     @Published private(set) var loadFailed = false
+    @Published private(set) var damagedFile: Data?
+    @Published private(set) var needsUpdate = false
     @Published private(set) var importing = false
     @Published var message: String?
     private var pendingBackups: [DesktopBackupInput] = []
@@ -41,11 +43,37 @@ final class JournalStore: ObservableObject {
     func reload() {
         do {
             journal = try file.load()
+            damagedFile = nil
+            needsUpdate = false
             loadFailed = false
-            publishWidget()
         } catch {
             loadFailed = true
+            if case JournalFile.ReadIssue.damaged(let data) = error {
+                damagedFile = data
+            } else { damagedFile = nil }
+            if case JournalFile.ReadIssue.newerVersion = error { needsUpdate = true }
+            else { needsUpdate = false }
+        }
+        publishWidget()
+    }
+
+    func restore(_ review: JournalRecovery, damaged: Data?) -> Bool {
+        guard let damaged else {
+            return change(hideWidgetTitles: review.replaces) { try review.apply(to: &$0) }
+        }
+        guard loadFailed, damagedFile == damaged, !importing else { return false }
+        do {
+            try file.replaceDamaged(damaged, with: review)
+            #if !DEEP_PERSONAL
+            UserDefaults.standard.set(false, forKey: "deep.widgetTitles")
+            #endif
+            journal = review.result
+            damagedFile = nil
+            loadFailed = false
             publishWidget()
+            return true
+        } catch {
+            return false
         }
     }
 
@@ -288,12 +316,23 @@ struct RootView: View {
     private var appScreens: some View {
         Group {
             if store.loadFailed {
-                ContentUnavailableView {
-                    Label("Journal unavailable", systemImage: "book.closed")
-                } description: {
-                    Text("Unlock your iPhone and try again. If the problem continues, keep Deep installed to preserve your journal.")
-                } actions: {
-                    Button("Try again", action: store.reload)
+                NavigationStack {
+                    ContentUnavailableView {
+                        Label("Journal unavailable", systemImage: "book.closed")
+                    } description: {
+                        if store.needsUpdate {
+                            Text("This journal uses a different format. Check for a Deep update before trying again.")
+                        } else if store.damagedFile != nil {
+                            Text("Deep couldn’t read the saved journal. Keep Deep installed. You can save a copy and restore a full Deep journal backup.")
+                        } else {
+                            Text("Unlock your iPhone and try again. If the problem continues, keep Deep installed to preserve your journal.")
+                        }
+                    } actions: {
+                        Button("Try again", action: store.reload)
+                        if let damaged = store.damagedFile {
+                            NavigationLink("Recovery options") { JournalRestoreView(damaged: damaged) }
+                        }
+                    }
                 }
             } else {
                 TabView(selection: $tab) {
@@ -331,7 +370,13 @@ struct RootView: View {
             .onChange(of: notifications.openedPickupID) { _, _ in openPendingPickup() }
             .onChange(of: pickupEntries) { _, _ in syncPickups() }
             .onChange(of: store.loadFailed) { _, failed in
-                if !failed { syncPickups(); openPendingSession(); openPendingPickup(); openPendingURL() }
+                if !failed {
+                    if store.journal.active != nil { tab = .focus }
+                    syncPickups()
+                    openPendingSession()
+                    openPendingPickup()
+                    openPendingURL()
+                }
             }
             .sheet(item: $linkedTask) { task in
                 TaskDetailsSheet(taskID: task.id, openFocus: {
@@ -385,7 +430,7 @@ struct RootView: View {
             .onChange(of: widgetTitles) { _, _ in store.publishWidget() }
             #endif
             .onChange(of: scenePhase) { _, phase in if phase == .active {
-                if store.loadFailed { store.reload() }
+                if store.loadFailed && store.damagedFile == nil { store.reload() }
                 reconcile()
                 planning.refresh(store)
                 openPendingURL()

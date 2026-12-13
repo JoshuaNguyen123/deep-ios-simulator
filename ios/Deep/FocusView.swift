@@ -696,8 +696,8 @@ struct SessionNoteDraft: DynamicProperty {
     }
 
     static func discard(sessionID: String) {
-        DraftRecovery.removeObject(forKey: key(sessionID))
-        DraftRecovery.removeObject(forKey: key("reflection." + sessionID))
+        DraftRecovery.update([:], removing: [key(sessionID), key("reflection." + sessionID),
+                                              ReviewChoices.moodKey(sessionID), ReviewChoices.planKey(sessionID)])
     }
 }
 
@@ -752,9 +752,8 @@ private struct ReviewSession: View {
     @SessionNoteDraft private var reflection: String
     @FocusState private var writingNote: Bool
     @FocusState private var reflecting: Bool
-    @State private var mood: Int?
+    @State private var choices: ReviewChoices
     @State private var wantsPickupReminder = false
-    @State private var firstTomorrow = false
     @State private var arrived = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -770,6 +769,8 @@ private struct ReviewSession: View {
         _tab = tab
         _note = SessionNoteDraft(sessionID: focus.id)
         _reflection = SessionNoteDraft(sessionID: "reflection." + focus.id)
+        _choices = State(initialValue: ReviewChoices(sessionID: focus.id,
+            drafts: (try? DraftRecovery.file.contents()) ?? [:], today: Journal.dayKey(.now)))
     }
 
     var body: some View {
@@ -798,7 +799,12 @@ private struct ReviewSession: View {
                     .frame(minHeight: 44, alignment: .leading)
                     .accessibilityIdentifier("review.reflection")
                     .accessibilityHint("Saved in History, separate from your next step")
-                MoodPicker(rating: $mood)
+                MoodPicker(rating: $choices.mood)
+                    .onChange(of: choices.mood) { _, rating in
+                        let key = ReviewChoices.moodKey(focus.id)
+                        if let rating { DraftRecovery.set(String(rating), forKey: key) }
+                        else { DraftRecovery.removeObject(forKey: key) }
+                    }
             }
             Section {
                 if remaining > 0 { Text(remaining == 1 ? "1 step remaining" : "\(remaining) steps remaining").foregroundStyle(FocusStyle.supportingText) }
@@ -810,7 +816,12 @@ private struct ReviewSession: View {
                     .contentShape(Rectangle())
                     .simultaneousGesture(TapGesture().onEnded { writingNote = true })
                     .accessibilityIdentifier("review.nextStep")
-                Toggle("Make this first tomorrow", isOn: $firstTomorrow)
+                Toggle("Make this first tomorrow", isOn: $choices.firstTomorrow)
+                    .onChange(of: choices.firstTomorrow) { _, selected in
+                        let key = ReviewChoices.planKey(focus.id)
+                        if selected { DraftRecovery.set(Journal.dayKey(.now), forKey: key) }
+                        else { DraftRecovery.removeObject(forKey: key) }
+                    }
                     .accessibilityIdentifier("review.firstTomorrow")
                     .accessibilityHint("Save to move this task to the top of tomorrow’s plan")
                 Toggle("Remind me to continue", isOn: $wantsPickupReminder)
@@ -822,7 +833,7 @@ private struct ReviewSession: View {
                 }
             }
             Section {
-                if firstTomorrow {
+                if choices.firstTomorrow {
                     Button("Save for tomorrow") { save(markDone: false) }
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .listRowBackground(Color.clear)
@@ -885,7 +896,7 @@ private struct ReviewSession: View {
         func commit(pickupAt: Date? = nil) -> Bool {
             guard store.journal.active?.id == focus.id,
                   store.change({ $0.save(sessionID: focus.id, note: note, markDone: markDone, pickupAt: pickupAt,
-                                         mood: mood, firstTomorrow: firstTomorrow, reflection: reflection, at: .now) }),
+                                         mood: choices.mood, firstTomorrow: choices.firstTomorrow, reflection: reflection, at: .now) }),
                   store.journal.active == nil else { return false }
             tab = .today
             return true
@@ -945,9 +956,14 @@ enum DraftRecovery {
 
     @discardableResult
     static func set(_ value: String, forKey key: String) -> Bool {
+        update([key: value])
+    }
+
+    @discardableResult
+    static func update(_ changes: [String: String], removing keys: [String] = []) -> Bool {
         do {
-            try file.update([key: value])
-            UserDefaults.standard.removeObject(forKey: key)
+            try file.update(changes, removing: keys)
+            for key in Array(changes.keys) + keys { UserDefaults.standard.removeObject(forKey: key) }
             return true
         } catch {
             // The live editor still owns the text. Don't fall back to writing it in preferences.
@@ -957,8 +973,7 @@ enum DraftRecovery {
     }
 
     static func removeObject(forKey key: String) {
-        UserDefaults.standard.removeObject(forKey: key)
-        try? file.update([:], removing: [key])
+        update([:], removing: [key])
     }
 
     static func erase() throws {

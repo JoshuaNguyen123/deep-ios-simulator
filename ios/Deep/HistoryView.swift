@@ -255,25 +255,16 @@ struct SessionNoteDestination: View {
 }
 
 enum InterruptedHistoryEdit {
-    static let entryKey = "deep.historyNoteDraft.entry"
-
-    static func textKey(_ id: String) -> String { "deep.historyNoteDraft.text." + id }
-    static func reflectionKey(_ id: String) -> String { "deep.historyNoteDraft.reflection." + id }
-
     static func discard(_ id: String) {
-        let defaults = DraftRecovery.self
-        defaults.removeObject(forKey: textKey(id))
-        defaults.removeObject(forKey: reflectionKey(id))
-        if defaults.string(forKey: entryKey) == id { defaults.removeObject(forKey: entryKey) }
+        let current = DraftRecovery.string(forKey: HistoryEditDraft.entryKey)
+        DraftRecovery.update([:], removing: HistoryEditDraft.keys(for: id, current: current))
     }
 
     static func entry(in journal: Journal) -> String? {
-        let defaults = DraftRecovery.self
-        guard let id = defaults.string(forKey: entryKey),
+        guard let drafts = try? DraftRecovery.file.contents(),
+              let id = drafts[HistoryEditDraft.entryKey],
               let entry = journal.sessions.first(where: { $0.id == id }) else { return nil }
-        if let draft = defaults.string(forKey: textKey(id)), draft != (entry.note ?? "") { return id }
-        if let draft = defaults.string(forKey: reflectionKey(id)), draft != (entry.reflection ?? "") { return id }
-        return nil
+        return HistoryEditDraft(entry: entry, drafts: drafts).changes.isEmpty ? nil : id
     }
 }
 
@@ -283,41 +274,29 @@ private struct SessionNoteEditor: View {
     @Environment(\.scenePhase) private var scenePhase
     // The editor owns the live text. The protected file is a recovery copy, never a
     // competing source of text while the keyboard is delivering keystrokes.
-    @State private var draft: String?
-    @State private var reflection: String
-    @State private var mood: Int?
+    @State private var edit: HistoryEditDraft
     let entry: FocusEntry
-
     let openFocus: () -> Void
-
     let discardsOnDisappear: Bool
 
     init(entry: FocusEntry, openFocus: @escaping () -> Void, discardsOnDisappear: Bool) {
         self.entry = entry
         self.openFocus = openFocus
         self.discardsOnDisappear = discardsOnDisappear
-        _mood = State(initialValue: entry.localMood)
-        _draft = State(initialValue: DraftRecovery.string(forKey: InterruptedHistoryEdit.textKey(entry.id)))
-        _reflection = State(initialValue: DraftRecovery.string(forKey: InterruptedHistoryEdit.reflectionKey(entry.id))
-                            ?? entry.reflection ?? "")
+        _edit = State(initialValue: HistoryEditDraft(entry: entry, drafts: (try? DraftRecovery.file.contents()) ?? [:]))
     }
 
-    private var note: String { draft ?? entry.note ?? "" }
+    private var note: String { edit.note }
+    private var reflection: String { edit.reflection }
+    private var mood: Int? { edit.mood }
 
-    private var editingNote: Binding<String> {
-        Binding(get: { note }, set: { text in
-            if text == (entry.note ?? "") {
-                draft = nil
-                DraftRecovery.removeObject(forKey: InterruptedHistoryEdit.textKey(entry.id))
-                if reflection == (entry.reflection ?? "") { clearDraft() }
-            } else {
-                draft = text
-                let defaults = DraftRecovery.self
-                defaults.set(text, forKey: InterruptedHistoryEdit.textKey(entry.id))
-                if defaults.string(forKey: InterruptedHistoryEdit.entryKey) != entry.id {
-                    defaults.set(entry.id, forKey: InterruptedHistoryEdit.entryKey)
-                }
-            }
+    private func binding<T>(_ field: WritableKeyPath<HistoryEditDraft, T>) -> Binding<T> {
+        Binding(get: { edit[keyPath: field] }, set: { value in
+            edit[keyPath: field] = value
+            // Store the editor location and changed fields in a single protected write.
+            let changes = edit.changes
+            if changes.isEmpty { clearDraft() }
+            else { DraftRecovery.update(changes, removing: HistoryEditDraft.keys(for: entry.id, current: nil)) }
         })
     }
 
@@ -332,20 +311,10 @@ private struct SessionNoteEditor: View {
                 Divider()
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Reflection").font(.subheadline.weight(.semibold))
-                    TextField("How did it go? (optional)", text: $reflection, axis: .vertical)
+                    TextField("How did it go? (optional)", text: binding(\.reflection), axis: .vertical)
                         .lineLimit(1...8)
                         .frame(minHeight: 44, alignment: .leading)
                         .accessibilityIdentifier("history.reflection")
-                        .onChange(of: reflection) { _, text in
-                            let defaults = DraftRecovery.self
-                            if text == (entry.reflection ?? "") {
-                                defaults.removeObject(forKey: InterruptedHistoryEdit.reflectionKey(entry.id))
-                                if draft == nil { clearDraft() }
-                            } else {
-                                defaults.set(text, forKey: InterruptedHistoryEdit.reflectionKey(entry.id))
-                                defaults.set(entry.id, forKey: InterruptedHistoryEdit.entryKey)
-                            }
-                        }
                 }
                 VStack(alignment: .leading, spacing: 9) {
                     Text("Where should I pick up?")
@@ -360,7 +329,7 @@ private struct SessionNoteEditor: View {
                         .foregroundStyle(note.isEmpty ? Color(uiColor: .placeholderText) : .clear)
                         .accessibilityHidden(true)
                         .overlay {
-                            TextEditor(text: editingNote)
+                            TextEditor(text: binding(\.note))
                                 .font(.body).lineSpacing(3)
                                 .scrollContentBackground(.hidden)
                                 .tint(FocusStyle.metal)
@@ -403,7 +372,7 @@ private struct SessionNoteEditor: View {
                     RecordedIntervals(stretches: stretches)
                 }
                 LabeledContent {
-                    MoodPicker(rating: $mood, original: entry.desktopContext?.mood).labelsHidden()
+                    MoodPicker(rating: binding(\.mood), original: entry.desktopContext?.mood).labelsHidden()
                         .accessibilityLabel("Mood")
                 } label: { Text("Mood") }
                 if let context = entry.desktopContext {
@@ -815,7 +784,9 @@ private struct JournalPrivacyView: View {
     }
 }
 
-private struct JournalRestoreView: View {
+struct JournalRestoreView: View {
+    var damaged: Data? = nil
+    @State private var savingCopy = false
     @EnvironmentObject private var store: JournalStore
     @State private var choosing = false
     @State private var reading = false
@@ -826,11 +797,20 @@ private struct JournalRestoreView: View {
     @State private var status: String?
 
     private var blocked: Bool {
-        store.journal.active != nil || store.importing || store.loadFailed
+        if let damaged { return !store.loadFailed || store.damagedFile != damaged || store.importing }
+        return store.journal.active != nil || store.importing || store.loadFailed
     }
 
     var body: some View {
         List {
+            if damaged != nil {
+                Section {
+                    Button("Save damaged file to Files") { savingCopy = true }
+                        .disabled(reading || blocked)
+                } footer: {
+                    Text("This copy may contain private text. Choose On My iPhone to keep it local. It preserves the original file for troubleshooting and cannot be used as a full backup.")
+                }
+            }
             Section {
                 Button { choosing = true } label: {
                     InsightActionLabel("Choose file", symbol: "folder")
@@ -839,7 +819,9 @@ private struct JournalRestoreView: View {
                 .disabled(reading || blocked)
                 if reading { ProgressView("Checking file") }
             } footer: {
-                if blocked {
+                if damaged != nil {
+                    Text("Select a full JSON journal exported from Deep for iPhone. A CSV cannot replace a damaged journal.")
+                } else if blocked {
                     Text("Finish or discard the timer and wait for any import to finish.")
                 } else {
                     Text("Choose an iPhone journal JSON to replace your journal, or a Deep sessions CSV to add missing sessions. You can check the file before saving.")
@@ -877,7 +859,11 @@ private struct JournalRestoreView: View {
                         #if !DEEP_PERSONAL
                         Text("Widget task names will be hidden until you turn them on again.")
                         #endif
-                        Text("This replaces \(review.original.tasks.count) tasks and \(review.original.sessions.count) sessions, clears drafts and scheduled alerts, and disconnects Calendar and Reminders. Export a copy of your current journal first if you want to keep it.")
+                        if damaged != nil {
+                            Text("This permanently replaces the damaged file, clears drafts and alerts, and disconnects Calendar and Reminders. Save a copy first if you want to keep the original.")
+                        } else {
+                            Text("This replaces \(review.original.tasks.count) tasks and \(review.original.sessions.count) sessions, clears drafts and scheduled alerts, and disconnects Calendar and Reminders. Export a copy of your current journal first if you want to keep it.")
+                        }
                     } else {
                         Text("CSV keeps existing tasks and sessions. Checklists, timer state and task links require a full journal.")
                     }
@@ -895,7 +881,15 @@ private struct JournalRestoreView: View {
         .onChange(of: review != nil) { _, ready in reviewFocused = ready }
         .navigationTitle("Restore from file")
         .navigationBarTitleDisplayMode(.inline)
-        .fileImporter(isPresented: $choosing, allowedContentTypes: [.json, .commaSeparatedText]) { selection in
+        .fileExporter(isPresented: $savingCopy, document: damaged.map { JournalDocument(data: $0) },
+                      contentType: .json, defaultFilename: "Deep-Damaged-Journal") { result in
+            switch result {
+            case .success: status = "Original file copied. Your journal is unchanged."
+            case .failure(let error):
+                if (error as? CocoaError)?.code != .userCancelled { status = "Couldn’t copy the file. Try another location." }
+            }
+        }
+        .fileImporter(isPresented: $choosing, allowedContentTypes: damaged == nil ? [.json, .commaSeparatedText] : [.json]) { selection in
             do {
                 let input = DesktopBackupInput.document(try selection.get())
                 prepare(input)
@@ -931,6 +925,7 @@ private struct JournalRestoreView: View {
                     try JournalRecovery(input.read(), current: original)
                 }.value
                 guard store.journal == original else { throw RecoveryIssue.changed }
+                guard damaged == nil || candidate.replaces else { throw RecoveryIssue.invalid }
                 review = candidate
             } catch {
                 status = error.localizedDescription
@@ -942,7 +937,7 @@ private struct JournalRestoreView: View {
         guard let review, !blocked, !reading else { return }
         self.review = nil
         guard review.original == store.journal else { status = RecoveryIssue.changed.localizedDescription; return }
-        guard store.change(hideWidgetTitles: review.replaces, { try review.apply(to: &$0) }) else {
+        guard store.restore(review, damaged: damaged) else {
             status = "Couldn’t save the file. Your journal is unchanged."
             return
         }
@@ -951,10 +946,12 @@ private struct JournalRestoreView: View {
             UNUserNotificationCenter.current().removeAllDeliveredNotifications()
             NotificationCenter.default.post(name: .deepJournalErased, object: nil)
             do { try DraftRecovery.erase() } catch {
-                status = "Journal restored. Some old drafts could not be cleared."
+                if damaged != nil { store.message = "Journal restored. Some old drafts could not be cleared." }
+                else { status = "Journal restored. Some old drafts could not be cleared." }
                 return
             }
         }
+        if damaged != nil { store.message = "Journal restored." }
         status = review.replaces ? "Journal restored." : "Added \(review.sessionCount) sessions."
     }
 }

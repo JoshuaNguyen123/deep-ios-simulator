@@ -64,6 +64,49 @@ final class JournalExportTests: XCTestCase {
 }
 
 final class JournalDraftFileTests: XCTestCase {
+    func testReviewChoicesStayWithSessionAndTomorrowDoesNotDriftAfterRelaunch() throws {
+        let drafts = [ReviewChoices.moodKey("A"): "8", ReviewChoices.planKey("A"): "2026-12-13",
+                      ReviewChoices.moodKey("B"): "11"]
+        let resumed = ReviewChoices(sessionID: "A", drafts: drafts, today: "2026-12-13")
+        XCTAssertEqual(resumed.mood, 8)
+        XCTAssertTrue(resumed.firstTomorrow)
+        let nextDay = ReviewChoices(sessionID: "A", drafts: drafts, today: "2026-12-14")
+        XCTAssertFalse(nextDay.firstTomorrow)
+        XCTAssertEqual(nextDay.mood, 8)
+        let other = ReviewChoices(sessionID: "B", drafts: drafts, today: "2026-12-13")
+        XCTAssertNil(other.mood)
+        XCTAssertFalse(other.firstTomorrow)
+    }
+
+    func testHistoryRecoveryDistinguishesClearedValuesAndKeepsOtherDrafts() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = JournalDraftFile(url: directory.appendingPathComponent("recovery.json"))
+        let entry = FocusEntry(id: "entry", title: "Reading", startedAt: .distantPast,
+                               endedAt: .distantPast, seconds: 0, note: "Saved", localMood: 6)
+        var edit = HistoryEditDraft(entry: entry, drafts: [:])
+        XCTAssertTrue(edit.changes.isEmpty)
+        edit.note = ""
+        edit.mood = nil
+        edit.reflection = "Keep going"
+        try file.update(edit.changes)
+        let values = try file.contents()
+        XCTAssertEqual(values[HistoryEditDraft.entryKey], entry.id)
+        let recovered = HistoryEditDraft(entry: entry, drafts: values)
+        XCTAssertNil(recovered.mood)
+        XCTAssertEqual(recovered.note, "")
+        XCTAssertEqual(recovered.reflection, "Keep going")
+        edit.note = "Saved"
+        edit.mood = 9
+        try file.update(edit.changes, removing: HistoryEditDraft.keys(for: entry.id, current: nil))
+        let revised = try file.contents()
+        XCTAssertNil(revised["deep.historyNoteDraft.text.entry"])
+        XCTAssertEqual(HistoryEditDraft(entry: entry, drafts: revised).mood, 9)
+        try file.update([HistoryEditDraft.entryKey: "other", "deep.historyNoteDraft.text.other": "Other"])
+        try file.update([:], removing: HistoryEditDraft.keys(for: entry.id, current: "other"))
+        XCTAssertEqual(try file.contents(), [HistoryEditDraft.entryKey: "other", "deep.historyNoteDraft.text.other": "Other"])
+    }
+
     func testInterruptedEditsRecoverSeparatelyAndClearOnErase() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -134,6 +177,46 @@ extension JournalExportTests {
         let file = JournalFile(url: url)
         try file.store(target)
         XCTAssertEqual(try file.load(), target)
+    }
+
+    func testEmergencyRecoveryOnlyReplacesTheReviewedDamagedFile() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let file = JournalFile(url: dir.appendingPathComponent("journal.json"))
+        let source = example()
+        let backup = try JournalExportFormat.journal.data(from: source, at: now)
+        let review = try JournalRecovery(backup, current: Journal())
+        let damaged = Data("{".utf8)
+        XCTAssertThrowsError(try file.replaceDamaged(damaged, with: review))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.url.path))
+        try damaged.write(to: file.url)
+        XCTAssertThrowsError(try file.load()) { error in
+            guard case JournalFile.ReadIssue.damaged(let copy) = error else { return XCTFail("Missing recovery copy") }
+            XCTAssertEqual(copy, damaged)
+        }
+        var single = source
+        single.sessions.removeLast()
+        let csv = try JournalExportFormat.sessions.data(from: single, at: now)
+        let additions = try JournalRecovery(csv, current: Journal())
+        XCTAssertThrowsError(try file.replaceDamaged(damaged, with: additions))
+        XCTAssertEqual(try Data(contentsOf: file.url), damaged)
+        let changed = Data("changed".utf8)
+        try changed.write(to: file.url)
+        XCTAssertThrowsError(try file.replaceDamaged(damaged, with: review))
+        XCTAssertEqual(try Data(contentsOf: file.url), changed)
+        let newer = Data(#"{"version":42,"newField":true}"#.utf8)
+        try newer.write(to: file.url)
+        XCTAssertThrowsError(try file.replaceDamaged(newer, with: review)) { error in
+            guard case JournalFile.ReadIssue.newerVersion = error else { return XCTFail("Expected unsupported version") }
+        }
+        XCTAssertEqual(try Data(contentsOf: file.url), newer)
+        try file.store(single)
+        XCTAssertThrowsError(try file.replaceDamaged(Data(contentsOf: file.url), with: review))
+        XCTAssertEqual(try file.load(), single)
+        try damaged.write(to: file.url)
+        try file.replaceDamaged(damaged, with: review)
+        XCTAssertEqual(try file.load(), review.result)
     }
 
     func testRestoreRejectsDuplicatesCorruptionAndChangesAfterPreview() throws {

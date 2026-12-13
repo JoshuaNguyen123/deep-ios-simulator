@@ -248,7 +248,7 @@ private struct FocusCardArtwork: View {
     }
 }
 
-private struct JournalDocument: FileDocument {
+struct JournalDocument: FileDocument {
     static let readableContentTypes: [UTType] = [.json, .commaSeparatedText]
     let data: Data
 
@@ -275,6 +275,7 @@ struct JournalExportView: View {
     @State private var showingFiles = false
     @State private var showingCard = false
     @State private var failed = false
+    @State private var warnAboutRestore = false
 
     var body: some View {
         NavigationStack {
@@ -319,6 +320,12 @@ struct JournalExportView: View {
                 failed = true
             }
         }
+        .alert("This copy may not restore completely", isPresented: $warnAboutRestore) {
+            Button("Cancel", role: .cancel) { document = nil }
+            Button("Export anyway") { showingFiles = true }
+        } message: {
+            Text("Deep couldn’t verify this file for restore. You can save it for reference. Keep your original journal on this iPhone.")
+        }
         .alert("Couldn’t save the file", isPresented: $failed) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -335,13 +342,18 @@ struct JournalExportView: View {
             Task { @MainActor in
                 defer { preparing = false }
                 do {
-                    let data = try await Task.detached(priority: .userInitiated) {
-                        try choice.data(from: snapshot, at: now)
+                    let (data, restorable) = try await Task.detached(priority: .userInitiated) {
+                        let data = try choice.data(from: snapshot, at: now)
+                        // Check the exact bytes with the same reader used by Files.
+                        // Keep data export available even for older or oversized journals.
+                        let review = try? JournalRecovery(data, current: Journal())
+                        return (data, review?.sessionCount == snapshot.sessions.count)
                     }.value
                     format = choice
                     filename = choice.fileName(on: now)
                     document = JournalDocument(data: data)
-                    showingFiles = true
+                    if restorable { showingFiles = true }
+                    else { warnAboutRestore = true }
                 } catch {
                     failed = true
                 }
