@@ -1,10 +1,18 @@
+import EventKit
 import SwiftUI
 
 struct TodayView: View {
     @EnvironmentObject private var store: JournalStore
+    @EnvironmentObject private var planning: ApplePlanning
+    @Environment(\.scenePhase) private var scenePhase
     @Binding var tab: AppTab
+    @State private var configuringBlocking = false
     @State private var adding = false
+    @State private var rhythm: FocusRhythm?
+    @State private var focusedToday = 0
+    @SceneStorage("deep.dismissedPickup") private var dismissedPickup = ""
     @State private var earlierExpanded = false
+    @State private var calendarEvents: [AgendaEvent] = []
     @SceneStorage("deep.quickStartTitle") private var quickTitle = ""
     @AccessibilityFocusState private var headingFocused: Bool
 
@@ -15,22 +23,27 @@ struct TodayView: View {
                 let tasks = store.journal.openTasks(on: day)
                 let selected = store.journal.selected(on: day)
                 let live = store.journal.active
-                let continuation = selected == nil && live == nil ? store.journal.continuation(on: day) : nil
+                let candidate = store.journal.continuation(on: day)
+                let continuation = selected == nil ? candidate : nil
+                let pickupKey = day + (candidate?.id ?? "")
+                let secondary = selected != nil && dismissedPickup != pickupKey ? candidate : nil
                 let choices = live == nil ? tasks.filter { $0.id != selected?.id } : tasks
-                let earlier = store.journal.tasks.filter { !$0.done && $0.isEarlier(than: day) && $0.id != continuation?.id }
+                let earlier = store.journal.tasks.filter { !$0.done && $0.isEarlier(than: day) && $0.id != continuation?.id && $0.id != secondary?.id }
                     .sorted { ($0.day ?? "") > ($1.day ?? "") }
 
                 List {
                     Section {
                         if let live {
-                            TodayFeature(title: live.title, actionTitle: "Return to focus", symbol: "timer",
-                                         headingFocus: $headingFocused) { _ in tab = .focus }
+                            TodayFeature(title: live.title, live: live, actionTitle: "Return to focus", symbol: "timer",
+                                         calendarEvents: $calendarEvents, date: timeline.date,
+                                         headingFocus: $headingFocused) { _, _ in tab = .focus }
                         } else if let task = selected ?? continuation {
                             let pickup = store.journal.pickup(for: task)
                             TodayFeature(title: task.title, note: pickup == task.title ? nil : pickup,
                                          actionTitle: continuation == nil ? "Begin focus" : "Continue",
                                          symbol: "play.fill", minutes: task.minutes,
-                                         headingFocus: $headingFocused) { duration in
+                                         calendarEvents: $calendarEvents, date: timeline.date,
+                                         headingFocus: $headingFocused) { duration, _ in
                                 let saved = store.change { journal in
                                     if continuation != nil { journal.continueTask(taskID: task.id, minutes: duration, at: .now) }
                                     else { journal.begin(taskID: task.id, minutes: duration, at: .now) }
@@ -38,18 +51,77 @@ struct TodayView: View {
                                 if saved, store.journal.active?.taskID == task.id { tab = .focus }
                             }.id(task.id)
                         } else {
-                            TodayFeature(title: "What will you work on?", draft: $quickTitle, actionTitle: "Start 25 min",
-                                         symbol: "play.fill", headingFocus: $headingFocused) { _ in
+                            TodayFeature(title: focusedToday > 0 ? "What’s next?" : "What will you work on?", draft: $quickTitle, actionTitle: "Start focus",
+                                         symbol: "play.fill", minutes: 25, calendarEvents: $calendarEvents,
+                                         date: timeline.date, headingFocus: $headingFocused) { duration, preferred in
                                 let saved = store.change {
-                                    $0.addTask(title: quickTitle, minutes: 25, steps: [], startImmediately: true, now: .now)
+                                    let title = TaskDraft(quickTitle).title
+                                    $0.addTask(title: title.isEmpty ? "Free focus" : title, minutes: preferred ?? 25, steps: [], startImmediately: true,
+                                               initialBlockMinutes: duration, now: .now)
                                 }
                                 if saved, store.journal.active != nil { quickTitle = ""; tab = .focus }
                             }
                         }
                     } header: {
-                        Text(timeline.date, format: .dateTime.weekday(.wide).month(.wide).day()).textCase(nil)
+                        Text(timeline.date, format: .dateTime.weekday(.wide).month(.wide).day())
+                            .textCase(nil).foregroundStyle(FocusStyle.supportingText)
                     }
                     .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+
+                    if live == nil, focusedToday > 0 {
+                        let tomorrow = TaskDestination.tomorrow.day(relativeTo: timeline.date)
+                        let first = store.journal.openTasks(on: tomorrow).first
+                        Section {
+                            NavigationLink {
+                                PlanView(destination: .tomorrow) { tab = .focus }
+                            } label: {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Label(durationLabel(focusedToday) + " focused today", systemImage: "checkmark.circle.fill")
+                                        .font(.subheadline.weight(.medium)).foregroundStyle(FocusStyle.metal)
+                                    Text(first.map { "First tomorrow · " + $0.title } ?? "Plan tomorrow’s first task")
+                                        .font(.headline).fixedSize(horizontal: false, vertical: true)
+                                    if let first {
+                                        let pickup = store.journal.pickup(for: first)
+                                        if pickup != first.title {
+                                            Text(pickup).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                                        }
+                                    }
+                                }
+                                .padding(.vertical, 4)
+                            }.accessibilityIdentifier("today.tomorrow")
+                        }
+                    }
+
+                    if let secondary {
+                        Section("Pick up again") {
+                            Button {
+                                let saved = store.change { $0.continueTask(taskID: secondary.id, minutes: nil, at: .now) }
+                                if saved, store.journal.active?.taskID == secondary.id { tab = .focus }
+                            } label: {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(secondary.title).font(.headline)
+                                        let note = store.journal.pickup(for: secondary)
+                                        if note != secondary.title { Text(note).font(.subheadline).foregroundStyle(.secondary) }
+                                    }
+                                    Spacer()
+                                    Image(systemName: "play.fill")
+                                }
+                                .frame(minHeight: 44)
+                            }
+                            .accessibilityHint("Resumes this task for " + spokenMinutes(secondary.minutes))
+                            .swipeActions {
+                                Button("Hide for today") { dismissedPickup = pickupKey }
+                            }
+                            .accessibilityAction(named: "Hide for today") { dismissedPickup = pickupKey }
+                        }
+                    }
+
+                    if live == nil, let rhythm, rhythm.suggestedHour != nil || store.journal.windowTrial != nil {
+                        Section {
+                            WindowInvitation(rhythm: rhythm, period: "Last 30 days") { tab = .focus }
+                        }.listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+                    }
 
                     if !choices.isEmpty {
                         Section(live == nil ? "Other tasks" : "Next focus") {
@@ -89,56 +161,80 @@ struct TodayView: View {
                     }
                 }
                 .listStyle(.insetGrouped)
+                .modifier(TodayRhythmLoader(date: timeline.date, rhythm: $rhythm, focusedToday: $focusedToday))
+                .task(id: store.journal.calendarEnabled == true ? day : nil) { reloadCalendar() }
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
-                        NavigationLink { PlanView() } label: { Label("Plan", systemImage: "calendar") }
+                        NavigationLink { PlanView { tab = .focus } } label: { Label("Plan", systemImage: "calendar") }
                     }
-                    ToolbarItem(placement: .topBarTrailing) {
+                    ToolbarItemGroup(placement: .topBarTrailing) {
+                        Button { configuringBlocking = true } label: { Label("App blocking", systemImage: "shield") }
                         Button { adding = true } label: { Label("Add a task", systemImage: "plus") }
                     }
                 }
             }
             .navigationTitle("Today")
+            .onChange(of: scenePhase) { _, phase in if phase == .active { reloadCalendar() } }
+            .onReceive(NotificationCenter.default.publisher(for: .EKEventStoreChanged).receive(on: RunLoop.main)) { _ in
+                if scenePhase == .active { reloadCalendar() }
+            }
+            .sheet(isPresented: $configuringBlocking) { BlockingSettings() }
             .sheet(isPresented: $adding) {
                 AddTaskView(initialTitle: quickTitle) { quickTitle = "" }.presentationDragIndicator(.visible)
             }
         }
     }
+
+    private func reloadCalendar() {
+        let next = store.journal.calendarEnabled == true ? planning.focusEvents(at: .now) : []
+        if calendarEvents != next { calendarEvents = next }
+    }
 }
 
 private struct TodayFeature: View {
+    @EnvironmentObject private var planning: ApplePlanning
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.verticalSizeClass) private var verticalSize
     let title: String
+    var live: ActiveFocus? = nil
     var note: String? = nil
     var draft: Binding<String>? = nil
     let actionTitle: String
     let symbol: String
     var minutes: Int? = nil
+    @Binding var calendarEvents: [AgendaEvent]
+    let date: Date
     let headingFocus: AccessibilityFocusState<Bool>.Binding
-    let action: (Int?) -> Void
+    let action: (_ blockMinutes: Int?, _ preferredMinutes: Int?) -> Void
     @State private var chosenMinutes: Int?
     @State private var customDuration = false
 
     var body: some View {
-        let duration = chosenMinutes ?? minutes
-        let canStart = draft.map { !$0.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? true
+        let duration = chosenMinutes ?? draft.flatMap { TaskDraft($0.wrappedValue).minutes } ?? minutes
+        let free = draft.map { TaskDraft($0.wrappedValue).title.isEmpty } ?? false
+        let buttonTitle = free ? "Free focus" : actionTitle
         let sky: CGFloat = typeSize.isAccessibilitySize || verticalSize == .compact ? 36 : 96
         VStack(alignment: .leading, spacing: 0) {
-            Text(title).font(.title.weight(.bold))
+            Text(title).font(.system(.title, design: .serif, weight: .semibold))
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader).accessibilityFocused(headingFocus)
                 .accessibilityIdentifier("today.heading")
+            if let live {
+                SessionTiming(focus: live, date: date)
+                    .foregroundStyle(FocusStyle.sunlight).padding(.top, 6)
+            }
             if let draft {
-                TextField("Task name", text: draft, prompt: Text("Task name").foregroundColor(.white.opacity(0.75)))
+                TextField("Task name", text: draft, prompt: Text(typeSize.isAccessibilitySize ? "Optional" : "Optional · e.g. Draft 25m").foregroundColor(.white.opacity(0.85)))
                     .font(.body).tint(.white)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, 6)
                     .padding(.horizontal, 12).frame(minHeight: 44)
                     .background(.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
                     .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(.white.opacity(0.35)).allowsHitTesting(false) }
                     .padding(.top, 12)
-                    .submitLabel(.go).onSubmit { if canStart { action(duration) } }
-                    .accessibilityLabel("Task name").accessibilityIdentifier("today.quickTitle")
+                    .submitLabel(.go).onSubmit { action(duration, duration) }
+                    .accessibilityLabel("Task name").accessibilityHint("Optional. You can end the title with a duration, such as 25m.")
+                    .accessibilityIdentifier("today.quickTitle")
             }
             if let note {
                 Text(note).font(.subheadline).padding(.top, 6)
@@ -148,14 +244,22 @@ private struct TodayFeature: View {
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
                 : AnyLayout(HStackLayout(spacing: 12))
             layout {
-                Button { action(duration) } label: {
-                    Label(actionTitle, systemImage: symbol).font(.headline)
+                Button { action(duration, duration) } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: symbol).accessibilityHidden(true)
+                        Text(buttonTitle)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .font(.headline)
+                    .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : nil)
                 }
-                .nativeActionStyle().buttonBorderShape(.capsule).controlSize(.large)
-                .disabled(!canStart)
+                .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large)
+                .tint(FocusStyle.sunlight)
+                .foregroundStyle(FocusStyle.night)
                 .environment(\.colorScheme, .dark)
-                .accessibilityLabel(duration.map { "\(actionTitle), \(spokenMinutes($0))" } ?? actionTitle)
-                .accessibilityHint(minutes == nil ? "" : "Starts \(title)")
+                .accessibilityLabel(duration.map { "\(buttonTitle), \(spokenMinutes($0))" } ?? actionTitle)
+                .accessibilityHint(free ? "Starts a timer without a task name" : draft == nil ? "Starts \(title)" : "Starts the task you entered")
                 if let minutes, let duration {
                     if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
                     Menu {
@@ -178,27 +282,26 @@ private struct TodayFeature: View {
                 }
             }
             .padding(.top, 16)
+            if let duration, let gap = FocusGap.beforeNextEvent(in: calendarEvents, at: date, targetMinutes: duration) {
+                Button {
+                    let now = Date()
+                    let events = planning.focusEvents(at: now)
+                    if calendarEvents != events { calendarEvents = events }
+                    if let current = FocusGap.beforeNextEvent(in: events, at: now, targetMinutes: duration),
+                       current.event.id == gap.event.id { action(current.minutes, duration) }
+                } label: {
+                    Label("Fit \(gap.minutes) min before \(gap.event.title)", systemImage: "calendar.badge.clock")
+                        .font(.subheadline).multilineTextAlignment(.leading).frame(minHeight: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("focus.fitBeforeEvent")
+                .accessibilityHint("Starts one shorter focus session")
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .foregroundStyle(.white).padding(.horizontal, 18)
         .padding(.top, sky).padding(.bottom, 16)
-        .background {
-            GeometryReader { geometry in
-                let fade = contrast == .increased ? 0.92 : 0.76
-                ZStack(alignment: .top) {
-                    FocusStyle.night
-                    Image("BlueHour").resizable().scaledToFill()
-                        .frame(width: geometry.size.width, height: sky + 70).clipped()
-                        .overlay {
-                            LinearGradient(stops: [
-                                .init(color: .clear, location: 0.05),
-                                .init(color: FocusStyle.night.opacity(fade), location: sky / (sky + 70)),
-                                .init(color: FocusStyle.night, location: 1)
-                            ], startPoint: .top, endPoint: .bottom)
-                        }
-                }
-            }.accessibilityHidden(true).allowsHitTesting(false)
-        }
+        .background { RidgeBackdrop(date: date, sky: sky) }
         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         .sheet(isPresented: $customDuration) {
             if let duration {
@@ -208,9 +311,10 @@ private struct TodayFeature: View {
         }
     }
 
-    private func spokenMinutes(_ minutes: Int) -> String {
-        Duration.seconds(minutes * 60).formatted(.units(allowed: [.minutes], width: .wide))
-    }
+}
+
+private func spokenMinutes(_ minutes: Int) -> String {
+    Duration.seconds(minutes * 60).formatted(.units(allowed: [.minutes], width: .wide))
 }
 
 private struct SessionLengthSheet: View {
@@ -248,7 +352,7 @@ struct AddTaskView: View {
     @EnvironmentObject private var store: JournalStore
     @State private var title: String
     let onAdd: () -> Void
-    @State private var minutes = 25
+    @State private var chosenMinutes: Int?
     @State private var steps = ""
     @State private var destination: TaskDestination
     let isJot: Bool
@@ -266,35 +370,58 @@ struct AddTaskView: View {
             Form {
                 Section("Task") {
                     TextField("What will you work on?", text: $title).focused($typingTitle)
+                        .submitLabel(isJot ? .done : .return)
+                        .onSubmit { if isJot { add() } }
                     Picker("Schedule", selection: $destination) {
                         ForEach(TaskDestination.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                     }
                     .pickerStyle(.menu).accessibilityIdentifier("task.schedule")
-                    LabeledContent("Focus time") {
-                        TextField("Minutes", value: $minutes, format: .number)
-                            .keyboardType(.numberPad).multilineTextAlignment(.trailing).frame(width: 60)
-                        Text("min").foregroundStyle(.secondary)
-                    }
+                    if !isJot { focusTime }
                 }
-                Section("Checklist") {
-                    TextField("One step per line", text: $steps, axis: .vertical).lineLimit(3...12)
-                        .accessibilityIdentifier("task.steps")
+                if isJot {
+                    DisclosureGroup("Focus time and checklist") { focusTime; checklist }
+                } else {
+                    Section("Checklist") { checklist }
                 }
             }
             .navigationTitle(isJot ? "Jot a task" : "New task").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Add") {
-                        if store.change({ $0.addTask(title: title, minutes: minutes, steps: steps.components(separatedBy: .newlines),
-                                                     destination: destination, selectForFocus: !isJot, now: .now) }) {
-                            onAdd()
-                            dismiss()
-                        }
-                    }.disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !(1...720).contains(minutes))
+                    Button("Add", action: add).disabled(!canAdd)
                 }
             }
             .onAppear { typingTitle = true }
+        }
+    }
+
+    private var parsed: TaskDraft { TaskDraft(title) }
+    private var minutes: Int { chosenMinutes ?? parsed.minutes ?? 25 }
+
+    private var focusTime: some View {
+        LabeledContent("Focus time") {
+            TextField("Minutes", value: Binding(get: { minutes }, set: { chosenMinutes = $0 }), format: .number)
+                .keyboardType(.numberPad).multilineTextAlignment(.trailing).frame(width: 60)
+            Text("min").foregroundStyle(.secondary)
+        }
+    }
+
+    private var checklist: some View {
+        TextField("One step per line", text: $steps, axis: .vertical).lineLimit(3...12)
+            .accessibilityIdentifier("task.steps")
+    }
+
+    private var canAdd: Bool {
+        !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (1...720).contains(minutes)
+    }
+
+    private func add() {
+        guard canAdd else { return }
+        if store.change({ $0.addTask(title: parsed.title, minutes: minutes, steps: steps.components(separatedBy: .newlines),
+                                     destination: destination, selectForFocus: !isJot, now: .now) }) {
+            title = ""
+            onAdd()
+            dismiss()
         }
     }
 }

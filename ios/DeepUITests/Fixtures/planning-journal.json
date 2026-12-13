@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "tasks": [
+    {
+      "id": "deep-task",
+      "title": "Sketch the outline",
+      "minutes": 25,
+      "steps": [],
+      "done": false
+    }
+  ],
+  "sessions": []
+}

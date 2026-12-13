@@ -98,6 +98,7 @@ extension Journal {
             tasks[index].title = merged.title
             tasks[index].day = merged.day
             tasks[index].done = merged.done
+            if merged.done && !task.done { clearPickupReminders(for: task.id) }
             links[task.id] = ReminderLink(itemID: remote.id, externalID: remote.externalID, previous: merged)
             if remote.fields != merged {
                 writes.append(ReminderWrite(taskID: task.id, itemID: remote.id, fields: merged))

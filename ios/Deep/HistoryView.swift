@@ -3,117 +3,177 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct HistoryView: View {
+    @Binding var path: [String]
+    let isVisible: Bool
+    let openFocus: () -> Void
     @EnvironmentObject private var store: JournalStore
     @Environment(\.calendar) private var calendar
     @Environment(\.timeZone) private var timeZone
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.scenePhase) private var scenePhase
     @State private var choosingFile = false
-    @State private var showingImport = false
     @State private var query = ""
     @State private var notesOnly = false
+    @State private var showingInsights = false
+    @State private var history: HistoryResults?
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             Group {
                 if store.journal.sessions.isEmpty {
                     ContentUnavailableView("No sessions yet", systemImage: "clock",
                                            description: Text("Saved focus blocks and pickup notes appear here."))
                 } else {
-                    let calendar = localCalendar
-                    let matches = store.journal.matchingSessions(query: query, notesOnly: notesOnly)
-                    let filtering = notesOnly || !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    let byDay = Dictionary(grouping: matches) { calendar.startOfDay(for: $0.startedAt) }
+                    let journal = store.journal
+                    let request = HistoryRequest(entries: journal.sessions,
+                                                 term: query.trimmingCharacters(in: .whitespacesAndNewlines),
+                                                 notesOnly: notesOnly, calendar: localCalendar)
                     List {
-                        if filtering {
-                            if matches.isEmpty {
-                                ContentUnavailableView {
-                                    Label("No matching sessions", systemImage: "magnifyingglass")
-                                } actions: {
-                                    Button("Clear filters") { query = ""; notesOnly = false }
-                                }.listRowBackground(Color.clear)
-                            } else {
-                                let count = matches.count
-                                Section(notesOnly ? "Sessions with notes" : "Search results") {
-                                    LabeledContent(count == 1 ? "1 session" : "\(count) sessions",
-                                                   value: durationLabel(matches.reduce(0) { $0 + $1.seconds }))
-                                        .accessibilityElement(children: .combine)
-                                        .accessibilityIdentifier("history.matchSummary")
-                                }
-                            }
+                        if let history {
+                            sessionRows(history, calendar: request.calendar)
                         } else {
-                            Section {
-                                TimelineView(.periodic(from: .now, by: 60)) { timeline in
-                                    WeekHistorySummary(days: DailyFocusTotal.lastSevenDays(
-                                        ending: timeline.date, calendar: calendar, entriesByDay: byDay))
-                                }
-                                .listRowBackground(Color.clear)
-                                .listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 0, trailing: 4))
-                            }
+                            ProgressView("Loading history").listRowBackground(Color.clear)
                         }
-                        ForEach(byDay.keys.sorted(by: >), id: \.self) { day in
-                            Section {
-                                ForEach((byDay[day] ?? []).sorted { $0.startedAt > $1.startedAt }) { entry in
-                                    NavigationLink(value: entry.id) {
-                                        VStack(alignment: .leading, spacing: 4) {
-                                            Text(entry.title).font(.headline)
-                                                .fixedSize(horizontal: false, vertical: true)
-                                            Text("\(entry.startedAt, style: .time) · \(durationLabel(entry.seconds))")
-                                                .font(.subheadline).foregroundStyle(.secondary)
-                                            if let note = entry.note {
-                                                Text(note)
-                                                    .font(.callout).foregroundStyle(.secondary)
-                                                    .fixedSize(horizontal: false, vertical: true)
-                                                    .padding(.top, 3)
-                                            }
-                                        }
-                                        .padding(.vertical, 4)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .contentShape(Rectangle())
-                                    }
-                                    .accessibilityIdentifier("history.entry")
-                                    .accessibilityHint("Opens the pickup note for editing")
-                                }
-                            } header: {
-                                Text(day, format: .dateTime.month(.wide).day().year()).textCase(nil)
-                            }
+                    }
+                    .listStyle(.insetGrouped)
+                    .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always),
+                                prompt: typeSize.isAccessibilitySize ? "Search" : "Tasks, subjects, notes")
+                    .task(id: request) {
+                        let work = Task.detached(priority: .userInitiated) {
+                            HistoryResults(journal: journal, request: request)
                         }
-                    }.listStyle(.insetGrouped)
-                        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Tasks and notes")
+                        let next = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
+                        if !Task.isCancelled, let next { history = next }
+                    }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .navigationTitle("History")
-            .navigationDestination(for: String.self) { id in
-                if let entry = store.journal.sessions.first(where: { $0.id == id }) {
-                    SessionNoteEditor(entry: entry)
+            .onChange(of: path) { previous, next in
+                if !next.isEmpty { showingInsights = false }
+                if next.isEmpty, scenePhase == .active, let id = previous.last {
+                    InterruptedHistoryEdit.discard(id)
                 }
+            }
+            .onChange(of: isVisible) { _, visible in
+                if !visible { showingInsights = false }
+            }
+            .sheet(isPresented: $showingInsights) {
+                FocusInsightsView(entries: store.journal.sessions, tasks: store.journal.tasks, calendar: localCalendar) {
+                    showingInsights = false
+                    openFocus()
+                }
+            }
+            .navigationDestination(for: String.self) { id in
+                SessionNoteDestination(entryID: id, openFocus: openFocus, discardsOnDisappear: false)
             }
             .toolbar {
                 if !store.journal.sessions.isEmpty {
                     ToolbarItem(placement: .topBarLeading) {
-                        Menu {
-                            Toggle("Only sessions with notes", isOn: $notesOnly).menuActionDismissBehavior(.enabled)
-                        } label: {
-                            Image(systemName: notesOnly ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                        Toggle(isOn: $notesOnly) {
+                            Label("Only sessions with notes", systemImage: notesOnly ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
                         }
-                        .accessibilityLabel("History filters").accessibilityValue(notesOnly ? "Only sessions with notes" : "All sessions")
+                        .toggleStyle(.button)
+                        .tint(FocusStyle.slate)
+                        .accessibilityValue(notesOnly ? "On" : "Off")
+                        .accessibilityIdentifier("history.notesOnly")
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { showingImport = true } label: { Image(systemName: "square.and.arrow.down") }
-                        .accessibilityLabel("Import Deep backup")
-                }
-            }
-            .confirmationDialog("Import desktop tasks and focus history?", isPresented: $showingImport, titleVisibility: .visible) {
-                Button("Choose JSON backup") { choosingFile = true }
-            } message: { Text("Adds scheduled and Later tasks, their checklists, and saved focus sessions. Existing entries are kept.") }
-            .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.json]) { result in
-                switch result {
-                case let .success(url): store.importBackup(url)
-                case let .failure(error):
-                    if (error as NSError).code != NSUserCancelledError { store.message = error.localizedDescription }
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    if store.importing {
+                        ProgressView().accessibilityLabel("Importing desktop backup")
+                    } else {
+                        PasteBackups()
+                        Button { choosingFile = true } label: { Image(systemName: "square.and.arrow.down") }
+                            .accessibilityLabel("Import Deep backup")
+                            .accessibilityHint("Choose desktop JSON backups in Files. Existing journal edits are kept.")
+                    }
                 }
             }
         }
+        .sheet(isPresented: $choosingFile) {
+            BackupPicker { inputs in
+                choosingFile = false
+                guard !inputs.isEmpty else { return }
+                // Keep the delegate's exact selection across dismissal. A separate
+                // onDismiss callback can still see the pre-presentation state.
+                Task { await store.importBackups(inputs) }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func sessionRows(_ history: HistoryResults, calendar: Calendar) -> some View {
+        if history.notesOnly || !history.term.isEmpty {
+            if history.count == 0 {
+                ContentUnavailableView {
+                    Label("No matching sessions", systemImage: "magnifyingglass")
+                } actions: {
+                    Button("Clear filters") { query = ""; notesOnly = false }
+                }.listRowBackground(Color.clear)
+            } else {
+                let count = history.count
+                Section(history.notesOnly ? "Sessions with notes" : "Search results") {
+                    LabeledContent(count == 1 ? "1 session" : "\(count.formatted()) sessions",
+                                   value: durationLabel(history.seconds))
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("history.matchSummary")
+                }
+            }
+        } else {
+            Section {
+                TimelineView(.periodic(from: .now, by: 60)) { timeline in
+                    WeekHistorySummary(days: DailyFocusTotal.lastSevenDays(
+                        ending: timeline.date, calendar: calendar, entriesByDay: history.byDay)) { showingInsights = true }
+                }
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 0, trailing: 4))
+            }
+        }
+        ForEach(history.dates, id: \.self) { day in
+            let entries = history.byDay[day] ?? []
+            Section {
+                ForEach(entries) { entry in
+                    NavigationLink(value: entry.id) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(entry.title).font(.headline)
+                                .fixedSize(horizontal: false, vertical: true)
+                            let subject = subjectMatch(for: entry, term: history.term)
+                            Text("\(entry.startedAt, style: .time) · \(durationLabel(entry.seconds))\(subject.map { " · " + $0 } ?? "")")
+                                .font(.subheadline).foregroundStyle(FocusStyle.supportingText)
+                            if let minutes = entry.offTaskMinutes, minutes > 0 {
+                                Label("Off task · " + offTaskLabel(minutes), systemImage: "hourglass")
+                                    .font(.subheadline).foregroundStyle(.secondary)
+                            }
+                            if let note = entry.note {
+                                Text(note)
+                                    .font(.callout).foregroundStyle(FocusStyle.supportingText)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .padding(.top, 3)
+                            }
+                        }
+                        .padding(.vertical, 4)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .accessibilityIdentifier("history.entry")
+                    .accessibilityHint("Opens the pickup note for editing")
+                }
+            } header: {
+                let total = durationLabel(entries.reduce(0) { $0 + $1.seconds })
+                Text("\(day, format: .dateTime.month(.wide).day().year()) · \(total)")
+                    .textCase(nil).fixedSize(horizontal: false, vertical: true)
+                    .foregroundStyle(FocusStyle.supportingText)
+                    .accessibilityIdentifier("history.dayTotal")
+            }
+        }
+    }
+
+    private func subjectMatch(for entry: FocusEntry, term: String) -> String? {
+        guard !term.isEmpty, let subject = entry.subject?.trimmingCharacters(in: .whitespacesAndNewlines),
+              subject.localizedCaseInsensitiveContains(term), !entry.title.localizedCaseInsensitiveContains(subject)
+        else { return nil }
+        return subject
     }
 
     private var localCalendar: Calendar {
@@ -123,15 +183,113 @@ struct HistoryView: View {
     }
 }
 
+private struct HistoryRequest: Equatable {
+    let entries: [FocusEntry]
+    let term: String
+    let notesOnly: Bool
+    let calendar: Calendar
+}
+
+private struct HistoryResults {
+    let term: String
+    let notesOnly: Bool
+    let dates: [Date]
+    let byDay: [Date: [FocusEntry]]
+    let count: Int
+    let seconds: Int
+
+    init?(journal: Journal, request: HistoryRequest) {
+        guard !Task.isCancelled else { return nil }
+        term = request.term
+        notesOnly = request.notesOnly
+        let matches = journal.matchingSessions(query: request.term, notesOnly: request.notesOnly)
+        guard !Task.isCancelled else { return nil }
+        let ordered = matches.sorted { $0.startedAt > $1.startedAt }
+        byDay = Dictionary(grouping: ordered) { request.calendar.startOfDay(for: $0.startedAt) }
+        dates = byDay.keys.sorted(by: >)
+        count = matches.count
+        seconds = matches.reduce(0) { $0 + $1.seconds }
+    }
+}
+
+struct SessionNoteDestination: View {
+    @EnvironmentObject private var store: JournalStore
+    let entryID: String
+    let openFocus: () -> Void
+    var discardsOnDisappear = true
+
+    var body: some View {
+        if let entry = store.journal.sessions.first(where: { $0.id == entryID }) {
+            SessionNoteEditor(entry: entry, openFocus: openFocus, discardsOnDisappear: discardsOnDisappear).id(entry.id)
+        } else {
+            ContentUnavailableView("Session unavailable", systemImage: "clock")
+        }
+    }
+}
+
+enum InterruptedHistoryEdit {
+    static let entryKey = "deep.historyNoteDraft.entry"
+
+    static func textKey(_ id: String) -> String { "deep.historyNoteDraft.text." + id }
+
+    static func discard(_ id: String) {
+        let defaults = UserDefaults.standard
+        defaults.removeObject(forKey: textKey(id))
+        if defaults.string(forKey: entryKey) == id { defaults.removeObject(forKey: entryKey) }
+    }
+
+    static func entry(in journal: Journal) -> String? {
+        let defaults = UserDefaults.standard
+        guard let id = defaults.string(forKey: entryKey),
+              let draft = defaults.string(forKey: textKey(id)),
+              let entry = journal.sessions.first(where: { $0.id == id }),
+              draft != (entry.note ?? "") else { return nil }
+        return id
+    }
+}
+
 private struct SessionNoteEditor: View {
     @EnvironmentObject private var store: JournalStore
     @Environment(\.dismiss) private var dismiss
-    @State private var note: String
+    @Environment(\.scenePhase) private var scenePhase
+    // The editor owns the live text. Defaults is a recovery copy, never a
+    // competing source of text while the keyboard is delivering keystrokes.
+    @State private var draft: String?
+    @State private var mood: Int?
     let entry: FocusEntry
 
-    init(entry: FocusEntry) {
+    let openFocus: () -> Void
+
+    let discardsOnDisappear: Bool
+
+    init(entry: FocusEntry, openFocus: @escaping () -> Void, discardsOnDisappear: Bool) {
         self.entry = entry
-        _note = State(initialValue: entry.note ?? "")
+        self.openFocus = openFocus
+        self.discardsOnDisappear = discardsOnDisappear
+        _mood = State(initialValue: entry.localMood)
+        _draft = State(initialValue: UserDefaults.standard.string(forKey: InterruptedHistoryEdit.textKey(entry.id)))
+    }
+
+    private var note: String { draft ?? entry.note ?? "" }
+
+    private var editingNote: Binding<String> {
+        Binding(get: { note }, set: { text in
+            if text == (entry.note ?? "") {
+                draft = nil
+                clearDraft()
+            } else {
+                draft = text
+                let defaults = UserDefaults.standard
+                defaults.set(text, forKey: InterruptedHistoryEdit.textKey(entry.id))
+                if defaults.string(forKey: InterruptedHistoryEdit.entryKey) != entry.id {
+                    defaults.set(entry.id, forKey: InterruptedHistoryEdit.entryKey)
+                }
+            }
+        })
+    }
+
+    private func clearDraft() {
+        InterruptedHistoryEdit.discard(entry.id)
     }
 
     var body: some View {
@@ -142,15 +300,70 @@ private struct SessionNoteEditor: View {
                 VStack(alignment: .leading, spacing: 9) {
                     Text("Where should I pick up?")
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(FocusStyle.supportingText)
                         .accessibilityHidden(true)
-                    TextField("Optional note", text: $note, axis: .vertical)
-                        .textFieldStyle(.plain)
+                    Text(note.isEmpty ? "Optional note" : note)
                         .font(.body).lineSpacing(3)
                         .lineLimit(4...12)
-                        .tint(FocusStyle.metal)
-                        .accessibilityLabel("Where should I pick up?")
-                        .accessibilityIdentifier("history.note")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 5).padding(.vertical, 8)
+                        .foregroundStyle(note.isEmpty ? Color(uiColor: .placeholderText) : .clear)
+                        .accessibilityHidden(true)
+                        .overlay {
+                            TextEditor(text: editingNote)
+                                .font(.body).lineSpacing(3)
+                                .scrollContentBackground(.hidden)
+                                .tint(FocusStyle.metal)
+                                .accessibilityLabel("Where should I pick up?")
+                                .accessibilityIdentifier("history.note")
+                        }
+                }
+                if let id = entry.taskID, let task = store.journal.tasks.first(where: { $0.id == id && !$0.done }),
+                   store.journal.active == nil || store.journal.active?.taskID == id {
+                    let running = store.journal.active != nil
+                    let title = running ? "Return to focus" : (task.day == Journal.dayKey(.now) ? "Resume task" : "Move to Today and resume")
+                    Button {
+                        let saved = store.change { journal in
+                            journal.updateSessionNote(id: entry.id, note: note)
+                            journal.updateMood(id: entry.id, rating: mood)
+                            journal.startPlannedTask(id, from: entry.id, at: .now)
+                        }
+                        if saved, store.journal.active?.taskID == id {
+                            clearDraft()
+                            dismiss()
+                            openFocus()
+                        }
+                    } label: { Label(title, systemImage: "play.fill") }
+                    .nativeActionStyle().controlSize(.large)
+                    .accessibilityHint("Keeps this note and opens the task’s focus session")
+                }
+                if let date = entry.pickupAt, date > Date() {
+                    VStack(alignment: .leading, spacing: 8) {
+                        LabeledContent("Pickup reminder", value: date.formatted(date: .abbreviated, time: .shortened))
+                        Button("Cancel pickup reminder") {
+                            store.change { $0.cancelPickupReminder(entryID: entry.id) }
+                        }
+                    }
+                }
+                if let minutes = entry.offTaskMinutes {
+                    LabeledContent("Off-task time", value: offTaskLabel(minutes))
+                }
+                if let stretches = entry.recordedStretches, stretches.count > 1 {
+                    RecordedIntervals(stretches: stretches)
+                }
+                LabeledContent {
+                    MoodPicker(rating: $mood, original: entry.desktopContext?.mood).labelsHidden()
+                        .accessibilityLabel("Mood")
+                } label: { Text("Mood") }
+                if let context = entry.desktopContext {
+                    DisclosureGroup("Desktop details") {
+                        VStack(spacing: 10) {
+                            if let mood = context.mood { LabeledContent("Mood", value: "\(mood) of 10") }
+                            if let count = context.interruptions { LabeledContent("Interruptions", value: count.formatted()) }
+                        }
+                        .padding(.top, 8)
+                    }
+                    .tint(FocusStyle.slate)
                 }
             }
             .frame(maxWidth: 540, alignment: .leading)
@@ -161,14 +374,63 @@ private struct SessionNoteEditor: View {
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle("Session note")
         .navigationBarTitleDisplayMode(.inline)
+        .onDisappear {
+            // History owns its Back action. A tab switch can cover the same note without popping it.
+            if discardsOnDisappear && scenePhase == .active { clearDraft() }
+        }
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button("Save") {
-                    if store.change({ $0.updateSessionNote(id: entry.id, note: note) }) { dismiss() }
+                if note.trimmingCharacters(in: .whitespacesAndNewlines) != (entry.note ?? "") || mood != entry.localMood {
+                    Button("Save") {
+                        if store.change({ journal in
+                            journal.updateSessionNote(id: entry.id, note: note)
+                            journal.updateMood(id: entry.id, rating: mood)
+                        }) {
+                            clearDraft()
+                            dismiss()
+                        }
+                    }
                 }
-                .disabled(note.trimmingCharacters(in: .whitespacesAndNewlines) == (entry.note ?? ""))
             }
         }
+    }
+}
+
+private struct RecordedIntervals: View {
+    @Environment(\.locale) private var locale
+    @Environment(\.calendar) private var calendar
+    @Environment(\.timeZone) private var timeZone
+    let stretches: [FocusStretch]
+
+    var body: some View {
+        DisclosureGroup {
+            let formatter = intervalFormatter
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(Array(stretches.enumerated()), id: \.offset) { index, stretch in
+                    let run = stretch.interval
+                    MetadataRow(value: stretch.seconds == 0 ? "Under 1 sec" : durationLabel(stretch.seconds)) {
+                        Text(formatter.string(from: run.start, to: run.end))
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("history.interval.\(index)")
+                }
+                Text("Only time the timer ran counts toward the session total.")
+                    .font(.footnote).foregroundStyle(FocusStyle.supportingText)
+            }
+            .padding(.top, 10)
+        } label: {
+            Text("Timer intervals").frame(minHeight: 44)
+        }
+        .tint(FocusStyle.slate)
+    }
+
+    private var intervalFormatter: DateIntervalFormatter {
+        let formatter = DateIntervalFormatter()
+        formatter.locale = locale
+        formatter.calendar = calendar
+        formatter.timeZone = timeZone
+        formatter.dateTemplate = stretches.contains(where: { $0.seconds < 60 }) ? "MMMdjmmss" : "MMMdjmm"
+        return formatter
     }
 }
 
@@ -190,7 +452,7 @@ private struct SessionNoteHeader: View {
                 .accessibilityAddTraits(.isHeader)
             Text("\(entry.startedAt.formatted(date: .abbreviated, time: .shortened)) · \(durationLabel(entry.seconds))")
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(FocusStyle.supportingText)
         }
     }
 }
@@ -256,17 +518,38 @@ private struct HorizonPrint: View {
 private struct WeekHistorySummary: View {
     @ScaledMetric(relativeTo: .body) private var plotHeight: CGFloat = 56
     let days: [DailyFocusTotal]
+    let openInsights: () -> Void
 
     var body: some View {
         let seconds = days.reduce(0) { $0 + $1.seconds }
         VStack(alignment: .leading, spacing: 4) {
-            Text("Last 7 days").font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+            HStack {
+                Text("Last 7 days").font(.subheadline.weight(.medium)).foregroundStyle(FocusStyle.supportingText)
+                Spacer()
+                Button(action: openInsights) {
+                    HStack(spacing: 4) {
+                        Text("Insights")
+                        Image(systemName: "chevron.right").imageScale(.small)
+                    }.font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                }.buttonStyle(.borderless).accessibilityIdentifier("history.insights")
+            }
             Text(durationLabel(seconds))
                 .font(.system(.largeTitle, design: .serif, weight: .medium))
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityLabel("Total focused time")
                 .accessibilityValue(durationLabel(seconds))
-            plot.padding(.top, 6)
+            if let peak = days.max(by: { $0.seconds < $1.seconds }), peak.seconds > 0 {
+                let active = days.filter { $0.seconds > 0 }.count
+                let count = active == 1 ? "1 active day" : "\(active) active days"
+                let day = peak.day.formatted(.dateTime.weekday(.wide))
+                let tied = days.filter { $0.seconds == peak.seconds }.count > 1
+                let detail = tied ? "Daily high of " + durationLabel(peak.seconds) : durationLabel(peak.seconds) + " on " + day
+                Text(count + " · " + detail)
+                    .font(.subheadline).foregroundStyle(FocusStyle.supportingText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("history.weekPeak")
+            }
+            plot.padding(.top, 8)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("history.week")
@@ -278,8 +561,8 @@ private struct WeekHistorySummary: View {
             let y = PlottableValue.value("Focused minutes", Double(item.seconds) / 60)
             AreaMark(x: x, y: y)
                 .interpolationMethod(.monotone)
-                .foregroundStyle(LinearGradient(colors: [FocusStyle.slate.opacity(0.22),
-                                                         FocusStyle.slate.opacity(0.03)],
+                .foregroundStyle(LinearGradient(colors: [FocusStyle.slate.opacity(0.36),
+                                                         FocusStyle.slate.opacity(0.04)],
                                                 startPoint: .top, endPoint: .bottom))
                 .accessibilityHidden(true)
             LineMark(x: x, y: y)
@@ -307,5 +590,63 @@ private struct WeekHistorySummary: View {
         .chartYScale(domain: 0...max(1, Double(days.map(\.seconds).max() ?? 0) / 60))
         .frame(height: plotHeight)
         .accessibilityLabel("Daily focus time")
+    }
+}
+
+private struct PastedBackup: Transferable {
+    let data: Data
+
+    static var transferRepresentation: some TransferRepresentation {
+        DataRepresentation(importedContentType: .json) { PastedBackup(data: $0) }
+        DataRepresentation(importedContentType: .utf8PlainText) { PastedBackup(data: $0) }
+    }
+}
+
+private struct PasteBackups: View {
+    @EnvironmentObject private var store: JournalStore
+
+    var body: some View {
+        // iOS handles consent and finishes loading the selected representations
+        // before anything enters the journal's import queue.
+        PasteButton(payloadType: PastedBackup.self) { backups in
+            let inputs = backups.enumerated().map { index, backup in
+                DesktopBackupInput(name: "Pasted backup \(index + 1)") { backup.data }
+            }
+            Task { await store.importBackups(inputs) }
+        }
+        .labelStyle(.iconOnly)
+        .accessibilityHint("Imports copied JSON backups or the text of a desktop export.")
+        .accessibilityIdentifier("history.paste")
+    }
+}
+
+private struct BackupPicker: UIViewControllerRepresentable {
+    let completion: ([DesktopBackupInput]) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(completion) }
+
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.json], asCopy: true)
+        picker.allowsMultipleSelection = true
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ picker: UIDocumentPickerViewController, context: Context) {}
+
+    @MainActor final class Coordinator: NSObject, UIDocumentPickerDelegate {
+        let completion: ([DesktopBackupInput]) -> Void
+
+        init(_ completion: @escaping ([DesktopBackupInput]) -> Void) {
+            self.completion = completion
+        }
+
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            completion(urls.map(DesktopBackupInput.pickedCopy))
+        }
+
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+            completion([])
+        }
     }
 }
