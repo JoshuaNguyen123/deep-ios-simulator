@@ -403,6 +403,7 @@ struct AddTaskView: View {
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }
                     .nativeActionStyle(prominent: true)
+                    .tint(FocusStyle.filledSlate).foregroundStyle(.white)
                     .disabled(!canAdd)
                     .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
                     .accessibilityIdentifier("task.addAndBegin")
@@ -437,9 +438,11 @@ struct AddTaskView: View {
         .pickerStyle(.segmented)
         .accessibilityIdentifier("task.lengths")
         LabeledContent("Focus time") {
-            TextField("Minutes", value: Binding(get: { minutes }, set: { chosenMinutes = $0 }), format: .number)
-                .keyboardType(.numberPad).multilineTextAlignment(.trailing).frame(width: 60)
-            Text("min").foregroundStyle(.secondary)
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                TextField("Minutes", value: Binding(get: { minutes }, set: { chosenMinutes = $0 }), format: .number)
+                    .keyboardType(.numberPad).multilineTextAlignment(.trailing).frame(minWidth: 60)
+                Text("min").fixedSize().foregroundStyle(.secondary)
+            }
         }
     }
 

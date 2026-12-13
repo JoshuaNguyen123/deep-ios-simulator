@@ -17,7 +17,7 @@ struct DailyHeading: View {
         VStack(alignment: .leading, spacing: 4) {
             if welcome {
                 Text(greeting).font(.system(.title2, design: .serif, weight: .medium))
-                    .foregroundStyle(.primary).accessibilityIdentifier("today.greeting")
+                    .foregroundStyle(FocusStyle.slate).accessibilityIdentifier("today.greeting")
             }
             Text(date, format: .dateTime.weekday(.wide).month(.wide).day())
                 .foregroundStyle(FocusStyle.supportingText)
