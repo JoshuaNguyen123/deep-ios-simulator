@@ -112,14 +112,26 @@ final class JournalStore: ObservableObject {
         publishWidget()
     }
 
+    private var widgetWriteFailed = false
+
+    func retryWidgetIfNeeded() {
+        if widgetWriteFailed { publishWidget() }
+    }
+
     func publishWidget() {
         #if !DEEP_PERSONAL
         let showTitles = UserDefaults.standard.bool(forKey: "deep.widgetTitles")
         let state: PickupWidgetState = loadFailed ? .empty : journal.pickupWidgetState(showTitles: showTitles)
-        if (try? PickupWidgetFile.writeIfChanged(state)) == true {
-            WidgetCenter.shared.reloadTimelines(ofKind: PickupWidgetState.kind)
-            WidgetCenter.shared.reloadTimelines(ofKind: PickupWidgetState.timerKind)
+        guard let shared = PickupWidgetFile.store else { return }
+        do {
+            let changed = try shared.writeIfChanged(state)
+            guard changed || widgetWriteFailed else { return }
+            widgetWriteFailed = false
+        } catch {
+            widgetWriteFailed = true
         }
+        WidgetCenter.shared.reloadTimelines(ofKind: PickupWidgetState.kind)
+        WidgetCenter.shared.reloadTimelines(ofKind: PickupWidgetState.timerKind)
         #endif
     }
 
@@ -431,6 +443,7 @@ struct RootView: View {
             #endif
             .onChange(of: scenePhase) { _, phase in if phase == .active {
                 if store.loadFailed && store.damagedFile == nil { store.reload() }
+                store.retryWidgetIfNeeded()
                 reconcile()
                 planning.refresh(store)
                 openPendingURL()

@@ -173,3 +173,54 @@ final class PickupTests: XCTestCase {
         XCTAssertEqual(old, .running(title: "Read", until: Date(timeIntervalSinceReferenceDate: 10)))
     }
 }
+
+extension PickupTests {
+    func testWidgetClockSurvivesUnavailableDetailsAndRejectsStaleGeneration() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = WidgetSnapshotStore(directory: folder)
+        let clock = folder.appendingPathComponent("pickup-widget.json")
+        let details = folder.appendingPathComponent("pickup-details.json")
+        let first = PickupWidgetState.running(title: "Secret essay", until: now, targetSeconds: 1500)
+        XCTAssertTrue(try store.writeIfChanged(first))
+        XCTAssertFalse(try store.writeIfChanged(first))
+        XCTAssertEqual(store.read()?.state, first)
+        let generic = PickupWidgetState.running(title: "", until: now, targetSeconds: 1500)
+        XCTAssertEqual(store.read(includeDetails: false)?.state, generic)
+        XCTAssertFalse(try String(contentsOf: clock, encoding: .utf8).contains("Secret essay"))
+        let old = try Data(contentsOf: details)
+        try FileManager.default.removeItem(at: details)
+        XCTAssertEqual(store.read()?.state, generic)
+        XCTAssertEqual(store.read()?.awaitingUnlock, true)
+        let second = PickupWidgetState.running(title: "Another task", until: now, targetSeconds: 1500)
+        XCTAssertTrue(try store.writeIfChanged(second))
+        try old.write(to: details)
+        XCTAssertEqual(store.read()?.state, generic)
+        XCTAssertTrue(try store.writeIfChanged(second))
+        XCTAssertEqual(store.read()?.state, second)
+        XCTAssertTrue(try store.writeIfChanged(generic))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: details.path))
+        XCTAssertEqual(store.read()?.awaitingUnlock, false)
+        XCTAssertEqual(store.read()?.state, generic)
+    }
+
+    func testWidgetMigrationDropsLegacyTextAndKeepsPickupIDPrivate() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = WidgetSnapshotStore(directory: folder)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let clock = folder.appendingPathComponent("pickup-widget.json")
+        let details = folder.appendingPathComponent("pickup-details.json")
+        let ready = PickupWidgetState.ready(entryID: "private-id", title: "private-title", note: "private-note")
+        try JSONEncoder().encode(["state": ready]).write(to: clock)
+        XCTAssertNil(store.read())
+        XCTAssertTrue(try store.writeIfChanged(ready))
+        XCTAssertFalse(try String(contentsOf: clock, encoding: .utf8).contains("private-"))
+        XCTAssertFalse(try String(contentsOf: details, encoding: .utf8).contains("private-note"))
+        XCTAssertEqual(store.read()?.state, .ready(entryID: "private-id", title: "private-title", note: nil))
+        XCTAssertEqual(store.read(includeDetails: false)?.state, .empty)
+        XCTAssertTrue(try store.writeIfChanged(.empty))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: details.path))
+        XCTAssertEqual(store.read()?.state, .empty)
+    }
+}

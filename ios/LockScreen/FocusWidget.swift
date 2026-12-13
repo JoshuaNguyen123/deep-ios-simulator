@@ -137,16 +137,23 @@ private struct PickupProvider: TimelineProvider {
     }
 
     func getSnapshot(in context: Context, completion: @escaping (PickupEntry) -> Void) {
-        completion(context.isPreview ? placeholder(in: context) : entries().first!)
+        completion(context.isPreview ? placeholder(in: context) : entries(reading: reading(in: context)).first!)
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<PickupEntry>) -> Void) {
-        completion(Timeline(entries: entries(), policy: .never))
+        let snapshot = reading(in: context)
+        let policy: TimelineReloadPolicy = snapshot?.awaitingUnlock == true
+            ? .after(Date().addingTimeInterval(900)) : .never
+        completion(Timeline(entries: entries(reading: snapshot), policy: policy))
     }
 
-    private func entries() -> [PickupEntry] {
+    private func reading(in context: Context) -> WidgetSnapshotStore.Reading? {
+        PickupWidgetFile.store?.read(includeDetails: context.family != .accessoryRectangular)
+    }
+
+    private func entries(reading: WidgetSnapshotStore.Reading?) -> [PickupEntry] {
         let now = Date()
-        let state = PickupWidgetFile.read() ?? .empty
+        let state = reading?.state ?? .empty
         // Keep the pickup note and its resume link out of the timer timeline.
         if timerOnly, case .ready = state { return [PickupEntry(date: now, state: .empty)] }
         return state.timeline(at: now).map { PickupEntry(date: $0.0, state: $0.1) }

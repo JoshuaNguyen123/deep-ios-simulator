@@ -32,3 +32,7 @@ Use synthetic tasks and a separate test journal. Record the build, device, OS, s
 ## Recovery checks on a disposable simulator
 
 Use only a synthetic test journal. Export a full JSON backup to Files, stop Deep and use a truncated journal fixture in the test app container. Verify that reopening offers Recovery options and that saving the damaged file leaves it byte-for-byte unchanged. Cancel replacement and relaunch. Then confirm replacement using the full backup and verify its task count, restored timer and hidden widget titles. Repeat with a higher journal version and check that Deep suggests updating and offers no replacement action.
+
+## Lock Screen privacy
+
+With widget names enabled, start a task with a distinctive test title. Lock the phone and verify that the rectangular widget and Live Activity show a generic countdown. Check the title is available on the unlocked Home Screen. Disable names, then pause, resume and finish a session. Confirm that the previous name stays hidden. WidgetKit controls refresh timing. In an isolated test App Group, verify that pickup-widget.json contains no title, note or resume identifier and that pickup-details.json has complete file protection. Erase the journal and confirm that the details file is removed.
