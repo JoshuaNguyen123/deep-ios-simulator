@@ -9,7 +9,7 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 35
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Generate the personal iOS project
         run: |
           python3 ios/Personal/prepare.py
@@ -23,7 +23,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             DEVELOPMENT_TEAM=ABCDEFGHIJ build
           app="$RUNNER_TEMP/Build/Build/Products/Debug-iphoneos/Deep.app"
-          xcrun lipo -verify_arch arm64 "$app/Deep"
+          xcrun lipo "$app/Deep" -verify_arch arm64
           test ! -d "$app/PlugIns"
           plutil -lint "$app/PrivacyInfo.xcprivacy"
           test -f "$app/Landscapes/Catalog.json"

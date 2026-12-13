@@ -9,7 +9,7 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 35
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Compile the release app for physical iPhones without signing or uploading it
         run: |
           set -euo pipefail
@@ -26,7 +26,7 @@ jobs:
           bundle=$("$plist" -c 'Print :CFBundleIdentifier' "$app/Info.plist")
           for product in "$app" "$app/PlugIns/DeepLockScreen.appex" "$app/PlugIns/DeepFocusMonitor.appex"; do
             executable=$("$plist" -c 'Print :CFBundleExecutable' "$product/Info.plist")
-            xcrun lipo -verify_arch arm64 "$product/$executable"
+            xcrun lipo "$product/$executable" -verify_arch arm64
             test "$("$plist" -c 'Print :MinimumOSVersion' "$product/Info.plist")" = 17.0
             test "$("$plist" -c 'Print :DeepAppGroup' "$product/Info.plist")" = "group.$bundle"
             plutil -lint "$product/PrivacyInfo.xcprivacy"
