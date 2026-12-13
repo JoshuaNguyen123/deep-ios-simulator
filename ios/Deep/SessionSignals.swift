@@ -6,6 +6,7 @@ import UserNotifications
 
 enum FocusCompletionAlert {
     static let identifier = "deep.current-focus"
+    static let testIdentifier = "deep.test-notification"
     static let sessionKey = "focusSession"
     static let deadlineKey = "focusDeadline"
 }

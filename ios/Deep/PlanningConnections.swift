@@ -37,6 +37,32 @@ private struct CompletionAlertSettings: View {
     @State private var sound = false
     @State private var visible = false
     @State private var revision = 0
+    @State private var scheduling = false
+    @State private var testStatus: String?
+    @State private var lockScreen = false
+
+    private func testAlert() {
+        guard !scheduling else { return }
+        scheduling = true
+        testStatus = nil
+        Task { @MainActor in
+            defer { scheduling = false }
+            let content = UNMutableNotificationContent()
+            content.title = "Deep test notification"
+            content.body = "Local alerts are working on this iPhone."
+            content.sound = .default
+            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 10, repeats: false)
+            let request = UNNotificationRequest(identifier: FocusCompletionAlert.testIdentifier,
+                                                content: content, trigger: trigger)
+            do {
+                try await UNUserNotificationCenter.current().add(request)
+                let time = Date().addingTimeInterval(10).formatted(date: .omitted, time: .standard)
+                testStatus = "Test scheduled for \(time). Check Notification Center if you miss it."
+            } catch {
+                testStatus = "Couldn’t schedule the test. Check notification settings and try again."
+            }
+        }
+    }
 
     var body: some View {
         Section {
@@ -47,8 +73,19 @@ private struct CompletionAlertSettings: View {
                 if !visible {
                     Text("Choose a notification location in Settings to see timer alerts.")
                 }
+                if visible && !lockScreen {
+                    Text("Enable Lock Screen in notification settings to see alerts while locked.")
+                }
                 if !sound {
                     Text("Notification sounds are off for Deep.")
+                }
+            }
+            if enabled && status == .authorized {
+                Button("Send test alert in 10 seconds", action: testAlert)
+                    .disabled(scheduling)
+                    .accessibilityHint("Lock your phone after tapping to test the Lock Screen. Does not change your timer.")
+                if let testStatus {
+                    Text(testStatus).font(.footnote)
                 }
             }
             if let status, status != .notDetermined {
@@ -63,6 +100,7 @@ private struct CompletionAlertSettings: View {
             let settings = await UNUserNotificationCenter.current().notificationSettings()
             guard !Task.isCancelled else { return }
             status = settings.authorizationStatus
+            lockScreen = settings.lockScreenSetting == .enabled
             sound = settings.soundSetting == .enabled
             visible = settings.alertSetting == .enabled || settings.lockScreenSetting == .enabled ||
                 settings.notificationCenterSetting == .enabled

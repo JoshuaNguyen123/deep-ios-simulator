@@ -8,7 +8,15 @@ Deep Personal is a native build for testing on your own iPhone running iOS 17 or
 2. If you downloaded the prepared ZIP, unzip it and open **DeepPersonal.xcodeproj**. If you cloned the full source instead, run `python3 ios/Personal/prepare.py` once from the repository root on the Mac, then open **ios/DeepPersonal.xcodeproj**. Regenerating can overwrite local signing settings.
 3. In the project navigator, select the blue project, then the **Deep** target. In **Signing & Capabilities**, keep automatic signing on and select your **Personal Team**. The identifier includes the team ID. If Xcode needs another one, choose a unique identifier and keep using it when you reinstall.
 4. Connect and unlock your iPhone, trust the Mac and select your phone as the run destination. Press **⌘R**. If iOS asks, enable **Settings → Privacy & Security → Developer Mode**, restart as directed and confirm on the phone. Trust your own developer entry if prompted under **General → VPN & Device Management**. Run again.
-5. Select **Today → +** and type **Read #Study 5m**. Tap **Add & begin**, pause, then finish and save a reflection. Check **History → Insights**.
+5. Open **Today → Alerts, Calendar and Reminders**. Scroll to Notifications, turn on **Notify when finished** and tap **Allow**.
+
+## Test local notifications
+
+1. Tap **Send test alert in 10 seconds** once. Lock the iPhone immediately. Look for **Deep test notification**. Each tap replaces a pending test. This does not start or change a focus session.
+2. Repeat with Deep open to check the foreground banner. The scheduled time only confirms that iOS accepted the request. Check that you actually see it.
+3. Try a real session. In Today, add a short task such as **Read 1m**. Check the displayed duration, start the timer and lock the phone. Look for **Focus block complete** and tap it to reopen Deep.
+
+If you miss an alert, check Notification Center. In Settings → Notifications → Deep Personal, allow notifications and enable Lock Screen, Banners and Sounds. Check Focus, Scheduled Summary and silent mode. If you wear an Apple Watch, also check for alerts there. No remote push service, internet connection, Calendar or Reminders access is needed for these tests after installation.
 
 ## Keep the journal
 
