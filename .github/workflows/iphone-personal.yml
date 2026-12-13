@@ -1,0 +1,55 @@
+name: Deep Personal for iPhone
+on:
+  push:
+    branches: [deep/iphone-personal]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  iphone:
+    # Standard hosted macOS runners are free for public repositories.
+    if: github.event.repository.private == false
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build for a physical iPhone without signing
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          python3 ios/Personal/prepare.py
+          xcodebuild -project ios/DeepPersonal.xcodeproj -scheme Deep \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/build" \
+            PRODUCT_BUNDLE_IDENTIFIER=dev.deepfocus.personal.iphone \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+      - name: Check and package the device app
+        run: |
+          set -euo pipefail
+          cp ios/Personal/Windows.txt "$RUNNER_TEMP/"
+          cd "$RUNNER_TEMP"
+          mkdir Payload
+          ditto build/Build/Products/Release-iphoneos/Deep.app Payload/Deep.app
+          app=Payload/Deep.app
+          test "$(plutil -extract DTPlatformName raw "$app/Info.plist")" = iphoneos
+          test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = dev.deepfocus.personal.iphone
+          lipo "$app/Deep" -verify_arch arm64
+          test ! -e "$app/embedded.mobileprovision"
+          test ! -e "$app/PlugIns"
+          ditto -c -k --norsrc --keepParent Payload Deep-Personal.ipa
+          unzip -tq Deep-Personal.ipa
+          shasum -a 256 Deep-Personal.ipa | tee SHA256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Deep-Personal-iPhone
+          path: |
+            ${{ runner.temp }}/Deep-Personal.ipa
+            ${{ runner.temp }}/SHA256.txt
+            ${{ runner.temp }}/Windows.txt
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
