@@ -69,7 +69,7 @@ struct TodayView: View {
                     } header: {
                         Text(timeline.date, format: .dateTime.weekday(.wide).month(.wide).day())
                             .font(.subheadline.weight(.regular))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(FocusStyle.supportingText)
                             .textCase(nil)
                             .padding(.bottom, 16)
                             .accessibilityIdentifier("today.date")
