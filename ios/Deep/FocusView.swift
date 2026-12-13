@@ -14,7 +14,9 @@ private func timerPreference(_ key: String) -> String {
 
 struct FocusView: View {
     @EnvironmentObject private var store: JournalStore
+    #if !DEEP_PERSONAL
     @EnvironmentObject private var blocking: AppBlocking
+    #endif
     @Binding var tab: AppTab
     @Binding var alertsEnabled: Bool
     @AppStorage(timerPreference("deep.showClockFace")) private var showClockFace = false
@@ -46,6 +48,7 @@ struct FocusView: View {
                                 if end != nil { elapsedFocus = focus }
                             }
                         }
+                        #if !DEEP_PERSONAL
                         .safeAreaInset(edge: .bottom) {
                             if blocking.checkingAccess {
                                 ProgressView("Checking Screen Time").font(.footnote)
@@ -69,6 +72,7 @@ struct FocusView: View {
                                 .accessibilityHint("Change which apps are blocked")
                             }
                         }
+                        #endif
                         .toolbar(.hidden, for: .tabBar)
                         .toolbar {
                             ToolbarItem(placement: .topBarLeading) {
@@ -96,7 +100,9 @@ struct FocusView: View {
                                         Button("Switch task", systemImage: "arrow.left.arrow.right") { sheet = .switchTask }
                                     }
                                     Divider()
+                                    #if !DEEP_PERSONAL
                                     Button("App blocking", systemImage: "shield") { sheet = .blocking }
+                                    #endif
                                     Toggle("Mountain view", isOn: $showHorizon)
                                         .menuActionDismissBehavior(.enabled)
                                     Toggle("Clock face", isOn: $showClockFace)
@@ -113,11 +119,13 @@ struct FocusView: View {
                         Label("Ready to focus", systemImage: "timer")
                     } actions: { Button("Choose a task") { tab = .today } }
                     .navigationTitle("Focus")
+                    #if !DEEP_PERSONAL
                     .toolbar {
                         ToolbarItem(placement: .topBarTrailing) {
                             Button { sheet = .blocking } label: { Label("App blocking", systemImage: "shield") }
                         }
                     }
+                    #endif
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -128,8 +136,10 @@ struct FocusView: View {
             }
             .sheet(item: $sheet) { destination in
                 switch destination {
+                #if !DEEP_PERSONAL
                 case .blocking:
                     BlockingSettings()
+                #endif
                 case .switchTask:
                     if let focus = store.journal.active {
                         SwitchTaskView(sessionID: focus.id).presentationDragIndicator(.visible)
@@ -162,7 +172,10 @@ struct FocusView: View {
 }
 
 private enum SessionSheet: String, Identifiable {
-    case switchTask, details, jot, blocking
+    case switchTask, details, jot
+    #if !DEEP_PERSONAL
+    case blocking
+    #endif
     var id: Self { self }
 }
 
@@ -173,7 +186,9 @@ private struct SessionTimer: View {
     let date: Date
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.verticalSizeClass) private var verticalSize
+    #if !DEEP_PERSONAL
     @EnvironmentObject private var blocking: AppBlocking
+    #endif
     let showClockFace: Bool
     let showHorizon: Bool
     let pickup: String?
@@ -191,7 +206,11 @@ private struct SessionTimer: View {
         let progress = focus.completedFraction(at: date)
         let wide = verticalSize == .compact
         let scenery = showHorizon && !wide
+        #if !DEEP_PERSONAL
         let hasFooter = blocking.reading?.segment != nil || blocking.checkingAccess || blocking.problem != nil || blocking.armedFocus == focus
+        #else
+        let hasFooter = false
+        #endif
         GeometryReader { viewport in
             if wide && !typeSize.isAccessibilitySize && viewport.size.height > 205 {
                 deskClock(seconds: seconds, progress: progress, size: viewport.size)
@@ -723,7 +742,9 @@ private struct SwitchTaskView: View {
 
 private struct ReviewSession: View {
     @Environment(\.deepTheme) private var theme
+    #if !DEEP_PERSONAL
     @EnvironmentObject private var blocking: AppBlocking
+    #endif
     @EnvironmentObject private var store: JournalStore
     let focus: ActiveFocus
     @Binding var tab: AppTab
@@ -757,9 +778,11 @@ private struct ReviewSession: View {
         Form {
             Section {
                 achievement
+                #if !DEEP_PERSONAL
                 if let minutes = blocking.minutes(for: focus.id) {
                     LabeledContent("Off-task time", value: offTaskLabel(minutes))
                 }
+                #endif
                 if focus.canExtend {
                     Button("Keep going for 5 minutes") {
                         store.change { journal in

@@ -1,8 +1,12 @@
 import EventKit
+#if !DEEP_PERSONAL
 import FamilyControls
+#endif
 import SwiftUI
 import UserNotifications
+#if !DEEP_PERSONAL
 import WidgetKit
+#endif
 
 @MainActor
 final class JournalStore: ObservableObject {
@@ -51,11 +55,13 @@ final class JournalStore: ObservableObject {
         var next = journal
         do {
             try edit(&next)
+            #if !DEEP_PERSONAL
             // Finalize alongside the note on both Save and Switch task, before
             // the next session can take ownership of the shared monitor.
             if let id = journal.active?.id, id != next.active?.id {
                 next.attachOffTaskTime(try? FocusShieldStore.ledger().snapshot(), to: id)
             }
+            #endif
             guard next != journal else { return true }
             try commit(next)
             return true
@@ -75,12 +81,14 @@ final class JournalStore: ObservableObject {
     }
 
     func publishWidget() {
+        #if !DEEP_PERSONAL
         let showTitles = UserDefaults.standard.bool(forKey: "deep.widgetTitles")
         let state: PickupWidgetState = loadFailed ? .empty : journal.pickupWidgetState(showTitles: showTitles)
         if (try? PickupWidgetFile.writeIfChanged(state)) == true {
             WidgetCenter.shared.reloadTimelines(ofKind: PickupWidgetState.kind)
             WidgetCenter.shared.reloadTimelines(ofKind: PickupWidgetState.timerKind)
         }
+        #endif
     }
 
     func importBackups(_ inputs: [DesktopBackupInput]) async {
@@ -254,11 +262,15 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Binding var incomingURL: URL?
     @AppStorage("deep.focusAlerts") private var alertsEnabled = false
+    #if !DEEP_PERSONAL
     @AppStorage("deep.widgetTitles") private var widgetTitles = false
+    #endif
     @State private var tab: AppTab = .today
     @State private var signals = SessionSignals()
+    #if !DEEP_PERSONAL
     @ObservedObject private var screenTime = AuthorizationCenter.shared
     @StateObject private var blocking = AppBlocking()
+    #endif
     @StateObject private var appearance = AppearanceStore()
     @StateObject private var planning = ApplePlanning()
     @State private var opened = false
@@ -296,8 +308,11 @@ struct RootView: View {
             .environment(\.deepTheme, appearance.current)
             .environmentObject(appearance)
             .environmentObject(planning)
+            #if !DEEP_PERSONAL
             .environmentObject(blocking)
+            #endif
             .onChange(of: notifications.openedSessionID) { _, _ in openPendingSession() }
+            #if !DEEP_PERSONAL
             .onChange(of: screenTime.authorizationStatus) { previous, current in
                 if previous == .approved && current != .approved { blocking.forgetRevokedSelection() }
                 syncBlocking()
@@ -305,6 +320,7 @@ struct RootView: View {
             .onChange(of: blocking.selection) { _, _ in syncBlocking() }
             .onChange(of: blocking.tracking) { _, _ in syncBlocking() }
             .onChange(of: blocking.enabled) { _, _ in syncBlocking() }
+            #endif
             .onChange(of: incomingURL) { _, _ in openPendingURL() }
             .onChange(of: notifications.openedPickupID) { _, _ in openPendingPickup() }
             .onChange(of: pickupEntries) { _, _ in syncPickups() }
@@ -338,6 +354,7 @@ struct RootView: View {
                 openPendingPickup()
                 syncPickups()
             }
+            #if !DEEP_PERSONAL
             .task(id: store.journal.active) {
                 // Foreground expiry does not mutate the persisted clock. Release
                 // shields here as well as from the independent background monitor.
@@ -349,6 +366,7 @@ struct RootView: View {
                 }
                 syncBlocking()
             }
+            #endif
             .onChange(of: store.journal.active) { _, _ in reconcile() }
             .onChange(of: store.journal.tasks) { _, _ in planning.refresh(store) }
             .onChange(of: store.journal.active?.taskID) { _, _ in planning.refresh(store) }
@@ -357,7 +375,9 @@ struct RootView: View {
                 if scenePhase == .active { planning.refresh(store) }
             }
             .onChange(of: alertsEnabled) { _, _ in reconcile() }
+            #if !DEEP_PERSONAL
             .onChange(of: widgetTitles) { _, _ in store.publishWidget() }
+            #endif
             .onChange(of: scenePhase) { _, phase in if phase == .active {
                 reconcile()
                 planning.refresh(store)
@@ -409,6 +429,7 @@ struct RootView: View {
             Task { await store.importBackups([input]) }
             return
         }
+        #if !DEEP_PERSONAL
         if url == FocusActivity.openFocus {
             linkedTask = nil
             tab = store.journal.active == nil ? .today : .focus
@@ -424,11 +445,13 @@ struct RootView: View {
             } else { tab = .today }
             return
         }
+        #endif
         guard let id = ReminderTaskURL.taskID(url) else { return }
         if let task = store.journal.tasks.first(where: { $0.id == id }) { linkedTask = task }
         else { store.message = "This task isn’t in this iPhone’s journal." }
     }
 
+    #if !DEEP_PERSONAL
     private func syncBlocking() {
         let status = screenTime.authorizationStatus
         let focus = store.loadFailed ? nil : store.journal.active
@@ -436,9 +459,12 @@ struct RootView: View {
         guard !blocking.refreshAccessIfNeeded(for: focus, status: status, then: syncBlocking) else { return }
         blocking.sync(focus, authorized: status == .approved)
     }
+    #endif
 
     private func reconcile() {
+        #if !DEEP_PERSONAL
         syncBlocking()
+        #endif
         if !store.loadFailed {
             signals.sync(store.journal.active, alertsEnabled: alertsEnabled, foreground: scenePhase == .active)
         }

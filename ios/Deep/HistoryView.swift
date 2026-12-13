@@ -708,7 +708,9 @@ private struct BackupPicker: UIViewControllerRepresentable {
 private struct JournalPrivacyView: View {
     @EnvironmentObject private var store: JournalStore
     @Environment(\.dismiss) private var dismiss
+    #if !DEEP_PERSONAL
     @AppStorage("deep.widgetTitles") private var showWidgetTitles = false
+    #endif
     @State private var exporting = false
     @State private var confirmingErase = false
     @State private var eraseError = false
@@ -725,10 +727,14 @@ private struct JournalPrivacyView: View {
                         InsightActionLabel("Export my data", symbol: "square.and.arrow.up")
                     }
                     .accessibilityIdentifier("privacy.export")
+                    #if !DEEP_PERSONAL
                     Toggle("Show task names in Home Screen widgets", isOn: $showWidgetTitles)
                         .accessibilityIdentifier("privacy.widgetTitles")
+                    #endif
                 } footer: {
+                    #if !DEEP_PERSONAL
                     Text("Names are hidden by default. Anyone who can see a widget may see a name if you enable this. Notes and reflections stay out of widgets.")
+                    #endif
                 }
                 Section {
                     Text("Deep works without an account. The developer does not collect, sell or track your activity. Your journal, ratings and drafts are stored on this iPhone. Your device backup settings may include app data.")
@@ -738,8 +744,12 @@ private struct JournalPrivacyView: View {
                 }
                 Section("Optional connections") {
                     Text("Calendar shows upcoming events in Plan. Reminders can sync task titles, dates, completion and a link to the task with a list you choose. That list’s account and anyone it’s shared with may see those changes.")
+                    #if !DEEP_PERSONAL
                     Text("Screen Time can restrict chosen apps during focus and record time away. Deep stores the selection on this device. You can stop blocking or clear the selection in App blocking.")
                     Text("Notifications give generic reminders. Live Activities can show timer status on the Lock Screen and paired Apple Watch. Manage permissions in iOS Settings.")
+                    #else
+                    Text("Notifications give generic reminders. Manage permissions in iOS Settings.")
+                    #endif
                     Text("If you choose a background photo, Deep keeps a resized copy. Choose a built-in landscape and tap Done to remove the copy.")
                     Link(destination: URL(string: UIApplication.openSettingsURLString)!) {
                         InsightActionLabel("Open iPhone Settings", symbol: "gear")
@@ -781,13 +791,17 @@ private struct JournalPrivacyView: View {
     private func eraseJournal() {
         guard canErase else { return }
         guard store.change({ $0 = Journal() }) else { eraseError = true; return }
+        #if !DEEP_PERSONAL
         showWidgetTitles = false
+        #endif
         UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
         UNUserNotificationCenter.current().removeAllDeliveredNotifications()
         NotificationCenter.default.post(name: .deepJournalErased, object: nil)
         do {
             try DraftRecovery.erase()
+            #if !DEEP_PERSONAL
             try FocusShieldStore.ledger().stop(keeping: nil)
+            #endif
             dismiss()
         } catch {
             eraseError = true

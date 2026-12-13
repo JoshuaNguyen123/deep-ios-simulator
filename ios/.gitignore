@@ -1,0 +1,5 @@
+# Local Personal Team project derived from Deep.xcodeproj
+/DeepPersonal.xcodeproj/
+/Config/Personal-Info.plist
+.build/
+xcuserdata/
