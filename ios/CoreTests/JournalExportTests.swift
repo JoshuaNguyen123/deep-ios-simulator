@@ -92,3 +92,86 @@ final class JournalDraftFileTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: target.path))
     }
 }
+
+extension JournalExportTests {
+    func testRecoverJSONPreservesPrivateJournalAndPausesTimerAtExport() throws {
+        var source = example()
+        source.sessions[0].pickupAt = now.addingTimeInterval(800)
+        source.tasks[0].day = Journal.dayKey(now)
+        source.begin(taskID: "1", at: now.addingTimeInterval(-73))
+        let data = try JournalExportFormat.journal.data(from: source, at: now)
+        var target = Journal()
+        let proposal = try JournalRecovery(data, current: target)
+        XCTAssertEqual(target, Journal())
+        XCTAssertTrue(proposal.replaces)
+        XCTAssertEqual(proposal.sessionCount, 2)
+        try proposal.apply(to: &target)
+        XCTAssertEqual(target.tasks, source.tasks)
+        XCTAssertEqual(target.sessions[0].reflection, "Mañana\n雪")
+        XCTAssertNil(target.sessions[0].pickupAt)
+        XCTAssertNil(target.reminders)
+        XCTAssertNil(target.calendarEnabled)
+        XCTAssertEqual(target.active?.clock, .paused(remaining: 1427))
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let file = JournalFile(url: url)
+        try file.store(target)
+        XCTAssertEqual(try file.load(), target)
+    }
+
+    func testRestoreRejectsDuplicatesCorruptionAndChangesAfterPreview() throws {
+        var source = example()
+        let valid = try JournalExportFormat.journal.data(from: source, at: now)
+        var current = Journal()
+        let prepared = try JournalRecovery(valid, current: current)
+        current.tasks = source.tasks
+        XCTAssertThrowsError(try prepared.apply(to: &current))
+        XCTAssertTrue(current.sessions.isEmpty)
+        source.tasks.append(source.tasks[0])
+        var data = try JournalExportFormat.journal.data(from: source, at: now)
+        XCTAssertThrowsError(try JournalRecovery(data, current: current))
+        data = try JournalExportFormat.journal.data(from: Journal(), at: now)
+        XCTAssertThrowsError(try JournalRecovery(data, current: current))
+        XCTAssertThrowsError(try JournalRecovery(Data("{}".utf8), current: current))
+        current.active = ActiveFocus(task: current.tasks[0], now: now)
+        XCTAssertThrowsError(try JournalRecovery(valid, current: current))
+    }
+
+    func testSessionRecoveryHandlesQuotedNewlinesAndSkipsAlreadySavedRows() throws {
+        var source = example()
+        source.sessions[1].startedAt = now.addingTimeInterval(-3_003)
+        source.sessions[1].endedAt = now.addingTimeInterval(-2_928)
+        source.sessions[0].importedPauseCount = 4
+        let file = try JournalExportFormat.sessions.data(from: source, at: now)
+        var target = Journal(tasks: source.tasks)
+        let plan = try JournalRecovery(file, current: target)
+        XCTAssertFalse(plan.replaces)
+        XCTAssertEqual(plan.sessionCount, 2)
+        try plan.apply(to: &target)
+        XCTAssertEqual(target.tasks, source.tasks)
+        XCTAssertEqual(target.sessions[0].reflection, "Mañana\n雪")
+        XCTAssertEqual(target.sessions[0].note, "\t=SUM(1,2)")
+        XCTAssertEqual(target.sessions[0].resumedPauses, 4)
+        XCTAssertEqual(target.sessions[0].localMood, 8)
+        XCTAssertEqual(target.sessions[0].insightSubject, "Study")
+        XCTAssertEqual(target.sessions[0].title, source.sessions[0].title)
+        XCTAssertEqual(target.sessions[1].note, "@danger")
+        let replay = try JournalRecovery(file, current: target)
+        XCTAssertEqual(replay.skipped, 2)
+        XCTAssertEqual(replay.result, target)
+        XCTAssertEqual(try JournalRecovery(file, current: source).skipped, 2)
+        XCTAssertThrowsError(try JournalRecovery(file.dropLast(5), current: target))
+    }
+
+    func testRestoreRejectsUnknownVersionsAndOutOfRangeMetrics() throws {
+        var original = example()
+        let file = try JournalExportFormat.journal.data(from: original, at: now)
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: file) as? [String: Any])
+        json["version"] = 999
+        let changed = try JSONSerialization.data(withJSONObject: json)
+        XCTAssertThrowsError(try JournalRecovery(changed, current: Journal()))
+        original.sessions[0].seconds = Int.max
+        let data = try JournalExportFormat.journal.data(from: original, at: now)
+        XCTAssertThrowsError(try JournalRecovery(data, current: Journal()))
+    }
+}

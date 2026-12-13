@@ -64,6 +64,7 @@
 			isa = PBXBuildFile;
 			fileRef = 8F4C2DE87CC6C844FB86E554;
 		};
+		D193C12ED17E41BBA202ABCF /* JournalRestore.swift in Deep */ = { isa = PBXBuildFile; fileRef = D193C12ED17E41BBA202ABCE; };
 		F93E0285052F463DC1C9B503 /* appCore/Journal.swift */ = {
 			isa = PBXBuildFile;
 			fileRef = 8A341B798D7D591B01B42805;
@@ -325,6 +326,7 @@
 			path = DesktopBackup.swift;
 			sourceTree = "<group>";
 		};
+		D193C12ED17E41BBA202ABCE /* JournalRestore.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JournalRestore.swift; sourceTree = "<group>"; };
 		8A341B798D7D591B01B42805 /* Core/Journal.swift */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
@@ -535,6 +537,7 @@
 			children = (
 				8F4C2DE87CC6C844FB86E554,
 				816A9FB1F105749EB2294F78,
+				D193C12ED17E41BBA202ABCE,
 				8A341B798D7D591B01B42805,
 				949F1E9C199249BA8B90244A,
 				F294B809A6D24AF4951532D6,
@@ -804,6 +807,7 @@
 				A0E00279EE9973C50D52D285,
 				8537F4FCAFD8944F8BF3178B,
 				3C3A16F0B8830329C6315FAA,
+				D193C12ED17E41BBA202ABCF,
 				F93E0285052F463DC1C9B503,
 				588EFCF172FF47C189194D55,
 				91AC0B96CBA943B8AA2E4F82,
