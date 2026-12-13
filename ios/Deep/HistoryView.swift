@@ -731,7 +731,7 @@ private struct JournalPrivacyView: View {
                     }
                 }
                 Section("Copies and sharing") {
-                    Text("A full journal restore replaces local entries. Restoring a CSV adds missing sessions. Exports contain private text. If you choose a cloud drive or share a file, that service or recipient gets the copy you send.")
+                    Text("A full journal restore replaces local entries. Restoring a CSV adds missing sessions. Choose Encrypted backup to protect a copy with a password. Other exports contain readable private text. If you choose a cloud drive or share a file, that service or recipient gets the copy you send.")
                 }
                 Section {
                     Button("Erase journal", role: .destructive) { confirmingErase = true }
@@ -791,6 +791,8 @@ struct JournalRestoreView: View {
     @State private var choosing = false
     @State private var reading = false
     @State private var review: JournalRecovery?
+    @State private var locked: LockedJournal?
+    @State private var password = ""
     @AccessibilityFocusState private var statusFocused: Bool
     @AccessibilityFocusState private var reviewFocused: Bool
     @State private var confirming = false
@@ -820,12 +822,25 @@ struct JournalRestoreView: View {
                 if reading { ProgressView("Checking file") }
             } footer: {
                 if damaged != nil {
-                    Text("Select a full JSON journal exported from Deep for iPhone. A CSV cannot replace a damaged journal.")
+                    Text("Select an encrypted backup or full JSON journal exported from Deep for iPhone. A CSV cannot replace a damaged journal.")
                 } else if blocked {
                     Text("Finish or discard the timer and wait for any import to finish.")
                 } else {
-                    Text("Choose an iPhone journal JSON to replace your journal, or a Deep sessions CSV to add missing sessions. You can check the file before saving.")
+                    Text("Choose an encrypted backup or iPhone journal JSON to replace your journal, or a Deep sessions CSV to add missing sessions. You can check the file before saving.")
                 }
+            }
+            if let locked {
+                Section("Encrypted backup") {
+                    SecureField("Backup password", text: $password)
+                    Button("Unlock and review") { unlock(locked) }
+                        .disabled(password.isEmpty)
+                    Button("Cancel", role: .cancel) {
+                        self.locked = nil
+                        password = ""
+                        status = nil
+                    }
+                }
+                .disabled(blocked || reading)
             }
             if let review {
                 Section {
@@ -916,20 +931,47 @@ struct JournalRestoreView: View {
         guard !blocked, !reading else { return }
         let original = store.journal
         review = nil
+        locked = nil
+        password = ""
         status = nil
         reading = true
         Task { @MainActor in
             defer { reading = false }
             do {
-                let candidate = try await Task.detached(priority: .userInitiated) {
-                    try JournalRecovery(input.read(), current: original)
+                let (encrypted, preview) = try await Task.detached(priority: .userInitiated) { () throws -> (LockedJournal?, JournalRecovery?) in
+                    let data = try input.read()
+                    if let encrypted = LockedJournal.recognize(data) { return (encrypted, nil) }
+                    return (nil, try JournalRecovery(data, current: original))
                 }.value
+                if let encrypted { locked = encrypted; return }
+                guard let candidate = preview else { throw RecoveryIssue.invalid }
                 guard store.journal == original else { throw RecoveryIssue.changed }
                 guard damaged == nil || candidate.replaces else { throw RecoveryIssue.invalid }
                 review = candidate
             } catch {
                 status = error.localizedDescription
             }
+        }
+    }
+
+    private func unlock(_ box: LockedJournal) {
+        guard !blocked, !reading else { return }
+        let original = store.journal
+        let phrase = password
+        password = ""
+        reading = true
+        status = nil
+        Task { @MainActor in
+            defer { reading = false }
+            do {
+                let candidate = try await Task.detached(priority: .userInitiated) {
+                    try JournalRecovery(box.unlock(phrase), current: original)
+                }.value
+                guard store.journal == original else { throw RecoveryIssue.changed }
+                guard candidate.replaces else { throw RecoveryIssue.invalid }
+                locked = nil
+                review = candidate
+            } catch { status = error.localizedDescription }
         }
     }
 

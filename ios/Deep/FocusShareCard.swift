@@ -281,11 +281,21 @@ struct JournalExportView: View {
         NavigationStack {
             List {
                 Section {
+                    NavigationLink {
+                        ProtectedBackupView()
+                    } label: {
+                        Label("Encrypted backup", systemImage: "lock.doc")
+                    }
+                    .disabled(preparing || store.loadFailed)
+                } footer: {
+                    Text("Protect a complete journal with a password before changing phones or renewing a test installation.")
+                }
+                Section {
                     exportButton(.journal, "Full journal", "Tasks, checklists and sessions", "doc.text")
                     exportButton(.sessions, "Sessions", "One row per session for spreadsheets", "tablecells")
                     if preparing { ProgressView("Preparing file") }
                 } header: {
-                    Text("All dates")
+                    Text("Unencrypted exports")
                 } footer: {
                     Text("Both files include private text. Choose On My iPhone to keep your copy here. Restore a full journal or add sessions from CSV in History → Data & privacy.")
                 }
@@ -371,5 +381,69 @@ struct JournalExportView: View {
         }
         .accessibilityIdentifier(choice == .journal ? "export.json" : "export.csv")
         .disabled(preparing || store.loadFailed || (choice == .sessions && store.journal.sessions.isEmpty))
+    }
+}
+
+private struct ProtectedBackupView: View {
+    @EnvironmentObject private var store: JournalStore
+    @State private var password = ""
+    @State private var confirmation = ""
+    @State private var preparing = false
+    @State private var saving = false
+    @State private var document: JournalDocument?
+    @State private var message: String?
+    @AccessibilityFocusState private var statusFocused: Bool
+
+    var body: some View {
+        Form {
+            Section {
+                SecureField("Backup password", text: $password)
+                SecureField("Repeat password", text: $confirmation)
+                if !confirmation.isEmpty && password != confirmation {
+                    Text("Passwords don’t match.")
+                }
+            } footer: {
+                Text("Use at least 12 characters. Save this password separately in a password manager. Deep can’t recover it. A backup includes saved tasks and sessions, excluding drafts and account connections.")
+            }
+            .disabled(preparing)
+            Section {
+                Button("Save encrypted backup", action: save)
+                    .disabled(preparing || password != confirmation || store.loadFailed ||
+                              password.trimmingCharacters(in: .whitespacesAndNewlines).count < 12)
+                if preparing { ProgressView("Encrypting and verifying") }
+                if let message { Text(message).accessibilityFocused($statusFocused) }
+            } footer: {
+                Text("Choose a location you can reach even if you lose this iPhone. To check a copy, open Restore from file, enter your password and review the counts. Cancel to keep your current journal.")
+            }
+        }
+        .navigationTitle("Encrypted backup")
+        .onChange(of: message) { _, value in statusFocused = value != nil }
+        .fileExporter(isPresented: $saving, document: document, contentType: .json,
+                      defaultFilename: "Deep-Encrypted-" + String(Int(Date().timeIntervalSince1970))) { result in
+            document = nil
+            switch result {
+            case .success: message = "Encrypted backup saved."
+            case .failure: message = "No backup saved. Try again in Files."
+            }
+        }
+    }
+
+    private func save() {
+        let snapshot = store.journal
+        let phrase = password
+        preparing = true
+        message = nil
+        Task { @MainActor in
+            defer { preparing = false }
+            do {
+                let data = try await Task.detached(priority: .userInitiated) {
+                    try LockedJournal.backup(snapshot, password: phrase, at: Date())
+                }.value
+                password = ""
+                confirmation = ""
+                document = JournalDocument(data: data)
+                saving = true
+            } catch { message = error.localizedDescription }
+        }
     }
 }

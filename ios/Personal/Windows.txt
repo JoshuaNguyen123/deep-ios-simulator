@@ -38,3 +38,18 @@ the app with the same account and bundle identifier before expiry. Back up
 important data first via History > Data & privacy > Export my data. Do not
 delete the app to renew. Website data does not transfer automatically.
 This build omits Screen Time blocking, widgets and Live Activities.
+
+Keeping a test installation available
+- On Windows, enable Sideloadly's automatic refresh option at install.
+  Keep its background helper running. Enable Wi-Fi sync for the phone
+  in the Apple device software and put both devices on the same trusted
+  network regularly, or reconnect by USB. Check the refresh actually
+  succeeded by day five. If necessary, refresh manually before day seven.
+- Each tester needs their own signing setup. Do not share an Apple Account.
+  Free provisioning is for personal testing and offers no uptime guarantee.
+- Use History > Data & privacy > Export my data > Encrypted backup.
+  Store the password separately. Verify it with Restore from file, check
+  the counts and cancel. Automatic signing refresh is not a data backup.
+- Test offline. Start a timer, leave Deep and reopen it before it ends.
+  Check the remaining time, then lock the phone and wait for the alert.
+  After saving, restart Deep and confirm the session is in History.

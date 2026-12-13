@@ -186,3 +186,74 @@ struct JournalRecovery {
         return entries
     }
 }
+
+#if canImport(CryptoKit) && canImport(CommonCrypto)
+import CryptoKit
+import CommonCrypto
+
+/// Version 1 fixes the KDF cost and AES-GCM parameters. Never trust a file
+/// to choose an iteration count or supply executable restore instructions.
+struct LockedJournal: Codable, Sendable {
+    private let format: String
+    private let salt: Data
+    private let sealed: Data
+    private static let marker = "Deep Encrypted Journal v1"
+    enum Issue: LocalizedError {
+        case invalid, password, verification
+        var errorDescription: String? {
+            switch self {
+            case .invalid: return "The password is incorrect or the backup is damaged."
+            case .password: return "Use at least 12 characters and no more than 1,024 bytes."
+            case .verification: return "Deep could not verify this backup. Keep your original journal."
+            }
+        }
+    }
+
+    static func recognize(_ data: Data) -> Self? {
+        guard data.count <= DesktopBackupInput.byteLimit,
+              let box = try? JSONDecoder().decode(Self.self, from: data),
+              box.format == marker else { return nil }
+        return box
+    }
+
+    private func key(_ password: String) throws -> SymmetricKey {
+        let bytes = password.precomposedStringWithCanonicalMapping.utf8CString
+        guard salt.count == 16, bytes.count > 1, bytes.count <= 1025 else { throw Issue.invalid }
+        var output = [UInt8](repeating: 0, count: 32)
+        let status = bytes.withUnsafeBufferPointer { phrase in
+            salt.withUnsafeBytes { (buffer: UnsafeRawBufferPointer) in
+                CCKeyDerivationPBKDF(CCPBKDFAlgorithm(kCCPBKDF2), phrase.baseAddress!, phrase.count - 1,
+                    buffer.bindMemory(to: UInt8.self).baseAddress!, buffer.count,
+                    CCPseudoRandomAlgorithm(kCCPRFHmacAlgSHA256), 600_000, &output, 32)
+            }
+        }
+        guard status == kCCSuccess else { throw Issue.verification }
+        return SymmetricKey(data: output)
+    }
+
+    func unlock(_ password: String) throws -> Data {
+        do {
+            return try AES.GCM.open(AES.GCM.SealedBox(combined: sealed), using: key(password),
+                                    authenticating: Data(Self.marker.utf8))
+        } catch { throw Issue.invalid }
+    }
+
+    static func backup(_ journal: Journal, password: String, at date: Date) throws -> Data {
+        guard password.trimmingCharacters(in: .whitespacesAndNewlines).count >= 12,
+              password.precomposedStringWithCanonicalMapping.utf8.count <= 1024 else { throw Issue.password }
+        let plain = try JournalExportFormat.journal.data(from: journal, at: date)
+        guard plain.count <= DesktopBackupInput.byteLimit else { throw BackupError.tooLarge }
+        let salt = SymmetricKey(size: .bits128).withUnsafeBytes { Data($0) }
+        let key = try Self(format: marker, salt: salt, sealed: Data()).key(password)
+        guard let sealed = try AES.GCM.seal(plain, using: key, authenticating: Data(marker.utf8)).combined
+        else { throw Issue.verification }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.withoutEscapingSlashes]
+        let bytes = try encoder.encode(Self(format: marker, salt: salt, sealed: sealed))
+        guard bytes.count <= DesktopBackupInput.byteLimit else { throw BackupError.tooLarge }
+        guard let box = recognize(bytes), try box.unlock(password) == plain,
+              try JournalRecovery(plain, current: Journal()).replaces else { throw Issue.verification }
+        return bytes
+    }
+}
+#endif

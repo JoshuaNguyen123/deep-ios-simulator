@@ -307,3 +307,30 @@ extension JournalExportTests {
         XCTAssertThrowsError(try JournalRecovery(data, current: Journal()))
     }
 }
+
+#if canImport(CryptoKit) && canImport(CommonCrypto)
+extension JournalExportTests {
+    func testLockedJournalRoundTripAndTampering() throws {
+        let password = "apple tree snow 雪"
+        let source = example()
+        let data = try LockedJournal.backup(source, password: password, at: now)
+        let second = try LockedJournal.backup(source, password: password, at: now)
+        XCTAssertNotEqual(data, second)
+        XCTAssertNil(data.range(of: Data("Footnotes".utf8)))
+        let box = try XCTUnwrap(LockedJournal.recognize(data))
+        let plain = try box.unlock(password)
+        XCTAssertNil(LockedJournal.recognize(plain))
+        let preview = try JournalRecovery(plain, current: Journal())
+        XCTAssertEqual(preview.result.tasks, source.tasks)
+        XCTAssertEqual(preview.result.sessions, source.sessions)
+        XCTAssertThrowsError(try box.unlock("different password"))
+        XCTAssertThrowsError(try LockedJournal.backup(source, password: "short", at: now))
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        var ciphertext = try XCTUnwrap(Data(base64Encoded: try XCTUnwrap(object["sealed"] as? String)))
+        ciphertext[15] ^= 1
+        object["sealed"] = ciphertext.base64EncodedString()
+        let corrupt = try XCTUnwrap(LockedJournal.recognize(JSONSerialization.data(withJSONObject: object)))
+        XCTAssertThrowsError(try corrupt.unlock(password))
+    }
+}
+#endif
