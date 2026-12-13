@@ -66,7 +66,14 @@ final class FirstSessionTests: XCTestCase {
         photograph(app, "Confirm erasure")
         cancel.tap()
         XCTAssertTrue(alert.waitForNonExistence(timeout: 6))
-        XCTAssertTrue(erase.waitForExistence(timeout: 6))
+        // iOS 26 can reposition this list after the alert closes. Verify
+        // cancellation against the saved entry, then reopen the sheet.
+        app.navigationBars["Data & privacy"].buttons["Done"].tap()
+        XCTAssertTrue(app.buttons["history.entry"].firstMatch.waitForExistence(timeout: 8))
+        privacy.tap()
+        XCTAssertTrue(export.waitForExistence(timeout: 8))
+        for _ in 0..<6 where !erase.isHittable { app.swipeUp() }
+        XCTAssertTrue(erase.isHittable)
         erase.tap()
         XCTAssertTrue(confirm.waitForExistence(timeout: 6))
         confirm.tap()
