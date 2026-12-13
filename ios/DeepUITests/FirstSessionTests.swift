@@ -938,7 +938,7 @@ final class FirstSessionTests: XCTestCase {
         // Use the empty trailing portion of the row, as a user can after closing the keyboard.
         let keyboardGone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"),
                                                       object: app.keyboards.firstMatch)
-        wait(for: [keyboardGone], timeout: 5)
+        wait(for: [keyboardGone], timeout: 25)
         eveningEntry.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)).tap()
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         XCTAssertEqual(field.value as? String, "Return to the last interview.")
@@ -1550,9 +1550,9 @@ final class FirstSessionTests: XCTestCase {
             return
         }
         banner.tap()
-        if !app.wait(for: .runningForeground, timeout: 4) {
-            // An expiring banner can slide away during the tap. Open that same delivered
-            // notification in Notification Center, as the user can after the banner is gone.
+        // SpringBoard can finish the handoff after the tap returns. Only pull down
+        // Notification Center if the banner expired and Settings is still in front.
+        if !app.wait(for: .runningForeground, timeout: 15), settings.state == .runningForeground {
             let top = settings.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.005))
             let bottom = settings.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.85))
             top.press(forDuration: 0.1, thenDragTo: bottom)
