@@ -375,6 +375,14 @@ final class FirstSessionTests: XCTestCase {
         let updated = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", duration(10500)), object: total)
         XCTAssertEqual(XCTWaiter.wait(for: [updated], timeout: 5), .completed)
         let measures = app.buttons["Session details"]
+        // The subject summary can put this row just below the fold on the SE.
+        // Scroll a short distance so the detail rows stay within reach.
+        for _ in 0..<3 where !measures.exists || !measures.isHittable {
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.84, dy: 0.77))
+            let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.84, dy: 0.46))
+            from.press(forDuration: 0.1, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+        XCTAssertTrue(measures.isHittable)
         measures.tap()
         let target = app.descendants(matching: .any)
             .matching(NSPredicate(format: "label BEGINSWITH %@", "Ran to target")).firstMatch
@@ -1728,6 +1736,8 @@ final class FocusAnalyticsTests: XCTestCase {
         app.launchEnvironment["DEEP_UI_TEST_JOURNAL"] = UUID().uuidString
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
+        XCTAssertTrue(app.textFields["today.quickTitle"].waitForExistence(timeout: 8))
+        captureScreen("Today before starting", in: app)
         app.buttons["Add a task"].tap()
         let field = app.textFields["What will you work on?"]
         field.tap()

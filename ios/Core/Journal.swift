@@ -193,6 +193,17 @@ struct FocusEntry: Codable, Identifiable, Equatable {
         return !prefix.isEmpty && prefix.utf16.count <= 48 ? prefix : nil
     }
 
+    /// Split only the recognized subject prefix for display. Keep the full
+    /// stored title for the timer, VoiceOver, history and exports.
+    static func taskHeading(for title: String) -> (subject: String?, task: String) {
+        guard let name = subject(in: title),
+              let match = subjectSeparator.firstMatch(in: title, range: NSRange(title.startIndex..., in: title)) else {
+            return (nil, title)
+        }
+        let task = String(decoding: title.utf16.dropFirst(NSMaxRange(match.range)), as: UTF16.self)
+        return task.isEmpty ? (nil, title) : (name, task)
+    }
+
     var insightSubject: String? {
         if let saved = subject?.trimmingCharacters(in: .whitespacesAndNewlines), !saved.isEmpty { return saved }
         return Self.subject(in: title)

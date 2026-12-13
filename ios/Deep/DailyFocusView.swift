@@ -1,28 +1,13 @@
 import SwiftUI
 
-struct DailyHeading: View {
-    let date: Date
-    let welcome: Bool
-
-    private var greeting: String {
-        switch DayPart(hour: Calendar.current.component(.hour, from: date)) {
+extension DayPart {
+    var greeting: String {
+        switch self {
         case .morning: return "Good morning"
         case .afternoon: return "Good afternoon"
         case .evening: return "Good evening"
         case .night: return "Welcome back"
         }
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if welcome {
-                Text(greeting).font(.system(.title2, design: .serif, weight: .medium))
-                    .foregroundStyle(FocusStyle.slate).accessibilityIdentifier("today.greeting")
-            }
-            Text(date, format: .dateTime.weekday(.wide).month(.wide).day())
-                .foregroundStyle(FocusStyle.supportingText)
-        }
-        .textCase(nil)
     }
 }
 

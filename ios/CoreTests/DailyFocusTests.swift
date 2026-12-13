@@ -50,6 +50,18 @@ final class DailyFocusTests: XCTestCase {
         XCTAssertNil(draft.title(in: String(repeating: "x", count: 49)))
     }
 
+    func testTodaySeparatesOnlyTheRecognizedSubjectFromTheHeading() {
+        let title = TaskDraft("Revise the introduction #Study 45m").title
+        XCTAssertEqual(FocusEntry.taskHeading(for: title).subject, "Study")
+        XCTAssertEqual(FocusEntry.taskHeading(for: title).task, "Revise the introduction")
+        XCTAssertEqual(FocusEntry.taskHeading(for: "Music theory – Chapter 3 — Chords").task, "Chapter 3 — Chords")
+        XCTAssertEqual(FocusEntry.taskHeading(for: "研究 — 資料").task, "資料")
+        for label in ["Thirty-minute read", "Choose a task", "Finish — ", String(repeating: "x", count: 49) + " — task"] {
+            XCTAssertNil(FocusEntry.taskHeading(for: label).subject)
+            XCTAssertEqual(FocusEntry.taskHeading(for: label).task, label)
+        }
+    }
+
     func testUnstartedAndOlderSubjectsRemainAvailableWithoutCreditingEstimates() throws {
         let now = date(12)
         var journal = Journal()

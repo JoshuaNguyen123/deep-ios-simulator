@@ -25,6 +25,8 @@ struct TodayView: View {
                 let tasks = store.journal.openTasks(on: day)
                 let selected = store.journal.selected(on: day)
                 let live = store.journal.active
+                let welcome = live == nil && focusedToday == 0 && daily?.reading != nil
+                let part = DayPart(hour: Calendar.current.component(.hour, from: timeline.date))
                 let candidate = store.journal.continuation(on: day)
                 let continuation = selected == nil ? candidate : nil
                 let pickupKey = day + (candidate?.id ?? "")
@@ -65,7 +67,12 @@ struct TodayView: View {
                             }
                         }
                     } header: {
-                        DailyHeading(date: timeline.date, welcome: live == nil && focusedToday == 0 && daily?.reading != nil)
+                        Text(timeline.date, format: .dateTime.weekday(.wide).month(.wide).day())
+                            .font(.subheadline.weight(.regular))
+                            .foregroundStyle(.secondary)
+                            .textCase(nil)
+                            .padding(.bottom, 16)
+                            .accessibilityIdentifier("today.date")
                     }
                     .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
 
@@ -173,6 +180,8 @@ struct TodayView: View {
                     }
                 }
                 .listStyle(.insetGrouped)
+                .navigationTitle(welcome ? part.greeting : "Today")
+                .navigationBarTitleDisplayMode(.large)
                 .modifier(TodayRhythmLoader(date: timeline.date, daily: $daily))
                 .task(id: store.journal.calendarEnabled == true ? day : nil) { reloadCalendar() }
                 .toolbar {
@@ -185,7 +194,6 @@ struct TodayView: View {
                     }
                 }
             }
-            .navigationTitle("Today")
             // Bind rapid keyboard edits to local state. Persist a snapshot when leaving
             // Today so scene restoration never writes an earlier prefix into the field.
             .onAppear {
@@ -240,10 +248,21 @@ private struct TodayFeature: View {
         let duration = chosenMinutes ?? draft.flatMap { TaskDraft($0.wrappedValue).minutes } ?? minutes
         let free = draft.map { TaskDraft($0.wrappedValue).title.isEmpty } ?? false
         let buttonTitle = free ? "Free focus" : actionTitle
-        let sky: CGFloat = typeSize.isAccessibilitySize || verticalSize == .compact ? 36 : 96
+        let sky: CGFloat = typeSize.isAccessibilitySize || verticalSize == .compact ? 36 : 116
+        let heading = FocusEntry.taskHeading(for: title)
         VStack(alignment: .leading, spacing: 0) {
-            Text(title).font(.system(.title, design: .serif, weight: .semibold))
+            if let subject = heading.subject {
+                Text(subject)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(FocusStyle.sunlight)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.bottom, 5)
+                    .accessibilityHidden(true)
+            }
+            Text(heading.task)
+                .font(.title2.weight(.semibold))
                 .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel(title)
                 .accessibilityAddTraits(.isHeader).accessibilityFocused(headingFocus)
                 .accessibilityIdentifier("today.heading")
             if let live {
@@ -264,7 +283,10 @@ private struct TodayFeature: View {
                     .accessibilityIdentifier("today.quickTitle")
             }
             if let note {
-                Text(note).font(.subheadline).padding(.top, 6)
+                Text(note)
+                    .font(.subheadline)
+                    .foregroundStyle(.white.opacity(0.88))
+                    .padding(.top, 8)
                     .fixedSize(horizontal: false, vertical: true)
             }
             let layout = typeSize.isAccessibilitySize
@@ -308,7 +330,7 @@ private struct TodayFeature: View {
                     .accessibilityIdentifier("session.duration")
                 }
             }
-            .padding(.top, 16)
+            .padding(.top, 20)
             if let duration, let gap = FocusGap.beforeNextEvent(in: calendarEvents, at: date, targetMinutes: duration) {
                 Button {
                     let now = Date()
@@ -326,10 +348,10 @@ private struct TodayFeature: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .foregroundStyle(.white).padding(.horizontal, 18)
-        .padding(.top, sky).padding(.bottom, 16)
+        .foregroundStyle(.white).padding(.horizontal, 20)
+        .padding(.top, sky).padding(.bottom, 20)
         .background { RidgeBackdrop(date: date, sky: sky) }
-        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .sheet(isPresented: $customDuration) {
             if let duration {
                 SessionLengthSheet(currentMinutes: duration) { chosenMinutes = $0 }
