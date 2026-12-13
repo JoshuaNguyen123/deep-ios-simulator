@@ -52,6 +52,7 @@ struct HistoryView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .pageSwipe { step in if step == -1 && path.isEmpty && query.isEmpty { openFocus() } }
             .navigationTitle("History")
             .onReceive(NotificationCenter.default.publisher(for: .deepJournalErased)) { _ in
                 history = nil

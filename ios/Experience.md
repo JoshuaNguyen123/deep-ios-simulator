@@ -70,3 +70,13 @@ These interfaces belong to the full native app. The [Personal Team build](Person
 - **Privacy and timing** — Task titles are hidden by default. Home Screen names require opt-in and use the system’s sensitive content treatment. Notes, reflections and ratings are excluded from widget snapshots. Live Activities, Lock Screen timers and notification text use generic labels. Tapping the pinned timer opens the current session or Today without starting work. iOS schedules widget refreshes, so a state change can take a moment to arrive. The running countdown uses a deadline and a system timer. It needs no per-second background updates.
 
 The display layout tests render the SwiftUI views with example times. Validate actual presentation on locked and charging hardware and a paired Watch. Check foreground and background expiry, pausing, resuming, adding five minutes, saving, privacy redaction and StandBy night mode. Include a session over one hour and a long title.
+
+### Swiping and removing a task
+
+Swipe horizontally across the main content to move between Today, Focus and History.
+In Plan, swipe the background to change days, or swipe left on a task to expose Delete.
+The leading edge stays available for Back. The ellipsis menu has the same Delete task
+action. Deletion requires confirmation and a successful local write triggers haptics.
+If this is the current task, confirmation stops its timer and discards unsaved progress.
+Already saved sessions remain in History. Calendar events and linked Apple Reminders
+stay in their original apps. Local reminder exclusions prevent immediate reimport.

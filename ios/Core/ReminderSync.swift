@@ -61,6 +61,20 @@ struct ReminderLink: Codable, Equatable {
 struct ReminderSettings: Codable, Equatable {
     var listID: String?
     var links: [String: [String: ReminderLink]] = [:]
+    // Device-only tombstones keep external reminders intact without importing
+    // the deleted task again. Never retain the removed title or notes here.
+    var ignored: [String: Set<String>]?
+
+    mutating func detachRemovedTask(_ taskID: String) {
+        var hidden = ignored ?? [:]
+        for list in Array(links.keys) {
+            guard let old = links[list]?.removeValue(forKey: taskID) else { continue }
+            hidden[list, default: []].insert("id:" + old.itemID)
+            if !old.externalID.isEmpty { hidden[list, default: []].insert("external:" + old.externalID) }
+        }
+        if let listID { hidden[listID, default: []].insert("origin:" + taskID) }
+        if !hidden.isEmpty { ignored = hidden }
+    }
 }
 
 struct ReminderWrite {
@@ -109,8 +123,12 @@ extension Journal {
                 writes.append(ReminderWrite(taskID: task.id, itemID: remote.id, fields: merged))
             }
         }
+        let ignored = settings.ignored?[listID] ?? []
         var occupied = Set(tasks.map(\.id))
         for remote in records where !claimed.contains(remote.id) && !remote.fields.done {
+            if ignored.contains("id:" + remote.id) ||
+               (byExternal[remote.externalID]?.count == 1 && ignored.contains("external:" + remote.externalID)) ||
+               remote.originTaskID.map({ ignored.contains("origin:" + $0) }) == true { continue }
             let id = remote.originTaskID.flatMap { occupied.contains($0) ? nil : $0 } ?? UUID().uuidString
             occupied.insert(id)
             tasks.append(FocusTask(id: id, title: remote.fields.title, day: remote.fields.day,

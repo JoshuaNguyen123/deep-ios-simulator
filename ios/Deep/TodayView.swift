@@ -124,6 +124,7 @@ struct TodayView: View {
                                 .frame(minHeight: 44)
                             }
                             .accessibilityHint("Resumes this task for " + spokenMinutes(secondary.minutes))
+                            .keepsOwnSwipe()
                             .swipeActions {
                                 Button("Hide for today") { dismissedPickup = pickupKey }
                             }
@@ -196,6 +197,7 @@ struct TodayView: View {
                     }
                 }
                 .listStyle(.insetGrouped)
+                .pageSwipe { step in if step == 1 { tab = .focus } }
                 .navigationTitle(welcome ? part.greeting : "Today")
                 .navigationBarTitleDisplayMode(.large)
                 .modifier(TodayRhythmLoader(date: timeline.date, daily: $daily))
@@ -341,6 +343,7 @@ private struct TodayFeature: View {
                     }
                     .accessibilityLabel("Task name").accessibilityHint("Optional. Add a subject and length, such as Read #Study 25m.")
                     .accessibilityIdentifier("today.quickTitle")
+                    .keepsOwnSwipe()
             }
             if let note {
                 Text(note)

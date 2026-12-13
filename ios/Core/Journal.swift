@@ -867,3 +867,42 @@ struct PickupSchedule {
         deferred = future.count - upcoming.count
     }
 }
+
+/// Confirmation is bound to the item and live block that were on screen.
+struct TaskRemoval: Identifiable {
+    let task: FocusTask
+    let sessionID: String?
+    var id: String { task.id }
+
+    init(_ task: FocusTask, active: ActiveFocus?) {
+        self.task = task
+        sessionID = active?.taskID == task.id ? active?.id : nil
+    }
+}
+
+extension Journal {
+    @discardableResult
+    mutating func removeTask(_ selection: TaskRemoval) -> Bool {
+        let id = selection.id
+        guard let index = tasks.firstIndex(where: { $0.id == id }),
+              tasks[index] == selection.task,
+              TaskRemoval(tasks[index], active: active).sessionID == selection.sessionID else { return false }
+        if selection.sessionID != nil { active = nil }
+        if selectedID == id { selectedID = nil }
+        if sessions.contains(where: { $0.id == lastUnfinishedEntryID && $0.taskID == id }) {
+            lastUnfinishedEntryID = nil
+        }
+        clearPickupReminders(for: id)
+        reminders?.detachRemovedTask(id)
+        tasks.remove(at: index)
+        return true
+    }
+}
+
+enum PageSwipe {
+    static func step(x: Double, y: Double, startX: Double, width: Double, rtl: Bool) -> Int {
+        guard startX >= 28, startX <= width - 28,
+              abs(x) >= 60, abs(x) >= abs(y) * 2 else { return 0 }
+        return (x < 0) != rtl ? 1 : -1
+    }
+}

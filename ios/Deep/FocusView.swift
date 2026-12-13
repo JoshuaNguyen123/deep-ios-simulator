@@ -133,6 +133,11 @@ struct FocusView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .pageSwipe { step in
+                // Keep editing gestures inside the end-of-session review.
+                if let focus = store.journal.active, focus.endDate(at: .now) != nil { return }
+                tab = step > 0 ? .history : .today
+            }
             .navigationBarTitleDisplayMode(.inline)
             .onAppear { day = Journal.dayKey(.now) }
             .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in

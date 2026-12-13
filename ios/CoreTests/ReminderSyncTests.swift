@@ -136,3 +136,20 @@ extension ReminderSyncTests {
         XCTAssertEqual(book.tasks.map(\.title), ["Recovered"])
     }
 }
+
+extension ReminderSyncTests {
+    func testLocalDeleteSurvivesSyncWithoutWritingToAppleReminders() throws {
+        var book = journal
+        let remote = record("incoming", title: "Sensitive plan", external: "icloud1")
+        _ = book.reconcileReminders([remote], listID: list)
+        XCTAssertTrue(book.removeTask(TaskRemoval(book.tasks[0], active: nil)))
+        let encoded = try JSONEncoder().encode(book)
+        XCTAssertFalse(String(decoding: encoded, as: UTF8.self).contains("Sensitive plan"))
+        book = try JSONDecoder().decode(Journal.self, from: encoded)
+        XCTAssertTrue(book.reconcileReminders([remote], listID: list).isEmpty)
+        XCTAssertTrue(book.tasks.isEmpty)
+        let migrated = record("newID", title: "Sensitive plan", external: "icloud1")
+        XCTAssertTrue(book.reconcileReminders([migrated, record("unrelated")], listID: list).isEmpty)
+        XCTAssertEqual(book.tasks.map(\.title), ["Read"])
+    }
+}

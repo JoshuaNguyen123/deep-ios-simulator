@@ -485,3 +485,53 @@ final class FocusTests: XCTestCase {
         XCTAssertEqual(book, before)
     }
 }
+
+extension FocusTests {
+    func testRemovalOnlyStopsTheReviewedSessionAndKeepsHistory() throws {
+        var book = Journal()
+        book.addTask(title: "Read", minutes: 5, steps: [], startImmediately: true, now: start)
+        let task = try XCTUnwrap(book.tasks.first)
+        let id = try XCTUnwrap(book.active?.id)
+        let request = TaskRemoval(task, active: book.active)
+        let finish = start.addingTimeInterval(300)
+        book.save(sessionID: id, note: "Keep me", markDone: false, pickupAt: finish.addingTimeInterval(600), at: finish)
+        XCTAssertFalse(book.removeTask(request))
+        let saved = book
+        book.begin(taskID: task.id, at: finish)
+        XCTAssertFalse(book.removeTask(request))
+        XCTAssertTrue(book.removeTask(TaskRemoval(task, active: book.active)))
+        XCTAssertNil(book.active)
+        XCTAssertNil(book.selectedID)
+        XCTAssertNil(book.lastUnfinishedEntryID)
+        XCTAssertTrue(book.tasks.isEmpty)
+        XCTAssertEqual(book.sessions.first?.note, "Keep me")
+        XCTAssertTrue(JournalRecovery.isConsistent(book))
+        book = saved
+        XCTAssertNotNil(book.sessions.first?.pickupAt)
+        XCTAssertTrue(book.removeTask(TaskRemoval(task, active: nil)))
+        XCTAssertNil(book.sessions.first?.pickupAt)
+        XCTAssertFalse(book.removeTask(TaskRemoval(task, active: nil)))
+    }
+
+    func testRemovalDoesNotStopAnotherTasksTimerOrDeleteAnEdit() {
+        var book = Journal()
+        book.addTask(title: "A", minutes: 10, steps: [], startImmediately: true, now: start)
+        book.addTask(title: "B", minutes: 5, steps: [], destination: .later, now: start)
+        let clock = book.active
+        let old = TaskRemoval(book.tasks[1], active: book.active)
+        book.renamePlannedTask(old.id, title: "Edited")
+        XCTAssertFalse(book.removeTask(old))
+        XCTAssertTrue(book.removeTask(TaskRemoval(book.tasks[1], active: book.active)))
+        XCTAssertEqual(book.active, clock)
+        XCTAssertEqual(book.tasks.map(\.title), ["A"])
+    }
+
+    func testDirectionalPagingIgnoresEdgesAndVerticalScroll() {
+        XCTAssertEqual(PageSwipe.step(x: -90, y: 10, startX: 210, width: 320, rtl: false), 1)
+        XCTAssertEqual(PageSwipe.step(x: -90, y: 10, startX: 210, width: 320, rtl: true), -1)
+        XCTAssertEqual(PageSwipe.step(x: 80, y: 20, startX: 70, width: 320, rtl: false), -1)
+        XCTAssertEqual(PageSwipe.step(x: 90, y: 0, startX: 5, width: 320, rtl: false), 0)
+        XCTAssertEqual(PageSwipe.step(x: 25, y: 3, startX: 180, width: 320, rtl: false), 0)
+        XCTAssertEqual(PageSwipe.step(x: 80, y: 92, startX: 180, width: 320, rtl: false), 0)
+    }
+}

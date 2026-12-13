@@ -11,6 +11,9 @@ struct PlanView: View {
     @State private var inspectingTask: FocusTask?
     @State private var renamingTask: FocusTask?
     @State private var titleDraft = ""
+    @State private var removal: TaskRemoval?
+    @State private var removalFailed = false
+    @State private var deletionCount = 0
     @State private var calendarDraft: FocusEventDraft?
 
     init(destination: TaskDestination = .today, openFocus: @escaping () -> Void) {
@@ -25,6 +28,7 @@ struct PlanView: View {
                 Picker("Schedule", selection: $destination) {
                     ForEach(TaskDestination.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }
+                .keepsOwnSwipe()
                 .pickerStyle(.segmented).listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
 
                 if tasks.isEmpty {
@@ -68,8 +72,10 @@ struct PlanView: View {
                                 }
                                 .buttonStyle(.borderless).accessibilityLabel("Start " + task.title)
                             }
-                            if !inFocus {
-                                Menu {
+                            Menu {
+                                if inFocus {
+                                    Button("Return to focus", systemImage: "timer") { dismiss(); openFocus() }
+                                } else {
                                     if destination != .later && task.id != first?.id {
                                         Button("Make first", systemImage: "arrow.up.to.line") {
                                             store.change { $0.prioritize(task.id, at: .now) }
@@ -92,12 +98,23 @@ struct PlanView: View {
                                             store.change { $0.moveTask(task.id, to: choice, at: .now) }
                                         }
                                     }
-                                } label: {
-                                    Image(systemName: "ellipsis.circle").frame(minWidth: 44, minHeight: 44)
                                 }
-                                .accessibilityLabel("Options for \(task.title)")
-                                .accessibilityIdentifier("Move \(task.title)")
+                                Divider()
+                                Button("Delete task", systemImage: "trash", role: .destructive) {
+                                    removal = TaskRemoval(task, active: store.journal.active)
+                                }
+                            } label: {
+                                Image(systemName: "ellipsis.circle").frame(minWidth: 44, minHeight: 44)
                             }
+                            .accessibilityLabel("Options for \(task.title)")
+                            .accessibilityIdentifier("Move \(task.title)")
+                        }
+                        .keepsOwnSwipe()
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            Button("Delete", systemImage: "trash") {
+                                removal = TaskRemoval(task, active: store.journal.active)
+                            }
+                            .tint(.red)
                         }
                     }
                 }
@@ -106,6 +123,11 @@ struct PlanView: View {
                 }
             }
             .listStyle(.insetGrouped)
+            .pageSwipe { step in
+                let choices = TaskDestination.allCases
+                guard let current = choices.firstIndex(of: destination), choices.indices.contains(current + step) else { return }
+                destination = choices[current + step]
+            }
         }
         .navigationTitle("Plan")
         .toolbar {
@@ -116,6 +138,24 @@ struct PlanView: View {
                 Button { adding = true } label: { Label("Add planned task", systemImage: "plus") }
             }
         }
+        .sensoryFeedback(.success, trigger: deletionCount)
+        .alert("Delete task?", isPresented: Binding(
+            get: { removal != nil }, set: { if !$0 { removal = nil } }
+        ), presenting: removal) { request in
+            Button("Cancel", role: .cancel) {}
+            Button(request.sessionID == nil ? "Delete task" : "Stop and delete", role: .destructive) {
+                var removed = false
+                let saved = store.change { removed = $0.removeTask(request) }
+                if saved && removed { deletionCount += 1 }
+                else { removalFailed = true }
+            }
+        } message: { request in
+            let warning = request.sessionID == nil ? "" : "The current timer will stop and unsaved progress will be lost. "
+            Text("Remove “\(request.task.title)” from Deep? \(warning)Saved sessions, Calendar events and Apple Reminders will stay.")
+        }
+        .alert("Task could not be deleted", isPresented: $removalFailed) {
+            Button("OK", role: .cancel) {}
+        } message: { Text("Check the current task and try again.") }
         .alert("Rename task", isPresented: Binding(
             get: { renamingTask != nil }, set: { if !$0 { renamingTask = nil } }
         ), presenting: renamingTask) { task in
@@ -176,5 +216,49 @@ private struct FocusEventEditor: UIViewControllerRepresentable {
         func eventEditViewController(_ controller: EKEventEditViewController, didCompleteWith action: EKEventEditViewAction) {
             close()
         }
+    }
+}
+
+private struct SwipeExclusion: PreferenceKey {
+    static let defaultValue: [CGRect] = []
+    static func reduce(value: inout [CGRect], nextValue: () -> [CGRect]) {
+        value.append(contentsOf: nextValue())
+    }
+}
+
+extension View {
+    func keepsOwnSwipe() -> some View {
+        background(GeometryReader { proxy in
+            Color.clear.preference(key: SwipeExclusion.self, value: [proxy.frame(in: .global)])
+        })
+    }
+
+    func pageSwipe(_ turn: @escaping (Int) -> Void) -> some View {
+        modifier(PageSwipeModifier(turn: turn))
+    }
+}
+
+private struct PageSwipeModifier: ViewModifier {
+    @Environment(\.layoutDirection) private var direction
+    @State private var exclusions: [CGRect] = []
+    @State private var bounds = CGRect.zero
+    let turn: (Int) -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .background(GeometryReader { proxy in
+                Color.clear.onAppear { bounds = proxy.frame(in: .global) }
+                    .onChange(of: proxy.frame(in: .global)) { _, frame in bounds = frame }
+            })
+            .onPreferenceChange(SwipeExclusion.self) { exclusions = $0 }
+            .simultaneousGesture(DragGesture(minimumDistance: 32, coordinateSpace: .global).onEnded { drag in
+                guard !UIAccessibility.isVoiceOverRunning,
+                      !exclusions.contains(where: { drag.startLocation.y >= $0.minY - 6 && drag.startLocation.y <= $0.maxY + 6 })
+                else { return }
+                let step = PageSwipe.step(x: drag.translation.width, y: drag.translation.height,
+                                          startX: drag.startLocation.x - bounds.minX, width: bounds.width,
+                                          rtl: direction == .rightToLeft)
+                if step != 0 { turn(step) }
+            })
     }
 }

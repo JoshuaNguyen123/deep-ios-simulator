@@ -344,6 +344,38 @@ final class FirstSessionTests: XCTestCase {
         XCTAssertTrue(row.label.contains("Check the appendix."))
     }
 
+    func testSwipeNavigationAndActiveTaskDeletion() {
+        let app = launch()
+        let start = app.buttons["Free focus, 25 minutes"]
+        XCTAssertTrue(start.waitForExistence(timeout: 10))
+        start.tap()
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 8))
+        app.swipeRight()
+        let plan = app.buttons["Plan"]
+        XCTAssertTrue(plan.waitForExistence(timeout: 8))
+        plan.tap()
+        let row = app.staticTexts["Free focus"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 8))
+        row.swipeLeft()
+        let deletion = app.buttons["Delete"].firstMatch
+        XCTAssertTrue(deletion.waitForExistence(timeout: 6), app.debugDescription)
+        deletion.tap()
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(alert.buttons["Stop and delete"].waitForExistence(timeout: 6))
+        alert.buttons["Cancel"].tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 6))
+        app.buttons["Move Free focus"].tap()
+        app.buttons["Delete task"].tap()
+        let confirm = alert.buttons["Stop and delete"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 6))
+        confirm.tap()
+        XCTAssertTrue(row.waitForNonExistence(timeout: 8), app.debugDescription)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(start.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["Return to focus"].exists)
+    }
+
     func testJotToLaterDuringFocusAndPlanForTomorrow() {
         let app = launch()
         addTask("Read the field notes", in: app)
