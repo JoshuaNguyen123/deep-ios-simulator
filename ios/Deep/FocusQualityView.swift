@@ -316,6 +316,7 @@ struct MoodTrendView: View {
                         Text("Numbers (1–10)").tag(false)
                         Text("Words").tag(true)
                     }
+                    .pickerStyle(.inline)
                     Text("Both use the same 10-point scale in Insights.")
                 } label: {
                     Text(useWords ? "Words" : "1–10").font(.subheadline.weight(.medium))

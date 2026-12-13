@@ -89,8 +89,8 @@ struct AddTaskView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 4 + room * 0.13) {
                 TextField("What will you work on?", text: $title,
-                          prompt: Text("What’s your focus?").foregroundColor(theme.tint.opacity(0.8)))
-                    .font(.system(.title, design: .serif, weight: .medium))
+                          prompt: Text("What’s your focus?").foregroundColor(FocusStyle.supportingText))
+                    .font(.title2.weight(.semibold))
                     .accessibilityLabel("What will you work on?")
                     .focused($field, equals: .name)
                     .frame(minHeight: 44)
@@ -374,7 +374,7 @@ struct SessionLengthSheet: View {
                 VStack(spacing: 16) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         TextField("Minutes", text: $input, prompt: Text("\(currentMinutes)"))
-                            .font(.system(.largeTitle, design: .serif, weight: .medium))
+                            .font(.system(.largeTitle, design: .rounded, weight: .medium).monospacedDigit())
                             .multilineTextAlignment(.trailing).keyboardType(.numberPad)
                             .focused($editing).frame(minHeight: 50)
                             .accessibilityIdentifier("custom.minutes")

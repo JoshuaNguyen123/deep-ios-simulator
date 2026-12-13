@@ -2214,7 +2214,9 @@ final class FocusAnalyticsTests: XCTestCase {
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         app.tabBars.buttons["History"].tap()
-        app.buttons["history.insights"].tap()
+        let insights = app.buttons["history.insights"]
+        XCTAssertTrue(insights.waitForExistence(timeout: 20))
+        insights.tap()
         func open(_ id: String) {
             let link = app.buttons["insights." + id]
             _ = link.waitForExistence(timeout: 4)
@@ -2248,6 +2250,17 @@ final class FocusAnalyticsTests: XCTestCase {
         // Capture the chart before scrolling. Swiping down when the first
         // session is already visible dismisses the entire Insights sheet.
         capture("Mood trend")
+        let input = element("insights.moodInput")
+        XCTAssertTrue(input.waitForExistence(timeout: 8))
+        input.tap()
+        let words = app.buttons["Words"].firstMatch
+        XCTAssertTrue(words.waitForExistence(timeout: 6))
+        capture("Mood input")
+        words.tap()
+        XCTAssertEqual(input.value as? String, "Words")
+        input.tap()
+        app.buttons["Numbers (1–10)"].firstMatch.tap()
+        XCTAssertEqual(input.value as? String, "Numbers")
         let last = app.buttons["insights.session.sample-1-17"]
         for _ in 0..<3 where !last.isHittable { app.swipeUp() }
         XCTAssertTrue(last.label.contains("Mood 5/10"), last.label)
@@ -2266,6 +2279,7 @@ extension FocusAnalyticsTests {
         app.buttons["Add a task"].tap()
         let title = app.textFields["What will you work on?"]
         XCTAssertTrue(title.waitForExistence(timeout: 10))
+        captureScreen("New task", in: app)
         title.typeText("Practice scales #Guitar 15m")
         let start = app.buttons["task.addAndBegin"]
         XCTAssertTrue(app.buttons["task.add"].isHittable && start.isHittable)
@@ -2274,11 +2288,12 @@ extension FocusAnalyticsTests {
         XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 12))
         app.buttons["Session options"].tap()
         app.buttons["Finish session"].tap()
-        let reflection = app.descendants(matching: .any)["review.reflection"]
+        let reflection = app.descendants(matching: .any).matching(identifier: "review.reflection").firstMatch
         XCTAssertTrue(reflection.waitForExistence(timeout: 12))
         reflection.tap()
         reflection.typeText("Slowing down helped.")
-        app.buttons["Done editing note"].tap()
+        let done = app.buttons["Done editing note"]
+        if done.waitForExistence(timeout: 3) && done.isHittable { done.tap() }
         captureScreen("Reflection", in: app)
         let finish = app.buttons["Finish task"]
         if !finish.isHittable { app.swipeUp() }
@@ -2289,7 +2304,7 @@ extension FocusAnalyticsTests {
         XCTAssertTrue(row.waitForExistence(timeout: 20))
         if !row.isHittable { app.swipeUp() }
         row.tap()
-        let saved = app.descendants(matching: .any)["history.reflection"]
+        let saved = app.descendants(matching: .any).matching(identifier: "history.reflection").firstMatch
         XCTAssertTrue(saved.waitForExistence(timeout: 10))
         XCTAssertEqual(saved.value as? String, "Slowing down helped.")
         captureScreen("Reflection in History", in: app)

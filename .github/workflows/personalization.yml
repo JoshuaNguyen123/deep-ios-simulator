@@ -15,7 +15,7 @@ jobs:
     runs-on: ${{ matrix.compact && 'macos-15' || 'macos-26' }}
     timeout-minutes: 35
     concurrency:
-      group: deep-personalization-${{ matrix.appearance }}
+      group: deep-task-type-${{ matrix.appearance }}
       cancel-in-progress: true
     steps:
       - uses: actions/checkout@v4
@@ -71,8 +71,9 @@ jobs:
             -only-testing:DeepUITests/FocusAnalyticsTests/testDailySummaryLevelsAndChallenges \
             -only-testing:DeepUITests/FocusAnalyticsTests/testMuseumGalleryAndRotatingTimer \
             -only-testing:DeepUITests/FocusAnalyticsTests/testNewTaskAndSessionReflection \
+            -only-testing:DeepUITests/FocusAnalyticsTests/testExploreHeatmapQualityAndMood \
             -resultBundlePath "$RUNNER_TEMP/Preview.xcresult" 2>&1 | tee "$RUNNER_TEMP/preview.log"
-          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Preview.xcresult" | jq -e '.passedTests == 4 and .failedTests == 0'
+          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Preview.xcresult" | jq -e '.passedTests == 5 and .failedTests == 0'
       - name: Export native screens
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: xcrun xcresulttool export attachments --path "$RUNNER_TEMP/Preview.xcresult" --output-path "$RUNNER_TEMP/Screens"
