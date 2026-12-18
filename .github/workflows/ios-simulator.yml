@@ -46,7 +46,9 @@ jobs:
     concurrency:
       group: ios-simulator-${{ github.event.pull_request.number || github.run_id }}-${{ matrix.appearance }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-    timeout-minutes: 75
+    # The light iOS 26 job finishes its 39 interface tests in about 75 minutes on
+    # a hosted macos-26 runner, then still has the Reminders and widget steps.
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@v4
       - name: Test the journal and countdown
