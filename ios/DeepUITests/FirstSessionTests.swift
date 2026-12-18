@@ -1322,7 +1322,14 @@ final class FirstSessionTests: XCTestCase {
         title.typeText("Read chapter three")
         app.buttons["Start focus, 25 minutes"].tap()
         XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 8))
-        app.tabBars.buttons["Today"].tap()
+        // The focus screen hides the tab bar; finishing returns to Today.
+        app.buttons["Session options"].tap()
+        app.buttons["Finish session"].tap()
+        let finish = app.buttons["Finish task"]
+        XCTAssertTrue(finish.waitForExistence(timeout: 8))
+        for _ in 0..<3 where !finish.isHittable { app.swipeUp() }
+        finish.tap()
+        XCTAssertTrue(app.textFields["today.quickTitle"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["today.returning"].waitForExistence(timeout: 2))
     }
 
