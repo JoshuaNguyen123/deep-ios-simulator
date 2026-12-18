@@ -28,6 +28,7 @@ jobs:
             -configuration Release -destination 'generic/platform=iOS' \
             -derivedDataPath "$RUNNER_TEMP/build" \
             PRODUCT_BUNDLE_IDENTIFIER=dev.deepfocus.personal.iphone \
+            CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
       - name: Check and package the device app
         run: |
@@ -39,6 +40,8 @@ jobs:
           app=Payload/Deep.app
           test "$(plutil -extract DTPlatformName raw "$app/Info.plist")" = iphoneos
           test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = dev.deepfocus.personal.iphone
+          # The release tag and Deep's Check for updates compare this number.
+          test "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" = "$GITHUB_RUN_NUMBER"
           plutil -lint "$app/PrivacyInfo.xcprivacy"
           test -f "$app/Landscapes/Catalog.json"
           xcrun lipo "$app/Deep" -verify_arch arm64
@@ -57,3 +60,53 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
+
+  # Each build of the personal branch becomes a GitHub release, so the newest
+  # .ipa is one public link away (no GitHub sign-in, no one-day expiry) and
+  # Deep's Check for updates can find it. Older personal builds are removed.
+  publish:
+    needs: iphone
+    if: github.ref == 'refs/heads/deep/iphone-personal'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: personal-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Deep-Personal-iPhone
+          path: release
+      - name: Publish the build as a release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag="personal-$GITHUB_RUN_NUMBER"
+          cd release
+          ls -l
+          {
+            echo "Deep Personal build $GITHUB_RUN_NUMBER, from ${GITHUB_SHA::7}."
+            echo
+            echo "On Windows, download Deep-Personal.ipa and install it over Deep with Sideloadly,"
+            echo "using the same Apple Account as before. Your journal stays, and the seven days start again."
+            echo "Don't delete Deep first. Windows.txt has the full steps."
+            echo
+            echo "SHA-256: $(cut -d' ' -f1 SHA256.txt)"
+          } > notes.md
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" Deep-Personal.ipa SHA256.txt Windows.txt --clobber
+          else
+            gh release create "$tag" Deep-Personal.ipa SHA256.txt Windows.txt \
+              --target "$GITHUB_SHA" --title "Deep Personal build $GITHUB_RUN_NUMBER" \
+              --notes-file notes.md --latest
+          fi
+          # Keep the five newest personal builds.
+          gh release list --limit 100 --json tagName,createdAt \
+            --jq '[.[] | select(.tagName | test("^personal-[0-9]+$"))] | sort_by(.createdAt) | reverse | .[5:] | .[].tagName' |
+          while read -r old; do
+            gh release delete "$old" --yes --cleanup-tag
+          done

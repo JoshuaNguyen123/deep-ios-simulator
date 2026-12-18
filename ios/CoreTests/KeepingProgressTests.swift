@@ -87,4 +87,41 @@ final class KeepingProgressTests: XCTestCase {
         let review = try JournalRecovery(data, current: Journal())
         XCTAssertEqual(review.result.tasks.map(\.title), ["Essay"])
     }
+
+    func testReadsPublishedPersonalRelease() throws {
+        let json = Data("""
+        {"tag_name":"personal-42","html_url":"https://github.com/o/r/releases/tag/personal-42",
+         "draft":false,"prerelease":false,"name":"Deep Personal build 42",
+         "assets":[{"name":"SHA256.txt","browser_download_url":"https://github.com/o/r/releases/download/personal-42/SHA256.txt"},
+                   {"name":"Deep-Personal.ipa","browser_download_url":"https://github.com/o/r/releases/download/personal-42/Deep-Personal.ipa"}]}
+        """.utf8)
+        let release = try XCTUnwrap(PersonalRelease(json: json))
+        XCTAssertEqual(release.build, 42)
+        XCTAssertEqual(release.page.absoluteString, "https://github.com/o/r/releases/tag/personal-42")
+        XCTAssertTrue(release.isNewer(than: 41))
+        XCTAssertFalse(release.isNewer(than: 42))
+        XCTAssertFalse(release.isNewer(than: 50))
+        XCTAssertTrue(release.isNewer(than: nil))
+    }
+
+    func testIgnoresOtherReleases() {
+        func release(_ fields: String) -> PersonalRelease? {
+            PersonalRelease(json: Data("{\(fields),\"html_url\":\"https://github.com/o/r/releases\"}".utf8))
+        }
+        XCTAssertNil(release(#""tag_name":"v1.0""#))
+        XCTAssertNil(release(#""tag_name":"personal-""#))
+        XCTAssertNil(release(#""tag_name":"personal-4a""#))
+        XCTAssertNil(release(#""tag_name":"personal-7","draft":true"#))
+        XCTAssertNil(release(#""tag_name":"personal-7","prerelease":true"#))
+        XCTAssertEqual(release(#""tag_name":"personal-7""#)?.build, 7)
+        XCTAssertNil(PersonalRelease(json: Data("not json".utf8)))
+    }
+
+    func testInstalledBuildNumber() {
+        XCTAssertEqual(PersonalRelease.installedBuild("57"), 57)
+        XCTAssertNil(PersonalRelease.installedBuild("0"))
+        XCTAssertNil(PersonalRelease.installedBuild("1.2"))
+        XCTAssertNil(PersonalRelease.installedBuild(nil))
+    }
 }
+

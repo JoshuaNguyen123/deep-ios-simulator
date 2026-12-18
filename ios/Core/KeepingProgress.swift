@@ -81,3 +81,56 @@ enum AutoBackupPlan {
         !journal.tasks.isEmpty || !journal.sessions.isEmpty
     }
 }
+
+/// A Deep Personal build published on GitHub. Each build of the personal
+/// branch becomes a release tagged `personal-<build>`, and the installed app
+/// carries the same number as its CFBundleVersion, so the two compare
+/// directly. Installing a newer build is the same as renewing: over the app,
+/// with the same Apple Account, and the journal stays.
+struct PersonalRelease: Equatable {
+    static let owner = "JoshuaNguyen123"
+    static let repository = "deep-ios-simulator"
+    static let tagPrefix = "personal-"
+    /// GitHub's answer for the newest release. Asked only when the user taps
+    /// Check for updates.
+    static let latestURL = URL(string: "https://api.github.com/repos/\(owner)/\(repository)/releases/latest")!
+    /// The page to open when the check can't be made.
+    static let pageURL = URL(string: "https://github.com/\(owner)/\(repository)/releases/latest")!
+    let build: Int
+    let page: URL
+
+    /// Reads GitHub's release JSON. Nil for anything that isn't a personal
+    /// build: another tag, a draft or a prerelease.
+    init?(json data: Data) {
+        struct Release: Decodable {
+            let tag_name: String
+            let html_url: URL
+            let draft: Bool?
+            let prerelease: Bool?
+        }
+        guard let release = try? JSONDecoder().decode(Release.self, from: data),
+              release.draft != true, release.prerelease != true,
+              let build = Self.build(fromTag: release.tag_name) else { return nil }
+        self.build = build
+        page = release.html_url
+    }
+
+    static func build(fromTag tag: String) -> Int? {
+        guard tag.hasPrefix(tagPrefix) else { return nil }
+        let digits = tag.dropFirst(tagPrefix.count)
+        guard !digits.isEmpty, digits.allSatisfy({ $0.isASCII && $0.isNumber }) else { return nil }
+        return Int(digits)
+    }
+
+    /// The build number in CFBundleVersion. Builds made outside the release
+    /// workflow (Xcode, the simulator) carry 1.
+    static func installedBuild(_ version: String?) -> Int? {
+        guard let version, let number = Int(version), number > 0 else { return nil }
+        return number
+    }
+
+    func isNewer(than installed: Int?) -> Bool {
+        guard let installed else { return true }
+        return build > installed
+    }
+}

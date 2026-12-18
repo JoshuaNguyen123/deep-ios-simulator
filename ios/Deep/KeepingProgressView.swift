@@ -296,12 +296,101 @@ private struct BackupSettings: View {
                 } header: {
                     Text("This install")
                 } footer: {
-                    Text("Before then, connect your iPhone to your PC and reinstall the same Deep-Personal.ipa with Sideloadly, using the same Apple Account. Don’t delete Deep first: installing over it keeps your journal. With notifications on, Deep reminds you the day before.")
+                    Text("Before then, connect your iPhone to your PC and reinstall Deep-Personal.ipa with Sideloadly, using the same Apple Account. A newer build from Updates renews it just the same. Don’t delete Deep first: installing over it keeps your journal. With notifications on, Deep reminds you the day before.")
                 }
             }
+
+            #if DEEP_PERSONAL
+            UpdateSection()
+            #endif
         }
     }
 }
+
+#if DEEP_PERSONAL
+/// Asks GitHub for the newest Deep Personal build, and only when the user
+/// taps Check for updates. Nothing is downloaded or installed here: iOS
+/// doesn't let a sideloaded app replace itself, so the new build goes in
+/// from the PC with Sideloadly, over this one, like a renewal.
+@MainActor
+final class PersonalUpdates: ObservableObject {
+    enum State: Equatable {
+        case idle, checking, current, failed
+        case available(PersonalRelease)
+    }
+
+    @Published private(set) var state: State = .idle
+    let installed = PersonalRelease.installedBuild(
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String)
+
+    func check() async {
+        state = .checking
+        var request = URLRequest(url: PersonalRelease.latestURL,
+                                 cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        do {
+            let (data, response) = try await URLSession(configuration: .ephemeral).data(for: request)
+            guard (response as? HTTPURLResponse)?.statusCode == 200,
+                  let release = PersonalRelease(json: data) else {
+                state = .failed
+                return
+            }
+            state = release.isNewer(than: installed) ? .available(release) : .current
+        } catch {
+            state = .failed
+        }
+    }
+}
+
+private struct UpdateSection: View {
+    @StateObject private var updates = PersonalUpdates()
+
+    var body: some View {
+        Section {
+            LabeledContent("This build", value: updates.installed.map { "Build \($0)" } ?? "Built locally")
+            switch updates.state {
+            case .idle:
+                checkButton("Check for updates")
+            case .checking:
+                HStack(spacing: 10) {
+                    ProgressView()
+                    Text("Checking…").foregroundStyle(.secondary)
+                }
+            case .current:
+                Label("This is the newest build", systemImage: "checkmark.circle")
+                checkButton("Check again")
+            case .available(let release):
+                Label("Build \(release.build) is ready", systemImage: "sparkles")
+                    .accessibilityIdentifier("updates.available")
+                Link(destination: release.page) {
+                    InsightActionLabel("Open the download page", symbol: "safari")
+                }
+                ShareLink(item: release.page) {
+                    InsightActionLabel("Send the link to your PC", symbol: "square.and.arrow.up")
+                }
+            case .failed:
+                Label("GitHub couldn’t be reached.", systemImage: "wifi.exclamationmark")
+                    .foregroundStyle(.secondary)
+                checkButton("Try again")
+                Link(destination: PersonalRelease.pageURL) {
+                    InsightActionLabel("Open the download page", symbol: "safari")
+                }
+            }
+        } header: {
+            Text("Updates")
+        } footer: {
+            Text("Deep asks GitHub only when you tap Check. On your PC, download Deep-Personal.ipa from the page and install it over Deep with Sideloadly and the same Apple Account, as when renewing. Your journal stays, and the seven days start again.")
+        }
+    }
+
+    private func checkButton(_ title: LocalizedStringKey) -> some View {
+        Button { Task { await updates.check() } } label: {
+            InsightActionLabel(title, symbol: "arrow.triangle.2.circlepath")
+        }
+        .accessibilityIdentifier("updates.check")
+    }
+}
+#endif
 
 /// The Files folder browser. Opening a folder, not a copy of it, is what lets
 /// Deep write there again later.
