@@ -694,6 +694,16 @@ private struct JournalPrivacyView: View {
         NavigationStack {
             List {
                 Section {
+                    NavigationLink {
+                        KeepingProgressView()
+                    } label: {
+                        #if DEEP_PERSONAL
+                        InsightActionLabel("Backup, renewal and updates", symbol: "externaldrive.badge.icloud")
+                        #else
+                        InsightActionLabel("Automatic backup", symbol: "externaldrive.badge.icloud")
+                        #endif
+                    }
+                    .accessibilityIdentifier("privacy.autoBackup")
                     Button { exporting = true } label: {
                         InsightActionLabel("Export my data", symbol: "square.and.arrow.up")
                     }

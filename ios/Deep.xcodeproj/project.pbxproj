@@ -13,11 +13,13 @@
 		651EB0932EB74BCEBCE27A63 /* PickupWidgetState.swift in tests */ = { isa = PBXBuildFile; fileRef = A78481B1F53D4C79AC9985F1; };
 		588EFCF172FF47C189194D55 /* FocusShareCard.swift in Deep */ = { isa = PBXBuildFile; fileRef = AF4CD21B4D0348FB96D61981; };
 		91AC0B96CBA943B8AA2E4F82 /* DailyFocusView.swift in Deep */ = { isa = PBXBuildFile; fileRef = 5D52B4FD46C34CEE83B14831; };
+		4422096F5E2ABB220E9EF91D /* KeepingProgressView.swift in Deep */ = { isa = PBXBuildFile; fileRef = 4DA96D66C69466D638B35390; };
 		57A81CA6CAE24C6DAB880C26 /* FocusInsightsView.swift in Deep */ = { isa = PBXBuildFile; fileRef = 30B83BFA7C3B4EABA2113263; };
 		32C6F31931374EDCA87D9FA0 /* SubjectChartView.swift in Deep */ = { isa = PBXBuildFile; fileRef = 420E70A827D24E0B87C0AA66; };
 		82E6E9F95A594139BFDBFD88 /* FocusQualityView.swift in Deep */ = { isa = PBXBuildFile; fileRef = B3FEBD8EEF39416398CFFCD7; };
 		78F3EAD7B37B48C999069190 /* FocusRhythmView.swift in Deep */ = { isa = PBXBuildFile; fileRef = 9C3BF05346B9483E88A68210; };
 		E26AAC96A24447E3B751737D /* DailyFocus.swift in Deep */ = { isa = PBXBuildFile; fileRef = 949F1E9C199249BA8B90244A; };
+		5DFC828E0FC9C9C5A315F3F3 /* KeepingProgress.swift in Deep */ = { isa = PBXBuildFile; fileRef = 2DA022C3B62521A6B2DAF286; };
 		6B82D69109D34DF1BB19FB0C /* FocusInsights.swift in Deep */ = { isa = PBXBuildFile; fileRef = 16E0964A0A52450497CA2DC7; };
 		C6922E849683410FB89F87FE /* FocusQuality.swift in Deep */ = { isa = PBXBuildFile; fileRef = FFE7AB583CF54891A7FF5BA5; };
 		75E95C5DCF19403290705067 /* FocusRhythm.swift in Deep */ = { isa = PBXBuildFile; fileRef = 153098AC2EE4486DA0CA80A7; };
@@ -248,11 +250,13 @@
 		651EB0932EB74BCEBCE27A60 /* FocusDisplay.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusDisplay.swift; sourceTree = "<group>"; };
 		AF4CD21B4D0348FB96D61981 /* FocusShareCard.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusShareCard.swift; sourceTree = "<group>"; };
 		5D52B4FD46C34CEE83B14831 /* DailyFocusView.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyFocusView.swift; sourceTree = "<group>"; };
+		4DA96D66C69466D638B35390 /* KeepingProgressView.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeepingProgressView.swift; sourceTree = "<group>"; };
 		30B83BFA7C3B4EABA2113263 /* FocusInsightsView.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusInsightsView.swift; sourceTree = "<group>"; };
 		420E70A827D24E0B87C0AA66 /* SubjectChartView.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubjectChartView.swift; sourceTree = "<group>"; };
 		B3FEBD8EEF39416398CFFCD7 /* FocusQualityView.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusQualityView.swift; sourceTree = "<group>"; };
 		9C3BF05346B9483E88A68210 /* FocusRhythmView.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusRhythmView.swift; sourceTree = "<group>"; };
 		949F1E9C199249BA8B90244A /* DailyFocus.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyFocus.swift; sourceTree = "<group>"; };
+		2DA022C3B62521A6B2DAF286 /* KeepingProgress.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeepingProgress.swift; sourceTree = "<group>"; };
 		16E0964A0A52450497CA2DC7 /* FocusInsights.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusInsights.swift; sourceTree = "<group>"; };
 		FFE7AB583CF54891A7FF5BA5 /* FocusQuality.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusQuality.swift; sourceTree = "<group>"; };
 		153098AC2EE4486DA0CA80A7 /* FocusRhythm.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusRhythm.swift; sourceTree = "<group>"; };
@@ -508,6 +512,7 @@
 				55BA8072187C36DF2E7A326D,
 				AF4CD21B4D0348FB96D61981,
 				5D52B4FD46C34CEE83B14831,
+				4DA96D66C69466D638B35390 /* KeepingProgressView.swift */,
 				30B83BFA7C3B4EABA2113263,
 				420E70A827D24E0B87C0AA66,
 				B3FEBD8EEF39416398CFFCD7,
@@ -540,6 +545,7 @@
 				D193C12ED17E41BBA202ABCE,
 				8A341B798D7D591B01B42805,
 				949F1E9C199249BA8B90244A,
+				2DA022C3B62521A6B2DAF286 /* KeepingProgress.swift */,
 				F294B809A6D24AF4951532D6,
 				16E0964A0A52450497CA2DC7,
 				FFE7AB583CF54891A7FF5BA5,
@@ -811,11 +817,13 @@
 				F93E0285052F463DC1C9B503,
 				588EFCF172FF47C189194D55,
 				91AC0B96CBA943B8AA2E4F82,
+				4422096F5E2ABB220E9EF91D /* KeepingProgressView.swift in Deep */,
 				57A81CA6CAE24C6DAB880C26,
 				32C6F31931374EDCA87D9FA0,
 				82E6E9F95A594139BFDBFD88,
 				78F3EAD7B37B48C999069190,
 				E26AAC96A24447E3B751737D,
+				5DFC828E0FC9C9C5A315F3F3 /* KeepingProgress.swift in Deep */,
 				19845C68C7A84E00B0B41D4E,
 				6B82D69109D34DF1BB19FB0C,
 				C6922E849683410FB89F87FE,

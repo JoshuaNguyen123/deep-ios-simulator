@@ -1755,7 +1755,11 @@ final class FirstSessionTests: XCTestCase {
         XCTAssertTrue(app.buttons["Save for next time"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Review the appendix"].exists)
         photograph(app, "Review opened from the completion alert")
-        app.buttons["Finish task"].tap()
+        // On the compact iPhone the review form runs past the screen, and its
+        // last row isn't created until it scrolls into view.
+        let finish = app.buttons["Finish task"]
+        for _ in 0..<3 where !(finish.exists && finish.isHittable) { app.swipeUp() }
+        finish.tap()
         #endif
     }
 

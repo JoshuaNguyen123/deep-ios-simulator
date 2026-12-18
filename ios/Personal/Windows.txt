@@ -1,10 +1,11 @@
 Deep Personal for Windows and iPhone (iOS 17 or newer)
 
-Use Deep-Personal.ipa from your own build. This is a native iPhone app for
-personal testing. Windows signs it for your device during installation.
-If you downloaded a GitHub artifact, extract the outer ZIP once. Leave
-the .ipa intact. To verify it, open PowerShell in the extracted folder
-and compare the hash below with the build log or SHA256.txt.
+Get Deep-Personal.ipa from the newest release:
+https://github.com/JoshuaNguyen123/deep-ios-simulator/releases/latest
+This is a native iPhone app for personal testing. Windows signs it for
+your device during installation. Leave the .ipa intact. To verify it,
+open PowerShell in your Downloads folder and compare the hash below with
+the release notes or SHA256.txt.
 
   (Get-FileHash .\Deep-Personal.ipa -Algorithm SHA256).Hash
 
@@ -34,7 +35,13 @@ and compare the hash below with the build log or SHA256.txt.
    silent mode, Notification Center and any paired Apple Watch.
 
 Free signing normally expires after seven days. Keep the IPA. Reinstall over
-the app with the same account and bundle identifier before expiry. Back up
+the app with the same account and bundle identifier before expiry.
+
+Updating works the same way. In Deep, open History > Data & privacy >
+Backup, renewal and updates and tap Check for updates. When a newer build
+is ready, download its Deep-Personal.ipa on Windows and install it over
+Deep with Sideloadly and the same Apple Account. That also renews it for
+another seven days. Your journal stays. Back up
 important data first via History > Data & privacy > Export my data. Do not
 delete the app to renew. Website data does not transfer automatically.
 This build omits Screen Time blocking, widgets and Live Activities.

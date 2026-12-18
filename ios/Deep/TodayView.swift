@@ -82,6 +82,8 @@ struct TodayView: View {
                     }
                     .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
 
+                    TodayRenewalSection(now: timeline.date)
+
                     if live == nil, focusedToday > 0 {
                         let tomorrow = TaskDestination.tomorrow.day(relativeTo: timeline.date)
                         let first = store.journal.openTasks(on: tomorrow).first
@@ -195,6 +197,9 @@ struct TodayView: View {
                             }
                         }
                     }
+
+                    // Last, so it never pushes the day's own rows out of view.
+                    TodayBackupInvitation(backups: store.backups, hasProgress: !store.journal.sessions.isEmpty)
                 }
                 .listStyle(.insetGrouped)
                 .pageSwipe { step in if step == 1 { tab = .focus } }
