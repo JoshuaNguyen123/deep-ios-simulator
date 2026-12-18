@@ -1,7 +1,7 @@
 name: iPhone regression checks
 on:
   push:
-    branches: [deep/iphone-personal]
+    branches: [deep/iphone-personal, claude/keep-progress]
 permissions:
   contents: read
 jobs:

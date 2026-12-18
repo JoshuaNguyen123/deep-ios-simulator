@@ -18,6 +18,8 @@ final class JournalStore: ObservableObject {
     @Published var message: String?
     private var pendingBackups: [DesktopBackupInput] = []
     private let file: JournalFile
+    /// A copy of the journal in a folder the user picked, kept after changes.
+    let backups = AutoBackup()
 
     init() {
         var directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -71,6 +73,7 @@ final class JournalStore: ObservableObject {
             damagedFile = nil
             loadFailed = false
             publishWidget()
+            backups.schedule(review.result)
             return true
         } catch {
             return false
@@ -110,6 +113,7 @@ final class JournalStore: ObservableObject {
         #endif
         journal = next
         publishWidget()
+        backups.schedule(next)
     }
 
     private var widgetWriteFailed = false
@@ -440,11 +444,20 @@ struct RootView: View {
             .onReceive(NotificationCenter.default.publisher(for: .EKEventStoreChanged).receive(on: RunLoop.main)) { _ in
                 if scenePhase == .active { planning.refresh(store) }
             }
-            .onChange(of: alertsEnabled) { _, _ in reconcile() }
+            .onChange(of: alertsEnabled) { _, _ in
+                reconcile()
+                Task { await RenewalReminder.schedule() }
+            }
             #if !DEEP_PERSONAL
             .onChange(of: widgetTitles) { _, _ in store.publishWidget() }
             #endif
+            .onChange(of: scenePhase) { _, phase in
+                // Leaving the screen: a change still waiting is backed up now.
+                if phase != .active { store.backups.flush() }
+            }
+            .task { await RenewalReminder.schedule() }
             .onChange(of: scenePhase) { _, phase in if phase == .active {
+                Task { await RenewalReminder.schedule() }
                 if store.loadFailed && store.damagedFile == nil { store.reload() }
                 store.retryWidgetIfNeeded()
                 reconcile()

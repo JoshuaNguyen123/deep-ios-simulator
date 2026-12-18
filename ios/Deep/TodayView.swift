@@ -82,6 +82,9 @@ struct TodayView: View {
                     }
                     .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
 
+                    TodayKeepingRows(backups: store.backups, hasProgress: !store.journal.sessions.isEmpty,
+                                     now: timeline.date)
+
                     if live == nil, focusedToday > 0 {
                         let tomorrow = TaskDestination.tomorrow.day(relativeTo: timeline.date)
                         let first = store.journal.openTasks(on: tomorrow).first

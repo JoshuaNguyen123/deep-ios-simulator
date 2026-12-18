@@ -1,7 +1,7 @@
 name: Deep Personal for iPhone
 on:
   push:
-    branches: [deep/iphone-personal]
+    branches: [deep/iphone-personal, claude/keep-progress]
   workflow_dispatch:
 
 permissions:
