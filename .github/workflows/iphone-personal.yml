@@ -14,7 +14,10 @@ jobs:
   iphone:
     # Standard hosted macOS runners are free for public repositories.
     if: github.event.repository.private == false
-    runs-on: macos-26
+    # macos-15 rather than macos-26: GitHub's macOS 26 runners were often
+    # unavailable, cancelling builds before they started. The compact
+    # simulator suites already build Deep on macos-15's default Xcode.
+    runs-on: macos-15
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
