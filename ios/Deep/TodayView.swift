@@ -199,7 +199,7 @@ struct TodayView: View {
                     }
 
                     // Last, so it never pushes the day's own rows out of view.
-                    TodayBackupInvitation(backups: store.backups, hasProgress: !store.journal.sessions.isEmpty)
+                    TodayBackupInvitation(backups: store.backups, journal: store.journal)
                 }
                 .listStyle(.insetGrouped)
                 .pageSwipe { step in if step == 1 { tab = .focus } }

@@ -1305,6 +1305,34 @@ final class FirstSessionTests: XCTestCase {
         XCTAssertTrue(app.buttons["Free focus, 25 minutes"].waitForExistence(timeout: 5))
     }
 
+    func testFreshInstallOffersToBringBackAJournal() {
+        let app = launch()
+        let returning = app.buttons["today.returning"]
+        for _ in 0..<3 where !(returning.exists && returning.isHittable) { app.swipeUp() }
+        XCTAssertTrue(returning.waitForExistence(timeout: 8))
+        returning.tap()
+        XCTAssertTrue(app.navigationBars["Bring back your journal"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["returning.choose"].isEnabled)
+        app.navigationBars["Bring back your journal"].buttons.element(boundBy: 0).tap()
+
+        // Once there's something in the journal, the offer gives way.
+        let title = app.textFields["today.quickTitle"]
+        for _ in 0..<3 where !(title.exists && title.isHittable) { app.swipeDown() }
+        title.tap()
+        title.typeText("Read chapter three")
+        app.buttons["Start focus, 25 minutes"].tap()
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 8))
+        // The focus screen hides the tab bar; finishing returns to Today.
+        app.buttons["Session options"].tap()
+        app.buttons["Finish session"].tap()
+        let finish = app.buttons["Finish task"]
+        XCTAssertTrue(finish.waitForExistence(timeout: 8))
+        for _ in 0..<3 where !finish.isHittable { app.swipeUp() }
+        finish.tap()
+        XCTAssertTrue(app.textFields["today.quickTitle"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["today.returning"].waitForExistence(timeout: 2))
+    }
+
     func testQuickTitleSurvivesBackgroundAndRelaunch() {
         let app = launch()
         let title = app.textFields["today.quickTitle"]

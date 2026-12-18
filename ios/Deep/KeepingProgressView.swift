@@ -220,7 +220,7 @@ struct BackupInvitationRow: View {
             VStack(alignment: .leading, spacing: 4) {
                 Label("Keep your progress safe", systemImage: "externaldrive.badge.icloud")
                     .font(.headline)
-                Text("Save a copy of your journal to iCloud Drive automatically.")
+                Text("Save a copy of your journal automatically, to iCloud Drive or any folder in Files.")
                     .font(.subheadline).foregroundStyle(.secondary)
             }
             .padding(.vertical, 4)
@@ -280,6 +280,12 @@ private struct BackupSettings: View {
                         InsightActionLabel("Choose a folder", symbol: "folder.badge.plus")
                     }
                     .accessibilityIdentifier("backup.choose")
+                    NavigationLink {
+                        ReturningRestoreView()
+                    } label: {
+                        InsightActionLabel("Bring back a journal from its folder", symbol: "clock.arrow.circlepath")
+                    }
+                    .accessibilityIdentifier("backup.returning")
                 }
                 if let problem = backups.problem {
                     Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
@@ -287,7 +293,7 @@ private struct BackupSettings: View {
             } header: {
                 Text("Automatic backup")
             } footer: {
-                Text("Pick a folder in iCloud Drive and Deep saves a copy of your journal there after each change: one file a day, the last 14 days kept. The copy stays even if Deep is deleted. Bring it back with History → Data & privacy → Restore from file. The file contains readable private text, like an export.")
+                Text("Pick a folder anywhere in Files: iCloud Drive, another cloud drive such as Dropbox or OneDrive, or a USB drive. Deep saves a copy of your journal there after each change: one file a day, the last 14 days kept. The copy stays even if Deep is deleted, and a cloud folder keeps it even if this iPhone is lost. On a new install, Today offers to bring it back: pick the same folder, and Deep restores the newest copy and keeps backing up there. The file contains readable private text, like an export.")
             }
 
             if let expires = AppSigning.expires {
@@ -433,6 +439,242 @@ private struct FolderPicker: UIViewControllerRepresentable {
     }
 }
 
+/// Finds and reads the newest automatic backup in a folder the user just
+/// picked. A file iCloud Drive moved off the iPhone is downloaded by the
+/// coordinated read.
+enum AutoBackupReader {
+    struct Found: Sendable {
+        let name: String
+        let data: Data
+    }
+
+    static func newest(in folder: URL) throws -> Found? {
+        let access = folder.startAccessingSecurityScopedResource()
+        defer { if access { folder.stopAccessingSecurityScopedResource() } }
+        let names = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+        guard let name = AutoBackupPlan.newest(names) else { return nil }
+        var coordination: NSError?
+        var read: Result<Data, Error> = .failure(CocoaError(.fileReadUnknown))
+        NSFileCoordinator().coordinate(readingItemAt: folder.appendingPathComponent(name), options: [],
+                                       error: &coordination) { url in
+            read = Result {
+                let file = try FileHandle(forReadingFrom: url)
+                defer { try? file.close() }
+                return try DesktopBackupInput.readLimited(file)
+            }
+        }
+        if let coordination { throw coordination }
+        return Found(name: name, data: try read.get())
+    }
+}
+
+/// Today's row on a journal with nothing in it yet: someone coming back to
+/// Deep on a new install can bring their journal back from its backup folder.
+struct ReturningRow: View {
+    var body: some View {
+        NavigationLink {
+            ReturningRestoreView()
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                Label("Used Deep before?", systemImage: "clock.arrow.circlepath")
+                    .font(.headline)
+                Text("Bring back your journal from a backup folder or file.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            }
+            .padding(.vertical, 4)
+        }
+        .accessibilityIdentifier("today.returning")
+    }
+}
+
+/// Bringing a journal back on a fresh install (a new phone, a deleted app,
+/// or SideStore's copy beside Sideloadly's): pick the folder automatic backup
+/// used, check what its newest copy holds, restore it, and keep backing up
+/// to the same folder. Nothing changes until the user confirms.
+struct ReturningRestoreView: View {
+    @EnvironmentObject private var store: JournalStore
+    @State private var choosing = false
+    @State private var reading = false
+    @State private var found: Found?
+    @State private var confirming = false
+    @State private var status: String?
+    @State private var restored = false
+    @AccessibilityFocusState private var reviewFocused: Bool
+
+    private struct Found {
+        let folder: URL
+        let name: String
+        let review: JournalRecovery
+    }
+
+    private var blocked: Bool { store.journal.active != nil || store.importing || store.loadFailed }
+    private var fresh: Bool { AutoBackupPlan.offersRestore(store.journal) }
+
+    var body: some View {
+        List {
+            if restored {
+                Section {
+                    Label("Your journal is back", systemImage: "checkmark.circle.fill")
+                        .font(.headline)
+                        .accessibilityIdentifier("returning.done")
+                }
+                RestoredBackupStatus(backups: store.backups) { choosing = true }
+            } else {
+                Section {
+                    Button { choosing = true } label: {
+                        InsightActionLabel("Choose your backup folder", symbol: "folder")
+                    }
+                    .accessibilityIdentifier("returning.choose")
+                    .disabled(reading || blocked)
+                    NavigationLink {
+                        JournalRestoreView()
+                    } label: {
+                        InsightActionLabel("Choose a backup file", symbol: "doc")
+                    }
+                    .accessibilityIdentifier("returning.file")
+                    .disabled(reading || blocked)
+                    if reading { ProgressView("Looking for your newest backup") }
+                } footer: {
+                    if blocked {
+                        Text("Finish or discard the timer first.")
+                    } else {
+                        Text("Pick the folder Deep backed up to, wherever it is in Files, and Deep finds its newest Deep-Backup file. Or pick a single file: an automatic backup, an export or an encrypted backup. Deep shows what it holds, and nothing changes until you confirm.")
+                    }
+                }
+                if let found {
+                    Section {
+                        LabeledContent("Saved", value: found.review.exportedAt?.formatted(date: .abbreviated, time: .shortened) ?? found.name)
+                        LabeledContent("Tasks", value: String(found.review.result.tasks.count))
+                        LabeledContent("Sessions", value: String(found.review.result.sessions.count))
+                        if found.review.result.active != nil {
+                            Text("An unfinished timer returns paused. A finished session will be ready for review.")
+                        }
+                    } header: {
+                        Text("Newest backup").accessibilityAddTraits(.isHeader)
+                            .accessibilityFocused($reviewFocused)
+                    }
+                    Section {
+                        if fresh {
+                            Button("Restore my journal") { restore(found) }
+                                .accessibilityIdentifier("returning.restore")
+                        } else {
+                            Button("Replace journal", role: .destructive) { confirming = true }
+                                .accessibilityIdentifier("returning.restore")
+                        }
+                        Button("Cancel", role: .cancel) { self.found = nil }
+                    } footer: {
+                        if !fresh {
+                            Text("This replaces \(store.journal.tasks.count) tasks and \(store.journal.sessions.count) sessions on this iPhone, clears drafts and scheduled alerts, and disconnects Calendar and Reminders.")
+                        }
+                    }
+                    .disabled(blocked || reading)
+                }
+            }
+            if let status {
+                Section { Text(status).accessibilityIdentifier("returning.status") }
+            }
+        }
+        .onChange(of: found != nil) { _, ready in reviewFocused = ready }
+        .navigationTitle("Bring back your journal")
+        .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $choosing) {
+            FolderPicker { folder in
+                choosing = false
+                guard let folder else { return }
+                // After a restore, a folder picked here is for backups only.
+                if restored { store.backups.choose(folder, journal: store.journal) } else { look(in: folder) }
+            }
+            .ignoresSafeArea()
+        }
+        .alert("Replace this journal?", isPresented: $confirming) {
+            Button("Cancel", role: .cancel) {}
+            Button("Replace journal", role: .destructive) { if let found { restore(found) } }
+        } message: {
+            Text("Only the tasks and history in the backup will remain. This cannot be undone.")
+        }
+    }
+
+    private func look(in folder: URL) {
+        guard !blocked, !reading else { return }
+        let original = store.journal
+        found = nil
+        status = nil
+        reading = true
+        Task { @MainActor in
+            defer { reading = false }
+            do {
+                let result = try await Task.detached(priority: .userInitiated) { () throws -> (String, JournalRecovery)? in
+                    guard let backup = try AutoBackupReader.newest(in: folder) else { return nil }
+                    return (backup.name, try JournalRecovery(backup.data, current: original))
+                }.value
+                guard let result else {
+                    status = "There are no automatic Deep backups in that folder. Choose the folder you picked for automatic backup, or choose a backup file instead."
+                    return
+                }
+                guard store.journal == original else { throw RecoveryIssue.changed }
+                guard result.1.replaces else { throw RecoveryIssue.invalid }
+                found = Found(folder: folder, name: result.0, review: result.1)
+            } catch {
+                status = (error as? LocalizedError)?.errorDescription
+                    ?? "Couldn’t read that folder. Check it in Files, then choose it again."
+            }
+        }
+    }
+
+    private func restore(_ found: Found) {
+        self.found = nil
+        guard !blocked, found.review.original == store.journal else {
+            status = RecoveryIssue.changed.localizedDescription
+            return
+        }
+        guard store.restore(found.review, damaged: nil) else {
+            status = "Couldn’t save the backup. Your journal is unchanged."
+            return
+        }
+        // As Restore from file does: alerts and drafts belonged to the
+        // journal that was replaced.
+        UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
+        UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+        NotificationCenter.default.post(name: .deepJournalErased, object: nil)
+        try? DraftRecovery.erase()
+        Task { await RenewalReminder.schedule() }
+        store.backups.choose(found.folder, journal: store.journal)
+        restored = true
+    }
+}
+
+/// After a restore, whether automatic backup really took: the folder can be
+/// readable yet refuse a bookmark or a write. Says so, and offers another.
+private struct RestoredBackupStatus: View {
+    @ObservedObject var backups: AutoBackup
+    let chooseAnother: () -> Void
+
+    var body: some View {
+        Section {
+            if let problem = backups.problem {
+                Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
+                    .accessibilityIdentifier("returning.backupProblem")
+            } else if let folder = backups.folderName {
+                Label("Automatic backup is on again, in \(folder).", systemImage: "externaldrive.badge.checkmark")
+                if let saved = backups.lastSaved {
+                    LabeledContent("Last copy") { Text(saved, format: .relative(presentation: .named)) }
+                }
+            } else {
+                Label("Automatic backup isn’t on yet. Your journal is only on this iPhone.", systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.red)
+            }
+            if backups.problem != nil || backups.folderName == nil {
+                Button(action: chooseAnother) {
+                    InsightActionLabel("Choose another folder", symbol: "folder")
+                }
+                .accessibilityIdentifier("returning.chooseBackup")
+            }
+        } header: {
+            Text("Automatic backup")
+        }
+    }
+}
+
 /// Today's renewal row, in the last two days before signing runs out.
 /// Builds without an embedded profile never show it.
 struct TodayRenewalSection: View {
@@ -445,16 +687,21 @@ struct TodayRenewalSection: View {
     }
 }
 
-/// Today's invitation to turn on automatic backup, once there's a saved
-/// session, until it's taken up or hidden.
+/// Today's backup rows, while automatic backup is off: on an empty journal,
+/// the offer to bring one back; once there's a saved session, the invitation
+/// to turn backup on, until it's taken up or hidden.
 struct TodayBackupInvitation: View {
     @ObservedObject var backups: AutoBackup
-    let hasProgress: Bool
+    let journal: Journal
     @AppStorage("deep.backupInvitationHidden") private var invitationHidden = false
 
     var body: some View {
-        if backups.folderName == nil, hasProgress, !invitationHidden {
-            Section { BackupInvitationRow { invitationHidden = true } }
+        if backups.folderName == nil {
+            if AutoBackupPlan.offersRestore(journal) {
+                Section { ReturningRow() }
+            } else if !journal.sessions.isEmpty, !invitationHidden {
+                Section { BackupInvitationRow { invitationHidden = true } }
+            }
         }
     }
 }
