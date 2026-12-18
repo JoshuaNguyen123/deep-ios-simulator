@@ -517,10 +517,8 @@ struct ReturningRestoreView: View {
                     Label("Your journal is back", systemImage: "checkmark.circle.fill")
                         .font(.headline)
                         .accessibilityIdentifier("returning.done")
-                    if let folder = store.backups.folderName {
-                        Text("Automatic backup is on again, in \(folder).")
-                    }
                 }
+                RestoredBackupStatus(backups: store.backups) { choosing = true }
             } else {
                 Section {
                     Button { choosing = true } label: {
@@ -584,7 +582,9 @@ struct ReturningRestoreView: View {
         .sheet(isPresented: $choosing) {
             FolderPicker { folder in
                 choosing = false
-                if let folder { look(in: folder) }
+                guard let folder else { return }
+                // After a restore, a folder picked here is for backups only.
+                if restored { store.backups.choose(folder, journal: store.journal) } else { look(in: folder) }
             }
             .ignoresSafeArea()
         }
@@ -642,6 +642,38 @@ struct ReturningRestoreView: View {
         Task { await RenewalReminder.schedule() }
         store.backups.choose(found.folder, journal: store.journal)
         restored = true
+    }
+}
+
+/// After a restore, whether automatic backup really took: the folder can be
+/// readable yet refuse a bookmark or a write. Says so, and offers another.
+private struct RestoredBackupStatus: View {
+    @ObservedObject var backups: AutoBackup
+    let chooseAnother: () -> Void
+
+    var body: some View {
+        Section {
+            if let problem = backups.problem {
+                Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
+                    .accessibilityIdentifier("returning.backupProblem")
+            } else if let folder = backups.folderName {
+                Label("Automatic backup is on again, in \(folder).", systemImage: "externaldrive.badge.checkmark")
+                if let saved = backups.lastSaved {
+                    LabeledContent("Last copy") { Text(saved, format: .relative(presentation: .named)) }
+                }
+            } else {
+                Label("Automatic backup isn’t on yet. Your journal is only on this iPhone.", systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.red)
+            }
+            if backups.problem != nil || backups.folderName == nil {
+                Button(action: chooseAnother) {
+                    InsightActionLabel("Choose another folder", symbol: "folder")
+                }
+                .accessibilityIdentifier("returning.chooseBackup")
+            }
+        } header: {
+            Text("Automatic backup")
+        }
     }
 }
 
