@@ -284,7 +284,7 @@ final class FocusNotificationDelegate: NSObject, UIApplicationDelegate, UNUserNo
                                             withCompletionHandler completionHandler: @escaping @Sendable (UNNotificationPresentationOptions) -> Void) {
         let id = notification.request.identifier
         let show = id == FocusCompletionAlert.identifier || id == FocusCompletionAlert.testIdentifier ||
-            PickupAlert.entryID(for: id) != nil
+            id == RenewalReminder.identifier || PickupAlert.entryID(for: id) != nil
         completionHandler(show ? [.banner, .list, .sound] : [])
     }
 }

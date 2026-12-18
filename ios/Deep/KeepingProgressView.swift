@@ -108,7 +108,11 @@ final class AutoBackup: ObservableObject {
         flush()
     }
 
-    /// Saves a waiting change now: Deep is about to leave the screen.
+    /// Saves a waiting change now: Deep is about to leave the screen. The
+    /// file work runs off the main thread, since a Files provider (iCloud
+    /// Drive above all) can be slow to hand over a folder; iOS is asked for a
+    /// little time to finish it when Deep is leaving the screen. Writes run
+    /// one after another, so an older copy never lands after a newer one.
     func flush() {
         waiting?.cancel()
         waiting = nil
@@ -116,16 +120,39 @@ final class AutoBackup: ObservableObject {
         pending = nil
         guard AutoBackupPlan.worthSaving(journal) else { return }
         let now = Date()
+        let data: Data
         do {
-            let data = try JournalExportFormat.journal.data(from: journal, at: now)
-            if let refreshed = try AutoBackupWriter.write(data, bookmark: bookmark, at: now) {
-                defaults.set(refreshed, forKey: Self.bookmarkKey)
-            }
-            defaults.set(now, forKey: Self.savedKey)
-            lastSaved = now
-            problem = nil
+            data = try JournalExportFormat.journal.data(from: journal, at: now)
         } catch {
-            problem = "The last automatic backup couldn’t be saved. Check the folder in Files, or choose it again."
+            problem = Self.failure
+            return
+        }
+        let previous = writing
+        let background = UIApplication.shared.beginBackgroundTask(withName: "Deep backup")
+        writing = Task.detached(priority: .utility) { [weak self] in
+            _ = await previous?.value
+            let result = Result { try AutoBackupWriter.write(data, bookmark: bookmark, at: now) }
+            await self?.finished(result, at: now)
+            if background != .invalid {
+                await MainActor.run { UIApplication.shared.endBackgroundTask(background) }
+            }
+        }
+    }
+
+    private var writing: Task<Void, Never>?
+    private static let failure = "The last automatic backup couldn’t be saved. Check the folder in Files, or choose it again."
+
+    private func finished(_ result: Result<Data?, Error>, at date: Date) {
+        // Turned off while the copy was being written: leave the state off.
+        guard isOn else { return }
+        switch result {
+        case .success(let refreshed):
+            if let refreshed { defaults.set(refreshed, forKey: Self.bookmarkKey) }
+            defaults.set(date, forKey: Self.savedKey)
+            lastSaved = date
+            problem = nil
+        case .failure:
+            problem = Self.failure
         }
     }
 }
