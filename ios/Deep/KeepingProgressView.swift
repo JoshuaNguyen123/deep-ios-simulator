@@ -35,7 +35,7 @@ enum RenewalReminder {
         guard [.authorized, .provisional].contains(settings.authorizationStatus) else { return }
         let content = UNMutableNotificationContent()
         content.title = "Renew Deep Personal"
-        content.body = "It stops opening \(AppSigning.deadline(expires)). Reinstall it over itself with Sideloadly and the same Apple Account. Your journal stays."
+        content.body = "It stops opening \(AppSigning.deadline(expires)). Refresh it in SideStore, or reinstall it over itself with Sideloadly and the same Apple Account. Your journal stays."
         content.sound = .default
         let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: when)
         let trigger = UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)
@@ -199,7 +199,7 @@ struct RenewalRow: View {
             VStack(alignment: .leading, spacing: 4) {
                 Label("Renew Deep by \(AppSigning.deadline(expires))", systemImage: "arrow.clockwise.circle")
                     .font(.headline)
-                Text("Reinstall it over itself with Sideloadly. Your journal stays.")
+                Text("Refresh it in SideStore, or reinstall it with Sideloadly. Your journal stays.")
                     .font(.subheadline).foregroundStyle(.secondary)
             }
             .padding(.vertical, 4)
@@ -296,7 +296,7 @@ private struct BackupSettings: View {
                 } header: {
                     Text("This install")
                 } footer: {
-                    Text("Before then, connect your iPhone to your PC and reinstall Deep-Personal.ipa with Sideloadly, using the same Apple Account. A newer build from Updates renews it just the same. Don’t delete Deep first: installing over it keeps your journal. With notifications on, Deep reminds you the day before.")
+                    Text("Before then, refresh Deep in SideStore, or connect your iPhone to your PC and reinstall Deep-Personal.ipa with Sideloadly, using the same Apple Account. A newer build from Updates renews it just the same. Don’t delete Deep first: installing over it keeps your journal. With notifications on, Deep reminds you the day before.")
                 }
             }
 
@@ -311,7 +311,8 @@ private struct BackupSettings: View {
 /// Asks GitHub for the newest Deep Personal build, and only when the user
 /// taps Check for updates. Nothing is downloaded or installed here: iOS
 /// doesn't let a sideloaded app replace itself, so the new build goes in
-/// from the PC with Sideloadly, over this one, like a renewal.
+/// from SideStore, or from the PC with Sideloadly, over this one, like a
+/// renewal.
 @MainActor
 final class PersonalUpdates: ObservableObject {
     enum State: Equatable {
@@ -344,6 +345,7 @@ final class PersonalUpdates: ObservableObject {
 
 private struct UpdateSection: View {
     @StateObject private var updates = PersonalUpdates()
+    @State private var copiedSource = false
 
     var body: some View {
         Section {
@@ -376,10 +378,19 @@ private struct UpdateSection: View {
                     InsightActionLabel("Open the download page", symbol: "safari")
                 }
             }
+            Button {
+                UIPasteboard.general.url = PersonalRelease.sourceURL
+                copiedSource = true
+            } label: {
+                InsightActionLabel(LocalizedStringKey(copiedSource ? "SideStore link copied" : "Copy the SideStore source link"),
+                                   symbol: copiedSource ? "checkmark" : "doc.on.doc")
+            }
+            .accessibilityIdentifier("updates.copySource")
+            .accessibilityHint("Add it in SideStore under Sources to install and update Deep on this iPhone")
         } header: {
             Text("Updates")
         } footer: {
-            Text("Deep asks GitHub only when you tap Check. On your PC, download Deep-Personal.ipa from the page and install it over Deep with Sideloadly and the same Apple Account, as when renewing. Your journal stays, and the seven days start again.")
+            Text("Deep asks GitHub only when you tap Check. Installed with SideStore? Update Deep there. Otherwise, on your PC, download Deep-Personal.ipa from the page and install it over Deep with Sideloadly and the same Apple Account, as when renewing. Your journal stays, and the seven days start again.")
         }
     }
 
