@@ -697,7 +697,7 @@ private struct JournalPrivacyView: View {
                     NavigationLink {
                         KeepingProgressView()
                     } label: {
-                        #if DEEP_PERSONAL
+                        #if DEEP_PERSONAL && !DEEP_STORE
                         InsightActionLabel("Backup, renewal and updates", symbol: "externaldrive.badge.icloud")
                         #else
                         InsightActionLabel("Automatic backup", symbol: "externaldrive.badge.icloud")

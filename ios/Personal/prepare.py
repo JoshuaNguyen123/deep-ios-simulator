@@ -3,12 +3,21 @@
 
 The normal project, sources, and entitlements stay intact. Regenerating replaces
 only the three generated files. Keep local signing settings in your own copy.
+
+With --store, the same single app is prepared for TestFlight and the App Store:
+named Deep, and built with DEEP_STORE, which leaves out what only a sideloaded
+copy needs (checking GitHub for builds, the SideStore source link).
 """
+import argparse
 import json
 from pathlib import Path
 import plistlib
 import subprocess
 from xml.etree import ElementTree as ET
+
+parser = argparse.ArgumentParser(description="Prepare DeepPersonal.xcodeproj")
+parser.add_argument("--store", action="store_true", help="prepare the TestFlight and App Store variant")
+store = parser.parse_args().store
 
 ios = Path(__file__).resolve().parents[1]
 full = ios / "Deep.xcodeproj"
@@ -49,7 +58,7 @@ def settings(owner):
 for config in settings(root):
     config.pop("DEEP_APP_GROUP")
     config.pop("DEEP_BUNDLE_IDENTIFIER")
-    config["SWIFT_ACTIVE_COMPILATION_CONDITIONS"] += " DEEP_PERSONAL"
+    config["SWIFT_ACTIVE_COMPILATION_CONDITIONS"] += " DEEP_PERSONAL" + (" DEEP_STORE" if store else "")
 for config in settings(app):
     config.pop("CODE_SIGN_ENTITLEMENTS")
     config["INFOPLIST_FILE"] = "Config/Personal-Info.plist"
@@ -76,7 +85,7 @@ for forbidden in (b".appex", b".entitlements", b"DEEP_APP_GROUP", b".xctest", b"
         raise ValueError("Unexpected personal target dependency " + repr(forbidden))
 info = plistlib.loads((ios / "Config/App-Info.plist").read_bytes())
 del info["DeepAppGroup"], info["NSSupportsLiveActivities"]
-info["CFBundleDisplayName"] = "Deep Personal"
+info["CFBundleDisplayName"] = "Deep" if store else "Deep Personal"
 (ios / "Config/Personal-Info.plist").write_bytes(plistlib.dumps(info))
 scheme = ET.parse(full / "xcshareddata/xcschemes/Deep.xcscheme")
 scheme.getroot().find("TestAction/Testables").clear()
@@ -88,4 +97,4 @@ schemes = out / "xcshareddata/xcschemes"
 schemes.mkdir(exist_ok=True, parents=True)
 scheme.write(schemes / "Deep.xcscheme", encoding="utf-8", xml_declaration=True)
 (out / "project.pbxproj").write_bytes(contents)
-print("Prepared", out)
+print("Prepared", out, "for TestFlight and the App Store" if store else "for a Personal Team")

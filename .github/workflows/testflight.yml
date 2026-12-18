@@ -1,0 +1,98 @@
+name: Deep for TestFlight
+# Builds Deep for TestFlight and the App Store: the single-app project from
+# ios/Personal/prepare.py --store (no extensions or special entitlements, so it
+# signs without Apple approvals), named Deep.
+#
+# Until TestFlight is set up this only checks that the store build compiles.
+# Once the repository has the secrets and variables in ios/TestFlight/README.md
+# and TESTFLIGHT_ENABLED is true, pushes to deep/iphone-personal (and manual
+# runs) sign it with an App Store Connect API key and upload it. No Mac needed.
+on:
+  push:
+    branches: [deep/iphone-personal]
+  pull_request:
+    branches: [deep/iphone-personal]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testflight-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  testflight:
+    if: github.event.repository.private == false || vars.TESTFLIGHT_ENABLED == 'true'
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      # Pull requests never upload, and never see the signing secrets.
+      UPLOAD: ${{ vars.TESTFLIGHT_ENABLED == 'true' && github.event_name != 'pull_request' }}
+      BUNDLE_ID: ${{ vars.TESTFLIGHT_BUNDLE_ID || 'dev.deepfocus.app' }}
+      MARKETING_VERSION: ${{ vars.TESTFLIGHT_VERSION || '1.0' }}
+      # Unique for every upload, re-runs included, and always increasing.
+      BUILD_NUMBER: ${{ github.run_number }}.${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Prepare the store project
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          python3 ios/Personal/prepare.py --store
+      - name: Check that the store build compiles
+        if: env.UPLOAD != 'true'
+        run: |
+          set -euo pipefail
+          xcodebuild -project ios/DeepPersonal.xcodeproj -scheme Deep \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/build" \
+            PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE_ID" \
+            MARKETING_VERSION="$MARKETING_VERSION" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+          app="$RUNNER_TEMP/build/Build/Products/Release-iphoneos/Deep.app"
+          test "$(plutil -extract CFBundleDisplayName raw "$app/Info.plist")" = Deep
+          test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = "$BUNDLE_ID"
+          test "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" = "$BUILD_NUMBER"
+          test ! -e "$app/PlugIns"
+          # The store build leaves out the sideloading screens.
+          if grep -q "Copy the SideStore source link" "$app/Deep"; then
+            echo "::error::The store build still contains the SideStore screen"; exit 1
+          fi
+          echo "Store build compiles. Set up TestFlight (ios/TestFlight/README.md) to upload it."
+      - name: Sign and upload to TestFlight
+        if: env.UPLOAD == 'true'
+        env:
+          TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          KEY: ${{ secrets.APP_STORE_CONNECT_KEY }}
+        run: |
+          set -euo pipefail
+          for name in TEAM_ID KEY_ID ISSUER_ID KEY; do
+            if [ -z "${!name}" ]; then echo "::error::$name is not set. See ios/TestFlight/README.md."; exit 1; fi
+          done
+          key="$RUNNER_TEMP/AuthKey_$KEY_ID.p8"
+          (umask 077; printf '%s\n' "$KEY" > "$key")
+          trap 'rm -f "$key"' EXIT
+          auth=(-allowProvisioningUpdates -authenticationKeyPath "$key"
+                -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID")
+          xcodebuild archive -project ios/DeepPersonal.xcodeproj -scheme Deep \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/Deep.xcarchive" -derivedDataPath "$RUNNER_TEMP/build" \
+            DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic \
+            PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE_ID" \
+            MARKETING_VERSION="$MARKETING_VERSION" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            "${auth[@]}"
+          plutil -create xml1 "$RUNNER_TEMP/ExportOptions.plist"
+          plutil -insert method -string app-store-connect "$RUNNER_TEMP/ExportOptions.plist"
+          plutil -insert destination -string upload "$RUNNER_TEMP/ExportOptions.plist"
+          plutil -insert signingStyle -string automatic "$RUNNER_TEMP/ExportOptions.plist"
+          plutil -insert teamID -string "$TEAM_ID" "$RUNNER_TEMP/ExportOptions.plist"
+          plutil -insert manageAppVersionAndBuildNumber -bool NO "$RUNNER_TEMP/ExportOptions.plist"
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Deep.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+            -exportPath "$RUNNER_TEMP/export" "${auth[@]}"
+          echo "Uploaded Deep $MARKETING_VERSION ($BUILD_NUMBER). It appears in App Store Connect > TestFlight after processing."
