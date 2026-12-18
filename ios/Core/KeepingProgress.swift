@@ -80,6 +80,29 @@ enum AutoBackupPlan {
     static func worthSaving(_ journal: Journal) -> Bool {
         !journal.tasks.isEmpty || !journal.sessions.isEmpty
     }
+
+    /// A journal with nothing in it yet, where bringing back a backup loses
+    /// nothing: a new phone, a reinstall, or SideStore's copy of Deep.
+    static func offersRestore(_ journal: Journal) -> Bool {
+        journal.tasks.isEmpty && journal.sessions.isEmpty && journal.active == nil
+    }
+
+    /// The automatic backup a file in the folder stands for. iCloud Drive
+    /// leaves a placeholder, `.<name>.icloud`, for a file it has moved off the
+    /// iPhone until something reads it.
+    static func backupName(_ fileName: String) -> String? {
+        var name = fileName
+        if name.hasPrefix("."), name.hasSuffix(".icloud") {
+            name = String(name.dropFirst().dropLast(".icloud".count))
+        }
+        return isAutomatic(name) ? name : nil
+    }
+
+    /// The newest automatic backup among a folder's files. Names carry the
+    /// day as YYYY-MM-DD, so the greatest name is the newest day.
+    static func newest(_ fileNames: [String]) -> String? {
+        fileNames.compactMap(backupName).max()
+    }
 }
 
 /// A Deep Personal build published on GitHub. Each build of the personal

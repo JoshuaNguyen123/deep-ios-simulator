@@ -123,5 +123,24 @@ final class KeepingProgressTests: XCTestCase {
         XCTAssertNil(PersonalRelease.installedBuild("1.2"))
         XCTAssertNil(PersonalRelease.installedBuild(nil))
     }
+
+    func testFindsTheNewestBackupIncludingOnesICloudMovedOff() {
+        let names = ["Deep-Backup-2026-12-14.json", ".Deep-Backup-2026-12-16.json.icloud",
+                     "Deep-Backup-2026-12-15.json", "Deep-Backup-2026-12-17 copy.json",
+                     "Deep-Journal-2026-12-20.json", ".DS_Store", "notes.txt"]
+        XCTAssertEqual(AutoBackupPlan.newest(names), "Deep-Backup-2026-12-16.json")
+        XCTAssertEqual(AutoBackupPlan.backupName(".Deep-Backup-2026-12-16.json.icloud"), "Deep-Backup-2026-12-16.json")
+        XCTAssertNil(AutoBackupPlan.backupName(".Deep-Backup-2026-12-16.json"))
+        XCTAssertNil(AutoBackupPlan.backupName("Deep-Backup-2026-12-16.json.icloud"))
+        XCTAssertNil(AutoBackupPlan.newest([".DS_Store", "Deep-Journal.json"]))
+        XCTAssertNil(AutoBackupPlan.newest([]))
+    }
+
+    func testOnlyAnEmptyJournalOffersToBringBackABackup() {
+        var journal = Journal()
+        XCTAssertTrue(AutoBackupPlan.offersRestore(journal))
+        journal.addTask(title: "Read", minutes: 25, steps: [], now: .now)
+        XCTAssertFalse(AutoBackupPlan.offersRestore(journal))
+    }
 }
 
