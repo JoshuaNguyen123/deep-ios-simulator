@@ -58,8 +58,9 @@ apps at once, SideStore included.
    and paste it. Install Deep Personal from that source.
 3. SideStore's copy is a separate app from the one Sideloadly installed.
    Open it and tap Used Deep before? on Today. Choose the folder your
-   automatic backup uses: Deep restores its newest copy and keeps backing
-   up there. Check your sessions are there before deleting the Sideloadly
+   automatic backup uses, wherever it is in Files: Deep restores its
+   newest copy and keeps backing up there. Or choose a single backup or
+   export file. Check your sessions are there before deleting the Sideloadly
    copy. A new phone, or reinstalling after deleting Deep, works the same.
 4. From then on, refresh Deep in SideStore within seven days, and tap
    Update there when a new build appears. Your journal stays.

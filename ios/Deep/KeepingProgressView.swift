@@ -220,7 +220,7 @@ struct BackupInvitationRow: View {
             VStack(alignment: .leading, spacing: 4) {
                 Label("Keep your progress safe", systemImage: "externaldrive.badge.icloud")
                     .font(.headline)
-                Text("Save a copy of your journal to iCloud Drive automatically.")
+                Text("Save a copy of your journal automatically, to iCloud Drive or any folder in Files.")
                     .font(.subheadline).foregroundStyle(.secondary)
             }
             .padding(.vertical, 4)
@@ -293,7 +293,7 @@ private struct BackupSettings: View {
             } header: {
                 Text("Automatic backup")
             } footer: {
-                Text("Pick a folder in iCloud Drive and Deep saves a copy of your journal there after each change: one file a day, the last 14 days kept. The copy stays even if Deep is deleted. On a new install, Today offers to bring it back: pick the same folder, and Deep restores the newest copy and keeps backing up there. The file contains readable private text, like an export.")
+                Text("Pick a folder anywhere in Files: iCloud Drive, another cloud drive such as Dropbox or OneDrive, or a USB drive. Deep saves a copy of your journal there after each change: one file a day, the last 14 days kept. The copy stays even if Deep is deleted, and a cloud folder keeps it even if this iPhone is lost. On a new install, Today offers to bring it back: pick the same folder, and Deep restores the newest copy and keeps backing up there. The file contains readable private text, like an export.")
             }
 
             if let expires = AppSigning.expires {
@@ -478,7 +478,7 @@ struct ReturningRow: View {
             VStack(alignment: .leading, spacing: 4) {
                 Label("Used Deep before?", systemImage: "clock.arrow.circlepath")
                     .font(.headline)
-                Text("Bring back your journal from its backup folder.")
+                Text("Bring back your journal from a backup folder or file.")
                     .font(.subheadline).foregroundStyle(.secondary)
             }
             .padding(.vertical, 4)
@@ -526,12 +526,19 @@ struct ReturningRestoreView: View {
                     }
                     .accessibilityIdentifier("returning.choose")
                     .disabled(reading || blocked)
+                    NavigationLink {
+                        JournalRestoreView()
+                    } label: {
+                        InsightActionLabel("Choose a backup file", symbol: "doc")
+                    }
+                    .accessibilityIdentifier("returning.file")
+                    .disabled(reading || blocked)
                     if reading { ProgressView("Looking for your newest backup") }
                 } footer: {
                     if blocked {
                         Text("Finish or discard the timer first.")
                     } else {
-                        Text("Pick the folder Deep saved automatic backups to, often iCloud Drive › Deep. Deep finds the newest Deep-Backup file and shows what it holds. Nothing changes until you confirm.")
+                        Text("Pick the folder Deep backed up to, wherever it is in Files, and Deep finds its newest Deep-Backup file. Or pick a single file: an automatic backup, an export or an encrypted backup. Deep shows what it holds, and nothing changes until you confirm.")
                     }
                 }
                 if let found {
@@ -561,15 +568,6 @@ struct ReturningRestoreView: View {
                         }
                     }
                     .disabled(blocked || reading)
-                }
-                Section {
-                    NavigationLink {
-                        JournalRestoreView()
-                    } label: {
-                        InsightActionLabel("Restore from a single file", symbol: "arrow.down.doc")
-                    }
-                } footer: {
-                    Text("For an export or encrypted backup you saved yourself.")
                 }
             }
             if let status {
@@ -610,7 +608,7 @@ struct ReturningRestoreView: View {
                     return (backup.name, try JournalRecovery(backup.data, current: original))
                 }.value
                 guard let result else {
-                    status = "There are no Deep backups in that folder. Choose the folder you picked for automatic backup, or restore a single file below."
+                    status = "There are no automatic Deep backups in that folder. Choose the folder you picked for automatic backup, or choose a backup file instead."
                     return
                 }
                 guard store.journal == original else { throw RecoveryIssue.changed }
