@@ -11,9 +11,15 @@ import UserNotifications
 /// (App Store) and in the simulator.
 enum AppSigning {
     static let expires: Date? = {
+        #if DEEP_STORE
+        // TestFlight and the App Store renew installs themselves; a profile in
+        // a store build says nothing about when it stops opening.
+        return nil
+        #else
         guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
               let data = try? Data(contentsOf: url) else { return nil }
         return SigningProfile.expirationDate(in: data)
+        #endif
     }()
 
     static func deadline(_ date: Date) -> String {
@@ -306,14 +312,14 @@ private struct BackupSettings: View {
                 }
             }
 
-            #if DEEP_PERSONAL
+            #if DEEP_PERSONAL && !DEEP_STORE
             UpdateSection()
             #endif
         }
     }
 }
 
-#if DEEP_PERSONAL
+#if DEEP_PERSONAL && !DEEP_STORE
 /// Asks GitHub for the newest Deep Personal build, and only when the user
 /// taps Check for updates. Nothing is downloaded or installed here: iOS
 /// doesn't let a sideloaded app replace itself, so the new build goes in
