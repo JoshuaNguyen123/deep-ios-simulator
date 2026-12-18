@@ -422,18 +422,26 @@ private struct FolderPicker: UIViewControllerRepresentable {
     }
 }
 
-/// Today's rows for keeping progress: renewing in the last two days, and the
-/// backup invitation until it's taken up or hidden.
-struct TodayKeepingRows: View {
-    @ObservedObject var backups: AutoBackup
-    let hasProgress: Bool
+/// Today's renewal row, in the last two days before signing runs out.
+/// Builds without an embedded profile never show it.
+struct TodayRenewalSection: View {
     let now: Date
-    @AppStorage("deep.backupInvitationHidden") private var invitationHidden = false
 
     var body: some View {
         if let expires = AppSigning.expires, RenewalNotice.showsWarning(expires: expires, now: now) {
             Section { RenewalRow(expires: expires) }
         }
+    }
+}
+
+/// Today's invitation to turn on automatic backup, once there's a saved
+/// session, until it's taken up or hidden.
+struct TodayBackupInvitation: View {
+    @ObservedObject var backups: AutoBackup
+    let hasProgress: Bool
+    @AppStorage("deep.backupInvitationHidden") private var invitationHidden = false
+
+    var body: some View {
         if backups.folderName == nil, hasProgress, !invitationHidden {
             Section { BackupInvitationRow { invitationHidden = true } }
         }
