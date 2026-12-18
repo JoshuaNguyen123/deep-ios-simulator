@@ -2,6 +2,9 @@ name: Deep Personal for iPhone
 on:
   push:
     branches: [deep/iphone-personal]
+  # Build pull requests into the personal branch too; only pushes publish.
+  pull_request:
+    branches: [deep/iphone-personal]
   workflow_dispatch:
 
 permissions:
@@ -11,7 +14,10 @@ jobs:
   iphone:
     # Standard hosted macOS runners are free for public repositories.
     if: github.event.repository.private == false
-    runs-on: macos-26
+    # macos-15 rather than macos-26: GitHub's macOS 26 runners were often
+    # unavailable, cancelling builds before they started. The compact
+    # simulator suites already build Deep on macos-15's default Xcode.
+    runs-on: macos-15
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
@@ -28,7 +34,7 @@ jobs:
             -configuration Release -destination 'generic/platform=iOS' \
             -derivedDataPath "$RUNNER_TEMP/build" \
             PRODUCT_BUNDLE_IDENTIFIER=dev.deepfocus.personal.iphone \
-            CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
+            CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" MARKETING_VERSION="0.1.$GITHUB_RUN_NUMBER" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
       - name: Check and package the device app
         run: |
@@ -42,6 +48,10 @@ jobs:
           test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = dev.deepfocus.personal.iphone
           # The release tag and Deep's Check for updates compare this number.
           test "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" = "$GITHUB_RUN_NUMBER"
+          # SideStore offers an update when the version changes, so it carries the build too.
+          test "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" = "0.1.$GITHUB_RUN_NUMBER"
+          # The SideStore source declares no entitlements: the unsigned app must have none.
+          test -z "$(codesign -d --entitlements - --xml "$app" 2>/dev/null || true)"
           plutil -lint "$app/PrivacyInfo.xcprivacy"
           test -f "$app/Landscapes/Catalog.json"
           xcrun lipo "$app/Deep" -verify_arch arm64
@@ -49,6 +59,9 @@ jobs:
           test ! -e "$app/PlugIns"
           ditto -c -k --norsrc --keepParent Payload Deep-Personal.ipa
           unzip -tq Deep-Personal.ipa
+          # The release's SideStore source is written from this .ipa; check it reads.
+          python3 -I "$GITHUB_WORKSPACE/ios/Personal/sidestore_source.py" Deep-Personal.ipa \
+            --repo "$GITHUB_REPOSITORY" --tag "personal-$GITHUB_RUN_NUMBER" --output source-check.json
           shasum -a 256 Deep-Personal.ipa | tee SHA256.txt
       - uses: actions/upload-artifact@v4
         with:
@@ -75,6 +88,12 @@ jobs:
       group: personal-release
       cancel-in-progress: false
     steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            ios/Personal
+            ios/Deep/Assets.xcassets/AppIcon.appiconset
       - uses: actions/download-artifact@v4
         with:
           name: Deep-Personal-iPhone
@@ -86,8 +105,13 @@ jobs:
         run: |
           set -euo pipefail
           tag="personal-$GITHUB_RUN_NUMBER"
+          cp ios/Deep/Assets.xcassets/AppIcon.appiconset/AppIcon.png release/icon.png
+          python3 -I ios/Personal/sidestore_source.py release/Deep-Personal.ipa \
+            --repo "$GITHUB_REPOSITORY" --tag "$tag" --output release/sidestore-source.json \
+            --notes "Build $GITHUB_RUN_NUMBER. Your journal stays when you update."
           cd release
           ls -l
+          source_url="https://github.com/$GITHUB_REPOSITORY/releases/latest/download/sidestore-source.json"
           {
             echo "Deep Personal build $GITHUB_RUN_NUMBER, from ${GITHUB_SHA::7}."
             echo
@@ -95,12 +119,15 @@ jobs:
             echo "using the same Apple Account as before. Your journal stays, and the seven days start again."
             echo "Don't delete Deep first. Windows.txt has the full steps."
             echo
+            echo "In SideStore, add this source once and update Deep from the phone: $source_url"
+            echo
             echo "SHA-256: $(cut -d' ' -f1 SHA256.txt)"
           } > notes.md
+          files=(Deep-Personal.ipa SHA256.txt Windows.txt sidestore-source.json icon.png)
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" Deep-Personal.ipa SHA256.txt Windows.txt --clobber
+            gh release upload "$tag" "${files[@]}" --clobber
           else
-            gh release create "$tag" Deep-Personal.ipa SHA256.txt Windows.txt \
+            gh release create "$tag" "${files[@]}" \
               --target "$GITHUB_SHA" --title "Deep Personal build $GITHUB_RUN_NUMBER" \
               --notes-file notes.md --latest
           fi

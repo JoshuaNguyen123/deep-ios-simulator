@@ -96,6 +96,9 @@ struct PersonalRelease: Equatable {
     static let latestURL = URL(string: "https://api.github.com/repos/\(owner)/\(repository)/releases/latest")!
     /// The page to open when the check can't be made.
     static let pageURL = URL(string: "https://github.com/\(owner)/\(repository)/releases/latest")!
+    /// The SideStore source in the newest release. Added once in SideStore,
+    /// it installs, refreshes and updates Deep from the iPhone itself.
+    static let sourceURL = URL(string: "https://github.com/\(owner)/\(repository)/releases/latest/download/sidestore-source.json")!
     let build: Int
     let page: URL
 

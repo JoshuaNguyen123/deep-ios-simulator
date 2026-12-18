@@ -46,6 +46,25 @@ important data first via History > Data & privacy > Export my data. Do not
 delete the app to renew. Website data does not transfer automatically.
 This build omits Screen Time blocking, widgets and Live Activities.
 
+Updating and renewing from the iPhone with SideStore (optional)
+SideStore is a free, third-party app that installs and refreshes apps on
+the iPhone itself with your Apple Account. It needs a one-time setup on
+your PC. Follow the current instructions at https://sidestore.io and use
+it only if you trust it. A free account runs at most three sideloaded
+apps at once, SideStore included.
+1. In Deep, open History > Data & privacy > Backup, renewal and updates.
+   Turn on Automatic backup, or use Export my data > Full journal.
+2. Tap Copy the SideStore source link. In SideStore, open Sources, tap +
+   and paste it. Install Deep Personal from that source.
+3. SideStore's copy is a separate app from the one Sideloadly installed.
+   Open it, then History > Data & privacy > Restore from file and pick
+   your newest Deep-Backup file. Check your sessions are there before
+   deleting the Sideloadly copy.
+4. From then on, refresh Deep in SideStore within seven days, and tap
+   Update there when a new build appears. Your journal stays.
+   Source link:
+   https://github.com/JoshuaNguyen123/deep-ios-simulator/releases/latest/download/sidestore-source.json
+
 Keeping a test installation available
 - On Windows, enable Sideloadly's automatic refresh option at install.
   Keep its background helper running. Enable Wi-Fi sync for the phone
