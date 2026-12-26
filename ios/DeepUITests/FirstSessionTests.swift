@@ -1104,6 +1104,8 @@ final class FirstSessionTests: XCTestCase {
         let keyboardGone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"),
                                                       object: app.keyboards.firstMatch)
         wait(for: [keyboardGone], timeout: 25)
+        // A row half behind the tab bar counts as hittable, but its middle isn't.
+        if eveningEntry.frame.midY >= app.tabBars.firstMatch.frame.minY { app.swipeUp() }
         eveningEntry.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)).tap()
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         XCTAssertEqual(field.value as? String, "Return to the last interview.")
