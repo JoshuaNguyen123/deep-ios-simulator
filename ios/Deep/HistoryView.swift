@@ -134,8 +134,18 @@ struct HistoryView: View {
     private func pasteBackups() {
         Task {
             let inputs = await CopiedBackups.read()
+            // Deep is inactive while iOS asks about the paste. An alert that
+            // starts as Deep becomes active again can stay invisible.
+            await Self.untilActive()
+            PasteTrace.note("active")
             if inputs.isEmpty { store.message = "There’s no Deep backup to paste. Copy an exported backup, then try again." }
             else { await store.importBackups(inputs) }
+        }
+    }
+
+    private static func untilActive() async {
+        while !UIApplication.shared.connectedScenes.contains(where: { $0.activationState == .foregroundActive }) {
+            do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
         }
     }
 

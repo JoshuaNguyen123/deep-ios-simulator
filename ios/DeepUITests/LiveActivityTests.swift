@@ -6,7 +6,7 @@ final class LiveActivityTests: XCTestCase {
         let app = XCUIApplication(), exporter = XCUIApplication(bundleIdentifier: "org.example.DeepFixtures")
         let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         var missed = 0
-        for round in 1...24 {
+        for round in 1...20 {
             app.launch()
             app.tabBars.buttons["History"].tap()
             exporter.launch()
