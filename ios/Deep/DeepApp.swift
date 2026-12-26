@@ -18,7 +18,16 @@ final class JournalStore: ObservableObject {
     @Published private(set) var damagedFile: Data?
     @Published private(set) var needsUpdate = false
     @Published private(set) var importing = false
-    @Published var message: String?
+    @Published var message: String? {
+        didSet {
+            PasteTrace.note("message \(message == nil ? "cleared" : "set")")
+            if message != nil {
+                Task { @MainActor in
+                    for wait in [0.5, 1.0, 3.0] { try? await Task.sleep(for: .seconds(wait)); PasteTrace.note("after \(wait)s message=\(message != nil)") }
+                }
+            }
+        }
+    }
     /// Siri, Shortcuts or a control started or finished a session.
     @Published var sessionRequested = false
     private var pendingBackups: [DesktopBackupInput] = []

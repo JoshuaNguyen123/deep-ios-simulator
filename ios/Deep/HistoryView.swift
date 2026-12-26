@@ -1,3 +1,4 @@
+import OSLog
 import Charts
 import SwiftUI
 import UniformTypeIdentifiers
@@ -632,14 +633,31 @@ private struct WeekHistorySummary: View {
 
 /// Backups copied in another app. iOS asks before Deep reads them, and only
 /// after the person chooses Paste backup.
+@MainActor enum PasteTrace {
+    static func note(_ text: String) {
+        let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene
+        var top = scene?.keyWindow?.rootViewController
+        var chain = ""
+        while let next = top?.presentedViewController {
+            chain += " > " + String(describing: type(of: next)) + (next.isBeingDismissed ? "(leaving)" : "")
+            top = next
+        }
+        Logger(subsystem: "Deep", category: "Paste").notice("PASTE \(text, privacy: .public) scene=\(scene?.activationState.rawValue ?? -9) presented=\(chain, privacy: .public)")
+    }
+}
+
 private enum CopiedBackups {
     private static let types: [UTType] = [.json, .utf8PlainText]
 
     @MainActor static func read() async -> [DesktopBackupInput] {
         var inputs: [DesktopBackupInput] = []
-        for provider in UIPasteboard.general.itemProviders {
+        PasteTrace.note("read start")
+        let providers = UIPasteboard.general.itemProviders
+        PasteTrace.note("providers \(providers.count)")
+        for provider in providers {
             guard let type = types.map(\.identifier).first(where: provider.hasItemConformingToTypeIdentifier),
-                  let data = await load(provider, as: type) else { continue }
+                  let data = await load(provider, as: type) else { PasteTrace.note("no data"); continue }
+            PasteTrace.note("loaded \(data.count)")
             inputs.append(DesktopBackupInput(name: "Pasted backup \(inputs.count + 1)") { data })
         }
         return inputs
