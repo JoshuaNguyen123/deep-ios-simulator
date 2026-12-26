@@ -64,7 +64,9 @@ enum FocusUpkeep {
             syncBlocking()
         }
         #endif
-        // iOS can suspend Deep as soon as this returns.
+        // iOS can suspend Deep as soon as this returns, so don't leave the
+        // automatic backup waiting for more changes.
+        store.backups.flush()
         await syncSignals(foreground: false)?.value
         return reply
     }
