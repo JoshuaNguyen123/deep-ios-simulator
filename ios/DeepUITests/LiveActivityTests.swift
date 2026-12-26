@@ -27,8 +27,15 @@ final class LiveActivityTests: XCTestCase {
         photograph("Live Activity running")
         pause.tap()
         XCTAssertTrue(system.buttons["Resume"].waitForExistence(timeout: 20), system.debugDescription)
-        system.buttons["Add 5 minutes"].tap()
+        // A tap while the card is still animating to its paused layout is lost.
+        Thread.sleep(forTimeInterval: 3)
         photograph("Live Activity paused")
+        system.buttons["Add 5 minutes"].tap()
+        // Wait for the card itself. Opening Deep right after the tap can cancel it.
+        let longer = system.descendants(matching: .any)
+            .matching(NSPredicate(format: "label MATCHES %@", "(?s).*\\b2[6-9]:[0-5][0-9].*")).firstMatch
+        XCTAssertTrue(longer.waitForExistence(timeout: 20), system.debugDescription)
+        photograph("Live Activity extended")
 
         app.activate()
         let resume = app.buttons["Resume"]
