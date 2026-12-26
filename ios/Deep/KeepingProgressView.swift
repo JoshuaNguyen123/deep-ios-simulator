@@ -312,14 +312,14 @@ private struct BackupSettings: View {
                 }
             }
 
-            #if DEEP_PERSONAL && !DEEP_STORE
+            #if DEEP_PERSONAL
             UpdateSection()
             #endif
         }
     }
 }
 
-#if DEEP_PERSONAL && !DEEP_STORE
+#if DEEP_PERSONAL
 /// Asks GitHub for the newest Deep Personal build, and only when the user
 /// taps Check for updates. Nothing is downloaded or installed here: iOS
 /// doesn't let a sideloaded app replace itself, so the new build goes in

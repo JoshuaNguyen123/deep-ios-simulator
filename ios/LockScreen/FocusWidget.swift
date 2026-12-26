@@ -1,4 +1,5 @@
 import ActivityKit
+import AppIntents
 import SwiftUI
 import WidgetKit
 
@@ -26,6 +27,60 @@ struct DeepWidgets: WidgetBundle {
         PickupHomeWidget()
         FocusTimerWidget()
         FocusWidget()
+        #if compiler(>=6.0)
+        if #available(iOS 18.0, *) { StartFocusControl() }
+        #endif
+    }
+}
+
+#if compiler(>=6.0)
+/// Control Center, the Lock Screen's corner buttons and the Action button.
+@available(iOS 18.0, *)
+struct StartFocusControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: "deep.start-focus") {
+            ControlWidgetButton(action: StartFocusIntent()) {
+                Label("Start Focus", systemImage: "sun.horizon.fill")
+            }
+        }
+        .displayName("Start Focus")
+        .description("Start your next task in Deep.")
+    }
+}
+#endif
+
+/// Pause, resume and extend without opening Deep. iOS unlocks the iPhone first.
+private struct ActivityActions: View {
+    let state: FocusActivity.ContentState
+
+    // Matches ActiveFocus.canExtend: a session can last up to 12 hours.
+    private var canExtend: Bool { (state.targetSeconds ?? state.seconds) <= 12 * 3600 - 300 }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            if state.deadline == nil {
+                Button(intent: ResumeFocusIntent()) { label("Resume", symbol: "play.fill") }
+                    .foregroundStyle(FocusDisplay.sky)
+                    .background(FocusDisplay.sun, in: Capsule())
+            } else {
+                Button(intent: PauseFocusIntent()) { label("Pause", symbol: "pause.fill") }
+                    .background(.white.opacity(0.18), in: Capsule())
+            }
+            if canExtend {
+                Button(intent: ExtendFocusIntent()) { label("5 min", symbol: "plus") }
+                    .background(.white.opacity(0.18), in: Capsule())
+                    .accessibilityLabel("Add 5 minutes")
+            }
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.white)
+    }
+
+    private func label(_ title: LocalizedStringKey, symbol: String) -> some View {
+        Label(title, systemImage: symbol)
+            .font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.75)
+            .frame(maxWidth: .infinity, minHeight: 36)
+            .contentShape(Capsule())
     }
 }
 
@@ -42,15 +97,17 @@ struct FocusWidget: Widget {
     private var activity: some WidgetConfiguration {
         ActivityConfiguration(for: FocusActivity.self) { context in
             let state = displayState(context)
+            // At the bell the next step is Review, which opens Deep.
+            let actions = context.isStale ? nil : AnyView(ActivityActions(state: context.state))
             Group {
                 #if compiler(>=6.0)
                 if #available(iOS 18.0, *) {
-                    AdaptiveActivity(state: state)
+                    AdaptiveActivity(state: state, actions: actions)
                 } else {
-                    PhoneActivity(state: state)
+                    PhoneActivity(state: state, actions: actions)
                 }
                 #else
-                PhoneActivity(state: state)
+                PhoneActivity(state: state, actions: actions)
                 #endif
             }
             .widgetURL(FocusActivity.openFocus)
@@ -65,6 +122,9 @@ struct FocusWidget: Widget {
                 DynamicIslandExpandedRegion(.trailing) {
                     ActivityTime(state: context.state, stale: context.isStale)
                         .monospacedDigit().lineLimit(1).minimumScaleFactor(0.65)
+                }
+                DynamicIslandExpandedRegion(.bottom) {
+                    if !context.isStale { ActivityActions(state: context.state).padding(.top, 6) }
                 }
             } compactLeading: {
                 Image(systemName: icon).accessibilityLabel(Text(status))
@@ -95,13 +155,14 @@ struct FocusWidget: Widget {
 private struct AdaptiveActivity: View {
     @Environment(\.activityFamily) private var family
     let state: PickupWidgetState
+    let actions: AnyView?
 
     var body: some View {
         if family == .small {
             // Displayed by watchOS in the paired Apple Watch's Smart Stack.
             FocusDisplay(state: state, layout: .compact)
         } else {
-            PhoneActivity(state: state)
+            PhoneActivity(state: state, actions: actions)
         }
     }
 }
@@ -110,10 +171,17 @@ private struct AdaptiveActivity: View {
 
 private struct PhoneActivity: View {
     @Environment(\.isActivityFullscreen) private var fullScreen
+    @Environment(\.dynamicTypeSize) private var typeSize
     let state: PickupWidgetState
+    let actions: AnyView?
+
+    // StandBy is for glancing. The largest text sizes need the whole height,
+    // which iOS caps at 160 points.
+    private var showsActions: Bool { !fullScreen && !typeSize.isAccessibilitySize }
 
     var body: some View {
-        FocusDisplay(state: state, layout: fullScreen ? .fullScreen : .lockScreen)
+        FocusDisplay(state: state, layout: fullScreen ? .fullScreen : .lockScreen,
+                     actions: showsActions ? actions : nil)
             .activityBackgroundTint(FocusDisplay.sky)
             .activitySystemActionForegroundColor(.white)
     }

@@ -7,6 +7,8 @@ import UIKit
 
 @MainActor
 final class AppBlocking: ObservableObject {
+    static let shared = AppBlocking()
+
     @Published private(set) var selection: FamilyActivitySelection
     @Published private(set) var enabled: Bool
     @Published private(set) var tracking: Bool

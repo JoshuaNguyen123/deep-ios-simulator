@@ -5,6 +5,7 @@ import Foundation
 import UserNotifications
 
 enum FocusCompletionAlert {
+    static let enabledKey = "deep.focusAlerts"
     static let identifier = "deep.current-focus"
     static let testIdentifier = "deep.test-notification"
     static let sessionKey = "focusSession"
@@ -26,6 +27,7 @@ enum PickupAlert {
 
 @MainActor
 final class SessionSignals {
+    static let shared = SessionSignals()
     private var pending: Task<Void, Never>?
     private var pickupWork: Task<Void, Never>?
     private var reportedFailure: String?
@@ -131,12 +133,13 @@ final class SessionSignals {
         }
     }
 
+    @discardableResult
     func sync(_ focus: ActiveFocus?, alertsEnabled: Bool, foreground: Bool,
-              reportFailure: @escaping @MainActor (String) -> Void) {
+              reportFailure: @escaping @MainActor (String) -> Void) -> Task<Void, Never> {
         // Ending the previous activity and adding the new alert are asynchronous.
         // Apply transitions in order, even when Pause and Resume are tapped together.
         let previous = pending
-        pending = Task {
+        let work = Task {
             await previous?.value
             let center = UNUserNotificationCenter.current()
             let plan = CompletionAlertPlan(focus, enabled: alertsEnabled, now: Date())
@@ -169,5 +172,7 @@ final class SessionSignals {
             }
             #endif
         }
+        pending = work
+        return work
     }
 }

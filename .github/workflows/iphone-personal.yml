@@ -57,6 +57,7 @@ jobs:
           xcrun lipo "$app/Deep" -verify_arch arm64
           test ! -e "$app/embedded.mobileprovision"
           test ! -e "$app/PlugIns"
+          grep -q StartFocusIntent "$app/Metadata.appintents/extract.actionsdata"
           ditto -c -k --norsrc --keepParent Payload Deep-Personal.ipa
           unzip -tq Deep-Personal.ipa
           # The release's SideStore source is written from this .ipa; check it reads.

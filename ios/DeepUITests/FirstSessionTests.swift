@@ -207,8 +207,8 @@ final class FirstSessionTests: XCTestCase {
             let status = action == "Copy starter text" ? "Copied text" : "Copied 2 documents"
             XCTAssertTrue(exporter.staticTexts[status].waitForExistence(timeout: 8), exporter.debugDescription)
             app.activate()
-            let button = app.buttons.matching(NSPredicate(format: "identifier == %@ OR label CONTAINS[c] %@",
-                                                           "history.paste", "Paste")).firstMatch
+            app.buttons["Import Deep backup"].tap()
+            let button = app.buttons["Paste backup"]
             let enabled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
                 button.exists && button.isHittable && button.isEnabled
             }, object: nil)
@@ -265,6 +265,9 @@ final class FirstSessionTests: XCTestCase {
 
         func choose(_ first: String, both: Bool = false, receipt: String) {
             app.buttons["Import Deep backup"].tap()
+            let files = app.buttons["Choose files"]
+            XCTAssertTrue(files.waitForExistence(timeout: 8), app.debugDescription)
+            files.tap()
             let picker = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"]
             XCTAssertTrue(picker.waitForExistence(timeout: 40))
             func cell(_ name: String) -> XCUIElement {

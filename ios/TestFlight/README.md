@@ -2,7 +2,7 @@
 
 TestFlight lets testers install Deep from a link, with no computer, Developer Mode or weekly refresh. It needs the Apple Developer Program (99 USD a year). Everything below happens in a web browser, so a Windows PC is enough. GitHub Actions builds, signs and uploads Deep (`.github/workflows/testflight.yml`), so no Mac is needed.
 
-The TestFlight build is the same single app as Deep Personal, named **Deep**. It leaves out the sideloading screens (checking GitHub for builds, the SideStore link, the seven-day renewal warning). Widgets, Live Activities and Screen Time blocking aren't in it yet: they need App Groups, extensions and, for blocking, a separate entitlement request to Apple.
+The TestFlight build is named **Deep**. It has the Live Activity, the Dynamic Island, the widgets, the Control Center button and Siri shortcuts, and leaves out Deep Personal's sideloading screens (checking GitHub for builds, the SideStore link, the seven-day renewal warning). Screen Time blocking isn't in it yet: Apple has to approve [Family Controls](https://developer.apple.com/documentation/familycontrols/requesting-the-family-controls-entitlement) for the app first.
 
 Until the steps below are done, the workflow only checks that this build compiles.
 
@@ -10,11 +10,14 @@ Until the steps below are done, the workflow only checks that this build compile
 
 1. **Enroll.** At https://developer.apple.com/programs/enroll/ sign in with your Apple Account. It needs two-factor authentication. Enroll as an individual using your legal name, which App Store and TestFlight show as the developer. Pay, then wait for Apple's confirmation email.
 2. **Note your Team ID.** At https://developer.apple.com/account, open **Membership details** and copy the **Team ID** (10 characters).
-3. **Register the app's ID.** Open **Certificates, Identifiers & Profiles → Identifiers → +**, then **App IDs → App**. Enter the description "Deep" and the explicit Bundle ID `dev.deepfocus.app`, or your own if that one is taken. Leave capabilities as they are, then Register.
+3. **Register the app's IDs.** Open **Certificates, Identifiers & Profiles → Identifiers**. If `dev.deepfocus.app` is taken, use your own ID in its place in all three steps.
+   - **+ → App Groups:** description "Deep", identifier `group.dev.deepfocus.app`. Deep and its widgets share the timer through this group.
+   - **+ → App IDs → App:** description "Deep", explicit Bundle ID `dev.deepfocus.app`. Tick **App Groups**, then Register. Open the new ID, choose **Configure** next to App Groups, tick the group and save.
+   - **+ → App IDs → App** again: description "Deep widgets", explicit Bundle ID `dev.deepfocus.app.LockScreen`, with the same App Group.
 4. **Create the app.** At https://appstoreconnect.apple.com open **Apps → + → New App**:
    - Platform: iOS.
    - Name: Deep. If the name is taken, try something like "Deep: Focus Journal". The name on your Home Screen stays "Deep".
-   - Bundle ID: the one from step 3.
+   - Bundle ID: `dev.deepfocus.app` from step 3, not the widgets one.
    - SKU: anything, such as `deep`.
 5. **Create an API key for GitHub.** In App Store Connect open **Users and Access → Integrations → App Store Connect API → Team Keys → +**.
    - Name it "GitHub Actions" with **Admin** access. Admin lets it create the signing certificate and profile itself.

@@ -7,7 +7,7 @@ struct TodayView: View {
     @EnvironmentObject private var planning: ApplePlanning
     @Environment(\.scenePhase) private var scenePhase
     @Binding var tab: AppTab
-    #if !DEEP_PERSONAL
+    #if !DEEP_NO_SCREEN_TIME
     @State private var configuringBlocking = false
     #endif
     @State private var adding = false
@@ -214,7 +214,7 @@ struct TodayView: View {
                             .accessibilityIdentifier("today.appearance")
                     }
                     ToolbarItemGroup(placement: .topBarTrailing) {
-                        #if !DEEP_PERSONAL
+                        #if !DEEP_NO_SCREEN_TIME
                         Button { configuringBlocking = true } label: { Label("App blocking", systemImage: "shield") }
                         #endif
                         Button { adding = true } label: {
@@ -264,7 +264,7 @@ struct TodayView: View {
                 if scenePhase == .active { reloadCalendar() }
             }
             .sheet(isPresented: $customizing) { AppearanceSheet(store: appearance) }
-            #if !DEEP_PERSONAL
+            #if !DEEP_NO_SCREEN_TIME
             .sheet(isPresented: $configuringBlocking) { BlockingSettings() }
             #endif
             .sheet(isPresented: $adding) {

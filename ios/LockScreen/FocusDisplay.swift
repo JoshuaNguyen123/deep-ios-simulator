@@ -13,6 +13,9 @@ struct FocusDisplay: View {
     // Only a Home Screen tile can ask for a title. A redacted, backgroundless
     // or compact presentation must not reuse a Home Screen title.
     var allowsHomeTitle = false
+    // Buttons for the Lock Screen. This file is also compiled into the test
+    // bundle, which has no intents, so the widget extension passes them in.
+    var actions: AnyView? = nil
     @Environment(\.redactionReasons) private var redaction
 
     static let sky = Color(red: 0.105, green: 0.108, blue: 0.10)
@@ -109,7 +112,7 @@ struct FocusDisplay: View {
         } else {
             switch state {
             case let .running(_, deadline, _): Text("Ends \(deadline, style: .time)")
-            case .paused: Text("Open Deep to resume")
+            case .paused: Text(actions == nil ? "Open Deep to resume" : "Ready when you are")
             case .review: Text("Session complete")
             case .ready, .empty: Text("Open Deep to focus")
             }
@@ -144,25 +147,28 @@ struct FocusDisplay: View {
             .accessibilityElement(children: .combine)
         case .lockScreen, .fullScreen:
             let full = layout == .fullScreen
-            VStack(alignment: .leading, spacing: 9) {
-                HStack(alignment: .center, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        heading
-                        title.font(.headline)
-                            .lineLimit(2).minimumScaleFactor(0.8)
+            VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 9) {
+                    HStack(alignment: .center, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            heading
+                            title.font(.headline)
+                                .lineLimit(actions == nil ? 2 : 1).minimumScaleFactor(0.8)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        readout.font(.system(size: full ? 46 : 38, weight: .medium, design: .rounded))
+                            .monospacedDigit().lineLimit(1).minimumScaleFactor(0.42)
+                            .multilineTextAlignment(.trailing)
+                            .frame(maxWidth: full ? 160 : 135, alignment: .trailing)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    readout.font(.system(size: full ? 46 : 38, weight: .medium, design: .rounded))
-                        .monospacedDigit().lineLimit(1).minimumScaleFactor(0.42)
-                        .multilineTextAlignment(.trailing)
-                        .frame(maxWidth: full ? 160 : 135, alignment: .trailing)
+                    progress
                 }
-                progress
+                .accessibilityElement(children: .combine)
+                actions
             }
             .foregroundStyle(.white)
-            .padding(.horizontal, 18).padding(.vertical, 16)
+            .padding(.horizontal, 18).padding(.vertical, actions == nil ? 16 : 13)
             .background { DisplayRidge() }
-            .accessibilityElement(children: .combine)
         }
     }
 }

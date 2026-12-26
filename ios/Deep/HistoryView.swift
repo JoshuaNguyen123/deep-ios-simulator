@@ -108,10 +108,13 @@ struct HistoryView: View {
                     if store.importing {
                         ProgressView().accessibilityLabel("Importing desktop backup")
                     } else {
-                        PasteBackups()
-                        Button { choosingFile = true } label: { Image(systemName: "square.and.arrow.down") }
-                            .accessibilityLabel("Import Deep backup")
-                            .accessibilityHint("Choose desktop JSON backups in Files. Existing journal edits are kept.")
+                        Menu {
+                            Button("Choose files", systemImage: "folder") { choosingFile = true }
+                            Button("Paste backup", systemImage: "doc.on.clipboard", action: pasteBackups)
+                        } label: {
+                            Label("Import Deep backup", systemImage: "square.and.arrow.down")
+                        }
+                        .accessibilityHint("Adds desktop JSON backups. Existing journal edits are kept.")
                     }
                 }
             }
@@ -124,6 +127,14 @@ struct HistoryView: View {
                 // onDismiss callback can still see the pre-presentation state.
                 Task { await store.importBackups(inputs) }
             }
+        }
+    }
+
+    private func pasteBackups() {
+        Task {
+            let inputs = await CopiedBackups.read()
+            if inputs.isEmpty { store.message = "There’s no Deep backup to paste. Copy an exported backup, then try again." }
+            else { await store.importBackups(inputs) }
         }
     }
 
@@ -152,7 +163,8 @@ struct HistoryView: View {
                         ending: timeline.date, calendar: calendar, entriesByDay: history.byDay)) { showingInsights = true }
                 }
                 .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 0, trailing: 4))
+                // iOS rounds this clear row too. Keep the first weekday out of its corner.
+                .listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 12, trailing: 4))
             }
         }
         ForEach(history.dates, id: \.self) { day in
@@ -618,30 +630,25 @@ private struct WeekHistorySummary: View {
     }
 }
 
-private struct PastedBackup: Transferable {
-    let data: Data
+/// Backups copied in another app. iOS asks before Deep reads them, and only
+/// after the person chooses Paste backup.
+private enum CopiedBackups {
+    private static let types: [UTType] = [.json, .utf8PlainText]
 
-    static var transferRepresentation: some TransferRepresentation {
-        DataRepresentation(importedContentType: .json) { PastedBackup(data: $0) }
-        DataRepresentation(importedContentType: .utf8PlainText) { PastedBackup(data: $0) }
-    }
-}
-
-private struct PasteBackups: View {
-    @EnvironmentObject private var store: JournalStore
-
-    var body: some View {
-        // iOS handles consent and finishes loading the selected representations
-        // before anything enters the journal's import queue.
-        PasteButton(payloadType: PastedBackup.self) { backups in
-            let inputs = backups.enumerated().map { index, backup in
-                DesktopBackupInput(name: "Pasted backup \(index + 1)") { backup.data }
-            }
-            Task { await store.importBackups(inputs) }
+    @MainActor static func read() async -> [DesktopBackupInput] {
+        var inputs: [DesktopBackupInput] = []
+        for provider in UIPasteboard.general.itemProviders {
+            guard let type = types.map(\.identifier).first(where: provider.hasItemConformingToTypeIdentifier),
+                  let data = await load(provider, as: type) else { continue }
+            inputs.append(DesktopBackupInput(name: "Pasted backup \(inputs.count + 1)") { data })
         }
-        .labelStyle(.iconOnly)
-        .accessibilityHint("Imports copied JSON backups or the text of a desktop export.")
-        .accessibilityIdentifier("history.paste")
+        return inputs
+    }
+
+    private static func load(_ provider: NSItemProvider, as type: String) async -> Data? {
+        await withCheckedContinuation { done in
+            _ = provider.loadDataRepresentation(forTypeIdentifier: type) { data, _ in done.resume(returning: data) }
+        }
     }
 }
 
@@ -697,7 +704,7 @@ private struct JournalPrivacyView: View {
                     NavigationLink {
                         KeepingProgressView()
                     } label: {
-                        #if DEEP_PERSONAL && !DEEP_STORE
+                        #if DEEP_PERSONAL
                         InsightActionLabel("Backup, renewal and updates", symbol: "externaldrive.badge.icloud")
                         #else
                         InsightActionLabel("Automatic backup", symbol: "externaldrive.badge.icloud")
@@ -731,8 +738,10 @@ private struct JournalPrivacyView: View {
                 }
                 Section("Optional connections") {
                     Text("Calendar shows upcoming events in Plan. Events you save in Apple’s editor can share your task title with the chosen calendar’s account and viewers. Reminders can sync task titles, dates, completion and a link to the task with a list you choose. That list’s account and anyone it’s shared with may see those changes.")
-                    #if !DEEP_PERSONAL
+                    #if !DEEP_NO_SCREEN_TIME
                     Text("Screen Time can restrict chosen apps during focus and record time away. Deep stores the selection on this device. You can stop blocking or clear the selection in App blocking.")
+                    #endif
+                    #if !DEEP_PERSONAL
                     Text("Notifications give generic reminders. Live Activities can show timer status on the Lock Screen and paired Apple Watch. Manage permissions in iOS Settings.")
                     #else
                     Text("Notifications give generic reminders. Manage permissions in iOS Settings.")
@@ -800,7 +809,7 @@ private struct JournalPrivacyView: View {
         NotificationCenter.default.post(name: .deepJournalErased, object: nil)
         do {
             try DraftRecovery.erase()
-            #if !DEEP_PERSONAL
+            #if !DEEP_NO_SCREEN_TIME
             try FocusShieldStore.ledger().stop(keeping: nil)
             #endif
             isPresented = false

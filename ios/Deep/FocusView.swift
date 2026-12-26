@@ -14,7 +14,7 @@ private func timerPreference(_ key: String) -> String {
 
 struct FocusView: View {
     @EnvironmentObject private var store: JournalStore
-    #if !DEEP_PERSONAL
+    #if !DEEP_NO_SCREEN_TIME
     @EnvironmentObject private var blocking: AppBlocking
     #endif
     @Binding var tab: AppTab
@@ -53,7 +53,7 @@ struct FocusView: View {
                                 if end != nil { elapsedFocus = focus }
                             }
                         }
-                        #if !DEEP_PERSONAL
+                        #if !DEEP_NO_SCREEN_TIME
                         .safeAreaInset(edge: .bottom) {
                             if blocking.checkingAccess {
                                 ProgressView("Checking Screen Time").font(.footnote)
@@ -105,7 +105,7 @@ struct FocusView: View {
                                         Button("Switch task", systemImage: "arrow.left.arrow.right") { sheet = .switchTask }
                                     }
                                     Divider()
-                                    #if !DEEP_PERSONAL
+                                    #if !DEEP_NO_SCREEN_TIME
                                     Button("App blocking", systemImage: "shield") { sheet = .blocking }
                                     #endif
                                     Toggle("Mountain view", isOn: $showHorizon)
@@ -123,7 +123,7 @@ struct FocusView: View {
                         Label("Ready to focus", systemImage: "timer")
                     } actions: { Button("Choose a task") { tab = .today } }
                     .navigationTitle("Focus")
-                    #if !DEEP_PERSONAL
+                    #if !DEEP_NO_SCREEN_TIME
                     .toolbar {
                         ToolbarItem(placement: .topBarTrailing) {
                             Button { sheet = .blocking } label: { Label("App blocking", systemImage: "shield") }
@@ -145,7 +145,7 @@ struct FocusView: View {
             }
             .sheet(item: $sheet) { destination in
                 switch destination {
-                #if !DEEP_PERSONAL
+                #if !DEEP_NO_SCREEN_TIME
                 case .blocking:
                     BlockingSettings()
                 #endif
@@ -167,7 +167,7 @@ struct FocusView: View {
 
 private enum SessionSheet: String, Identifiable {
     case switchTask, details, jot
-    #if !DEEP_PERSONAL
+    #if !DEEP_NO_SCREEN_TIME
     case blocking
     #endif
     var id: Self { self }
@@ -180,7 +180,7 @@ private struct SessionTimer: View {
     let date: Date
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.verticalSizeClass) private var verticalSize
-    #if !DEEP_PERSONAL
+    #if !DEEP_NO_SCREEN_TIME
     @EnvironmentObject private var blocking: AppBlocking
     #endif
     let showClockFace: Bool
@@ -200,7 +200,7 @@ private struct SessionTimer: View {
         let progress = focus.completedFraction(at: date)
         let wide = verticalSize == .compact
         let scenery = showHorizon && !wide
-        #if !DEEP_PERSONAL
+        #if !DEEP_NO_SCREEN_TIME
         let hasFooter = blocking.reading?.segment != nil || blocking.checkingAccess || blocking.problem != nil || blocking.armedFocus == focus
         #else
         let hasFooter = false
@@ -736,7 +736,7 @@ private struct SwitchTaskView: View {
 
 private struct ReviewSession: View {
     @Environment(\.deepTheme) private var theme
-    #if !DEEP_PERSONAL
+    #if !DEEP_NO_SCREEN_TIME
     @EnvironmentObject private var blocking: AppBlocking
     #endif
     @EnvironmentObject private var store: JournalStore
@@ -791,12 +791,14 @@ private struct ReviewSession: View {
         return Form {
             Section {
                 achievement
-                #if !DEEP_PERSONAL
-                if let minutes = blocking.minutes(for: focus.id) {
-                    LabeledContent("Off-task time", value: offTaskLabel(minutes))
-                }
-                #endif
-                if focus.canExtend {
+            }
+            #if !DEEP_NO_SCREEN_TIME
+            if let minutes = blocking.minutes(for: focus.id) {
+                Section { LabeledContent("Off-task time", value: offTaskLabel(minutes)) }
+            }
+            #endif
+            if focus.canExtend {
+                Section {
                     Button("Keep going for 5 minutes") {
                         store.change { journal in
                             if journal.active == focus { journal.active?.extendFiveMinutes(at: .now) }

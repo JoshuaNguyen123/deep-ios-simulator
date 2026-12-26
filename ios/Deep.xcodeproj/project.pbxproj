@@ -196,6 +196,14 @@
 			isa = PBXBuildFile;
 			fileRef = C846AB355432472A8793D455;
 		};
+		A1978ACA10F21DA270B71887 /* FocusCommand.swift in Deep */ = { isa = PBXBuildFile; fileRef = D1B4629AFAD41A24F4A5E79C /* FocusCommand.swift */; };
+		64A2767E6B6F6B44D17649E8 /* FocusCommand.swift in widget */ = { isa = PBXBuildFile; fileRef = D1B4629AFAD41A24F4A5E79C /* FocusCommand.swift */; };
+		5F8EFB33C6BD142E5C48D30A /* JournalCommands.swift in Deep */ = { isa = PBXBuildFile; fileRef = 8F83659C04C3AA51A3D98083 /* JournalCommands.swift */; };
+		8F1D323905AF748464E59217 /* FocusIntents.swift in Deep */ = { isa = PBXBuildFile; fileRef = 2A5B7B5046E4DDBAB1B6BF2E /* FocusIntents.swift */; };
+		93F622AE213FAED8EA65DD4F /* FocusIntents.swift in widget */ = { isa = PBXBuildFile; fileRef = 2A5B7B5046E4DDBAB1B6BF2E /* FocusIntents.swift */; };
+		239D91A3B36D55EE549234E2 /* DeepShortcuts.swift in Deep */ = { isa = PBXBuildFile; fileRef = 125EE135606D6E49253B76C2 /* DeepShortcuts.swift */; };
+		DA7E3CE8F33F3E574C77C837 /* FocusUpkeep.swift in Deep */ = { isa = PBXBuildFile; fileRef = 6E82DE736DBC8985B3607926 /* FocusUpkeep.swift */; };
+		914447F9ED45A679914FF6AC /* LiveActivityTests.swift in tests */ = { isa = PBXBuildFile; fileRef = D50E8640CEE035240573E938 /* LiveActivityTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -471,6 +479,12 @@
 			path = DeepMonitorTests.xctest;
 			sourceTree = BUILT_PRODUCTS_DIR;
 		};
+		D1B4629AFAD41A24F4A5E79C /* FocusCommand.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusCommand.swift; sourceTree = "<group>"; };
+		8F83659C04C3AA51A3D98083 /* JournalCommands.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JournalCommands.swift; sourceTree = "<group>"; };
+		2A5B7B5046E4DDBAB1B6BF2E /* FocusIntents.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusIntents.swift; sourceTree = "<group>"; };
+		125EE135606D6E49253B76C2 /* DeepShortcuts.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeepShortcuts.swift; sourceTree = "<group>"; };
+		6E82DE736DBC8985B3607926 /* FocusUpkeep.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusUpkeep.swift; sourceTree = "<group>"; };
+		D50E8640CEE035240573E938 /* LiveActivityTests.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveActivityTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -523,6 +537,8 @@
 				44AA38135F074938ACD15E6B,
 				3FB7CF9CD4BA38B0A030B771,
 				13F9F5BD4007DD59C96B7256,
+				125EE135606D6E49253B76C2 /* DeepShortcuts.swift */,
+				6E82DE736DBC8985B3607926 /* FocusUpkeep.swift */,
 			);
 			sourceTree = "<group>";
 			path = Deep;
@@ -533,6 +549,7 @@
 				733AA03FDD44BF8E5018A0A8,
 				26E5E6F9696C2DE4929162D3,
 				81A8F18F741B46C5AD51D298,
+				2A5B7B5046E4DDBAB1B6BF2E /* FocusIntents.swift */,
 			);
 			sourceTree = "<group>";
 			path = Shared;
@@ -556,6 +573,8 @@
 				E760D98BD54601D1A3775500,
 				89ADE438C5BC9C90129AE555,
 				C846AB355432472A8793D455,
+				D1B4629AFAD41A24F4A5E79C /* FocusCommand.swift */,
+				8F83659C04C3AA51A3D98083 /* JournalCommands.swift */,
 			);
 			sourceTree = "<group>";
 			path = Core;
@@ -597,6 +616,7 @@
 				74F4A0CDFB11F9E282CE6A1A,
 				C7D4AACAAD724A47A79A457B,
 				3E48D164B24349FDB7EC8080,
+				D50E8640CEE035240573E938 /* LiveActivityTests.swift */,
 			);
 			sourceTree = "<group>";
 			path = DeepUITests;
@@ -834,6 +854,11 @@
 				622E51ACC05077AAB519824A,
 				4529E2C978154C085764E8DA,
 				ADDBC291516A43F3B0D88AA9,
+				A1978ACA10F21DA270B71887 /* FocusCommand.swift in Deep */,
+				5F8EFB33C6BD142E5C48D30A /* JournalCommands.swift in Deep */,
+				8F1D323905AF748464E59217 /* FocusIntents.swift in Deep */,
+				239D91A3B36D55EE549234E2 /* DeepShortcuts.swift in Deep */,
+				DA7E3CE8F33F3E574C77C837 /* FocusUpkeep.swift in Deep */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -845,6 +870,8 @@
 				9FC38E24E30485969EED5524,
 				651EB0932EB74BCEBCE27A61,
 				2E4BD2F1A09D45C4853FBAFA,
+				64A2767E6B6F6B44D17649E8 /* FocusCommand.swift in widget */,
+				93F622AE213FAED8EA65DD4F /* FocusIntents.swift in widget */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -872,6 +899,7 @@
 				1EC0048D86431258649F25E8,
 				F1C3C6C082F8498798AC77F1,
 				335EE5CD22E54DFCA37E1AAA,
+				914447F9ED45A679914FF6AC /* LiveActivityTests.swift in tests */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
