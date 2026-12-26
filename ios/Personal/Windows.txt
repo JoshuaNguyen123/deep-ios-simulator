@@ -44,7 +44,20 @@ Deep with Sideloadly and the same Apple Account. That also renews it for
 another seven days. Your journal stays. Back up
 important data first via History > Data & privacy > Export my data. Do not
 delete the app to renew. Website data does not transfer automatically.
-This build omits Screen Time blocking, widgets and Live Activities.
+This build omits Screen Time blocking and Home Screen widgets.
+
+Your session on the Lock Screen (Live Activity)
+Start a session in Deep and lock the phone. The countdown appears with
+Pause and +5 min buttons, and in the Dynamic Island on iPhones that have
+one. Tap Allow if iOS asks about Live Activities. If it doesn't appear,
+check Settings > Deep Personal > Live Activities.
+On iOS 18 or newer you can also add Deep's Start Focus button to Control
+Center.
+Both live in a small extension inside the app. In Sideloadly, leave the
+option to remove app extensions or PlugIns off. If SideStore asks about
+app extensions, keep them. If one was removed, the rest of Deep still
+works: install the .ipa again over it to bring them back. The extension
+uses one more App ID. A free account can register ten in seven days.
 
 Updating and renewing from the iPhone with SideStore (optional)
 SideStore is a free, third-party app that installs and refreshes apps on

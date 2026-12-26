@@ -1,7 +1,5 @@
-#if !DEEP_PERSONAL
 import ActivityKit
 import OSLog
-#endif
 import Foundation
 import UserNotifications
 
@@ -137,13 +135,11 @@ final class SessionSignals {
     @discardableResult
     func sync(_ focus: ActiveFocus?, alertsEnabled: Bool, foreground: Bool,
               reportFailure: @escaping @MainActor (String) -> Void) -> Task<Void, Never> {
-        #if !DEEP_PERSONAL
         // iOS starts a Live Activity only while Deep is on screen. Ask before
         // the queued work below, so locking the iPhone right away can't miss it.
         let open = focus.flatMap { $0.endDate(at: .now) == nil ? $0 : nil }
         wantedSession = open?.id
         if foreground, let open { requestActivity(for: open, at: .now) }
-        #endif
         // Ending the previous activity and adding the new alert are asynchronous.
         // Apply transitions in order, even when Pause and Resume are tapped together.
         let previous = pending
@@ -158,7 +154,6 @@ final class SessionSignals {
                 center.removeDeliveredNotifications(withIdentifiers: [FocusCompletionAlert.identifier])
             }
 
-            #if !DEEP_PERSONAL
             let activities = Activity<FocusActivity>.activities
             for activity in activities {
                 let id = activity.attributes.sessionID
@@ -170,13 +165,11 @@ final class SessionSignals {
                   let activity = activities.first(where: { $0.attributes.sessionID == current.id && $0.attributes.title == nil })
             else { return }
             await activity.update(Self.content(for: current, at: now))
-            #endif
         }
         pending = work
         return work
     }
 
-    #if !DEEP_PERSONAL
     private var wantedSession: String?
 
     private static func content(for focus: ActiveFocus, at now: Date) -> ActivityContent<FocusActivity.ContentState> {
@@ -200,5 +193,4 @@ final class SessionSignals {
                 .error("Could not start: \(error.localizedDescription, privacy: .public)")
         }
     }
-    #endif
 }

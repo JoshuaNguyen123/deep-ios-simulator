@@ -24,8 +24,11 @@ private struct ActivityTime: View {
 @main
 struct DeepWidgets: WidgetBundle {
     var body: some Widget {
+        // These read a snapshot from an App Group, which Deep Personal doesn't have.
+        #if !DEEP_PERSONAL
         PickupHomeWidget()
         FocusTimerWidget()
+        #endif
         FocusWidget()
         #if compiler(>=6.0)
         if #available(iOS 18.0, *) { StartFocusControl() }

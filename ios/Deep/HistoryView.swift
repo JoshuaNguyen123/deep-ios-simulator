@@ -741,11 +741,7 @@ private struct JournalPrivacyView: View {
                     #if !DEEP_NO_SCREEN_TIME
                     Text("Screen Time can restrict chosen apps during focus and record time away. Deep stores the selection on this device. You can stop blocking or clear the selection in App blocking.")
                     #endif
-                    #if !DEEP_PERSONAL
                     Text("Notifications give generic reminders. Live Activities can show timer status on the Lock Screen and paired Apple Watch. Manage permissions in iOS Settings.")
-                    #else
-                    Text("Notifications give generic reminders. Manage permissions in iOS Settings.")
-                    #endif
                     Text("If you choose a background photo, Deep keeps a resized copy. Choose a built-in landscape and tap Done to remove the copy.")
                     Link(destination: URL(string: UIApplication.openSettingsURLString)!) {
                         InsightActionLabel("Open iPhone Settings", symbol: "gear")

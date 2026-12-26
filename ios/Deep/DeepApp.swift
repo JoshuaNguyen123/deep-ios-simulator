@@ -524,12 +524,12 @@ struct RootView: View {
             Task { await store.importBackups([input]) }
             return
         }
-        #if !DEEP_PERSONAL
         if url == FocusActivity.openFocus {
             linkedTask = nil
             tab = store.journal.active == nil ? .today : .focus
             return
         }
+        #if !DEEP_PERSONAL
         if let id = PickupWidgetState.entryID(in: url) {
             linkedTask = nil
             store.change { $0.continueFromWidget(entryID: id, at: .now) }
