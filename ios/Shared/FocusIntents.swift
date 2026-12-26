@@ -5,11 +5,11 @@ import Foundation
 /// runs them in the app's process, where DeepApp connects them to the journal.
 @MainActor
 enum FocusCommands {
-    static var handler: ((FocusCommand) async throws -> String)?
+    static var handler: ((FocusCommand, _ session: String?) async throws -> String)?
 
-    static func run(_ command: FocusCommand) async throws -> IntentDialog {
+    static func run(_ command: FocusCommand, session: String? = nil) async throws -> IntentDialog {
         guard let handler else { throw FocusCommandIssue.unavailable }
-        let reply = try await handler(command)
+        let reply = try await handler(command, session)
         return IntentDialog("\(reply)")
     }
 }
@@ -42,7 +42,7 @@ struct StartFocusIntent: AppIntent {
     }
 }
 
-struct PauseFocusIntent: LiveActivityIntent {
+struct PauseFocusIntent: AppIntent {
     static let title: LocalizedStringResource = "Pause Focus"
     static let description = IntentDescription("Pauses the running focus session.")
     static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
@@ -52,7 +52,7 @@ struct PauseFocusIntent: LiveActivityIntent {
     }
 }
 
-struct ResumeFocusIntent: LiveActivityIntent {
+struct ResumeFocusIntent: AppIntent {
     static let title: LocalizedStringResource = "Resume Focus"
     static let description = IntentDescription("Resumes the paused focus session.")
     static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
@@ -62,7 +62,7 @@ struct ResumeFocusIntent: LiveActivityIntent {
     }
 }
 
-struct ExtendFocusIntent: LiveActivityIntent {
+struct ExtendFocusIntent: AppIntent {
     static let title: LocalizedStringResource = "Add 5 Minutes to Focus"
     static let description = IntentDescription("Adds 5 minutes to the current focus session.")
     static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
@@ -80,5 +80,37 @@ struct FinishFocusIntent: AppIntent {
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
         .result(dialog: try await FocusCommands.run(.finish))
+    }
+}
+
+/// The Live Activity's own buttons. Each one belongs to the session it is
+/// shown for, so it stays out of Shortcuts, where only the actions above appear.
+struct ActivityButtonIntent: LiveActivityIntent {
+    enum Action: String { case pause, resume, extend }
+
+    static let title: LocalizedStringResource = "Change Focus Session"
+    static let isDiscoverable = false
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
+
+    @Parameter(title: "Action") var action: String
+    @Parameter(title: "Session") var session: String
+
+    init() {}
+
+    init(_ action: Action, session: String) {
+        self.action = action.rawValue
+        self.session = session
+    }
+
+    func perform() async throws -> some IntentResult {
+        let command: FocusCommand
+        switch Action(rawValue: action) {
+        case .pause: command = .pause
+        case .resume: command = .resume
+        case .extend: command = .extend
+        case nil: throw FocusCommandIssue.unavailable
+        }
+        _ = try await FocusCommands.run(command, session: session)
+        return .result()
     }
 }

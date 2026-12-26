@@ -51,6 +51,7 @@ struct StartFocusControl: ControlWidget {
 
 /// Pause, resume and extend without opening Deep. iOS unlocks the iPhone first.
 private struct ActivityActions: View {
+    let session: String
     let state: FocusActivity.ContentState
 
     // Matches ActiveFocus.canExtend: a session can last up to 12 hours.
@@ -59,15 +60,15 @@ private struct ActivityActions: View {
     var body: some View {
         HStack(spacing: 10) {
             if state.deadline == nil {
-                Button(intent: ResumeFocusIntent()) { label("Resume", symbol: "play.fill") }
+                Button(intent: ActivityButtonIntent(.resume, session: session)) { label("Resume", symbol: "play.fill") }
                     .foregroundStyle(FocusDisplay.sky)
                     .background(FocusDisplay.sun, in: Capsule())
             } else {
-                Button(intent: PauseFocusIntent()) { label("Pause", symbol: "pause.fill") }
+                Button(intent: ActivityButtonIntent(.pause, session: session)) { label("Pause", symbol: "pause.fill") }
                     .background(.white.opacity(0.18), in: Capsule())
             }
             if canExtend {
-                Button(intent: ExtendFocusIntent()) { label("5 min", symbol: "plus") }
+                Button(intent: ActivityButtonIntent(.extend, session: session)) { label("5 min", symbol: "plus") }
                     .background(.white.opacity(0.18), in: Capsule())
                     .accessibilityLabel("Add 5 minutes")
             }
@@ -98,7 +99,7 @@ struct FocusWidget: Widget {
         ActivityConfiguration(for: FocusActivity.self) { context in
             let state = displayState(context)
             // At the bell the next step is Review, which opens Deep.
-            let actions = context.isStale ? nil : AnyView(ActivityActions(state: context.state))
+            let actions = context.isStale ? nil : AnyView(ActivityActions(session: context.attributes.sessionID, state: context.state))
             Group {
                 #if compiler(>=6.0)
                 if #available(iOS 18.0, *) {
@@ -124,7 +125,7 @@ struct FocusWidget: Widget {
                         .monospacedDigit().lineLimit(1).minimumScaleFactor(0.65)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    if !context.isStale { ActivityActions(state: context.state).padding(.top, 6) }
+                    if !context.isStale { ActivityActions(session: context.attributes.sessionID, state: context.state).padding(.top, 6) }
                 }
             } compactLeading: {
                 Image(systemName: icon).accessibilityLabel(Text(status))

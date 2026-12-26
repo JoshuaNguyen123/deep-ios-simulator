@@ -3,9 +3,12 @@ import Foundation
 extension Journal {
     /// Applies a command from outside the app's screens and returns the reply
     /// to speak or show. A command that can't apply throws and changes nothing.
-    mutating func perform(_ command: FocusCommand, at now: Date) throws -> String {
+    /// A Live Activity button names its session, because it can still be on
+    /// screen, or already tapped, when another task takes over.
+    mutating func perform(_ command: FocusCommand, session: String? = nil, at now: Date) throws -> String {
         if case let .start(title, minutes) = command { return try start(title, minutes: minutes, at: now) }
         guard let focus = active else { throw FocusCommandIssue.noSession }
+        guard session == nil || session == focus.id else { throw FocusCommandIssue.replaced }
         let ended = focus.endDate(at: now) != nil
 
         switch command {

@@ -8,7 +8,7 @@ import Foundation
 @MainActor
 enum FocusUpkeep {
     static func connectIntents() {
-        FocusCommands.handler = { try await perform($0) }
+        FocusCommands.handler = { try await perform($0, session: $1) }
     }
 
     @discardableResult
@@ -42,14 +42,14 @@ enum FocusUpkeep {
     }
     #endif
 
-    private static func perform(_ command: FocusCommand) async throws -> String {
+    private static func perform(_ command: FocusCommand, session: String?) async throws -> String {
         let store = JournalStore.shared
         // iOS may have started Deep while the iPhone was still locked.
         if store.loadFailed && store.damagedFile == nil { store.reload() }
         guard !store.loadFailed else { throw FocusCommandIssue.unavailable }
 
         var next = store.journal
-        let reply = try next.perform(command, at: .now)
+        let reply = try next.perform(command, session: session, at: .now)
         guard store.change({ $0 = next }) else { throw FocusCommandIssue.unavailable }
         switch command {
         case .start, .finish: store.sessionRequested = true

@@ -114,6 +114,25 @@ final class FocusCommandTests: XCTestCase {
         assertIssue(.atLimit, journal, .extend)
     }
 
+    func testAnOldLiveActivityButtonCannotChangeTheNextSession() throws {
+        var journal = Journal()
+        journal.tasks = [task("a", "Read", day: today), task("b", "Write", day: today)]
+        _ = try journal.perform(.start(title: "Read", minutes: nil), at: now)
+        let first = try XCTUnwrap(journal.active?.id)
+        journal.switchTask(to: "b", note: "", at: now.addingTimeInterval(120))
+        let second = try XCTUnwrap(journal.active?.id)
+        XCTAssertNotEqual(first, second)
+        let switched = journal
+        for command in [FocusCommand.pause, .resume, .extend] {
+            XCTAssertThrowsError(try journal.perform(command, session: first, at: now.addingTimeInterval(125))) {
+                XCTAssertEqual($0 as? FocusCommandIssue, .replaced)
+            }
+        }
+        XCTAssertEqual(journal, switched)
+        _ = try journal.perform(.pause, session: second, at: now.addingTimeInterval(125))
+        XCTAssertNotEqual(journal, switched)
+    }
+
     func testRepliesDoNotSpeakTaskNames() throws {
         var journal = Journal()
         var replies = [try journal.perform(.start(title: "Private plan", minutes: 25), at: now)]

@@ -8,12 +8,13 @@ enum FocusCommand: Equatable {
 }
 
 enum FocusCommandIssue: LocalizedError, Equatable {
-    case noSession, needsReview, invalidMinutes, atLimit, unavailable
+    case noSession, replaced, needsReview, invalidMinutes, atLimit, unavailable
 
     // Siri reads these aloud, so none of them carries a task name.
     var message: String {
         switch self {
         case .noSession: return "There’s no focus session right now."
+        case .replaced: return "That focus session is no longer open."
         case .needsReview: return "Your last session is ready to save. Open Deep to save it first."
         case .invalidMinutes: return "Choose between 1 and 720 minutes."
         case .atLimit: return "This session is already at its longest length."
