@@ -1,5 +1,6 @@
 #if !DEEP_PERSONAL
 import ActivityKit
+import OSLog
 #endif
 import Foundation
 import UserNotifications
@@ -136,6 +137,13 @@ final class SessionSignals {
     @discardableResult
     func sync(_ focus: ActiveFocus?, alertsEnabled: Bool, foreground: Bool,
               reportFailure: @escaping @MainActor (String) -> Void) -> Task<Void, Never> {
+        #if !DEEP_PERSONAL
+        // iOS starts a Live Activity only while Deep is on screen. Ask before
+        // the queued work below, so locking the iPhone right away can't miss it.
+        let open = focus.flatMap { $0.endDate(at: .now) == nil ? $0 : nil }
+        wantedSession = open?.id
+        if foreground, let open { requestActivity(for: open, at: .now) }
+        #endif
         // Ending the previous activity and adding the new alert are asynchronous.
         // Apply transitions in order, even when Pause and Resume are tapped together.
         let previous = pending
@@ -152,27 +160,45 @@ final class SessionSignals {
 
             #if !DEEP_PERSONAL
             let activities = Activity<FocusActivity>.activities
-            for activity in activities where activity.attributes.sessionID != current?.id || activity.attributes.title != nil {
+            for activity in activities {
+                let id = activity.attributes.sessionID
+                // Work queued for an earlier session must leave the newest one's activity alone.
+                guard activity.attributes.title != nil || (id != current?.id && id != wantedSession) else { continue }
                 await activity.end(nil, dismissalPolicy: .immediate)
             }
-            guard let current, ActivityAuthorizationInfo().areActivitiesEnabled else { return }
-            let deadline: Date?
-            switch current.clock {
-            case let .running(until): deadline = until
-            default: deadline = nil
-            }
-            let state = FocusActivity.ContentState(deadline: deadline, seconds: Int(ceil(current.remaining(at: now))),
-                                                   targetSeconds: current.targetSeconds)
-            let content = ActivityContent(state: state, staleDate: deadline)
-            if let activity = activities.first(where: { $0.attributes.sessionID == current.id && $0.attributes.title == nil }) {
-                await activity.update(content)
-            } else if foreground {
-                _ = try? Activity.request(attributes: FocusActivity(sessionID: current.id, title: nil),
-                                          content: content, pushType: nil)
-            }
+            guard let current, current.id == wantedSession,
+                  let activity = activities.first(where: { $0.attributes.sessionID == current.id && $0.attributes.title == nil })
+            else { return }
+            await activity.update(Self.content(for: current, at: now))
             #endif
         }
         pending = work
         return work
     }
+
+    #if !DEEP_PERSONAL
+    private var wantedSession: String?
+
+    private static func content(for focus: ActiveFocus, at now: Date) -> ActivityContent<FocusActivity.ContentState> {
+        var deadline: Date?
+        if case let .running(until) = focus.clock { deadline = until }
+        let state = FocusActivity.ContentState(deadline: deadline, seconds: Int(ceil(focus.remaining(at: now))),
+                                               targetSeconds: focus.targetSeconds)
+        return ActivityContent(state: state, staleDate: deadline)
+    }
+
+    private func requestActivity(for focus: ActiveFocus, at now: Date) {
+        guard ActivityAuthorizationInfo().areActivitiesEnabled,
+              !Activity<FocusActivity>.activities.contains(where: {
+                  $0.attributes.sessionID == focus.id && $0.attributes.title == nil
+              }) else { return }
+        do {
+            _ = try Activity.request(attributes: FocusActivity(sessionID: focus.id, title: nil),
+                                     content: Self.content(for: focus, at: now), pushType: nil)
+        } catch {
+            Logger(subsystem: "Deep", category: "Live Activity")
+                .error("Could not start: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+    #endif
 }

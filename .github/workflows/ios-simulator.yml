@@ -118,6 +118,10 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.full_length_background && !inputs.monitor_callbacks }}
         run: |
           xcrun xcresulttool export attachments --path "$RUNNER_TEMP/Analytics.xcresult" --output-path "$RUNNER_TEMP/Analytics-screenshots"
+          # iOS's own record of why a Live Activity did or didn't start.
+          xcrun simctl spawn "$DEEP_TEST_DEVICE" log show --last 5m --style compact \
+            --predicate '(process == "Deep" AND (subsystem == "Deep" OR subsystem CONTAINS "ctivity")) OR process == "liveactivitiesd"' \
+            2>/dev/null | tail -n 3000 > "$RUNNER_TEMP/Analytics-screenshots/live-activity.log" || true
       - name: Keep Insights screenshots
         if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.full_length_background && !inputs.monitor_callbacks }}
         uses: actions/upload-artifact@v4
