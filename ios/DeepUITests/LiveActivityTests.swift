@@ -86,7 +86,7 @@ final class LiveActivityTests: XCTestCase {
         app.buttons["Pause"].tap()
         XCTAssertTrue(app.buttons["Resume"].waitForExistence(timeout: 10))
         // The widget must return to an open session, not start another one.
-        app.tabBars.buttons["Today"].tap()
+        XCUIDevice.shared.press(.home)
         app.open(try XCTUnwrap(URL(string: "deepfocus://start")))
         XCTAssertTrue(app.buttons["Resume"].waitForExistence(timeout: 15), app.debugDescription)
         XCTAssertFalse(app.buttons["Pause"].exists)
