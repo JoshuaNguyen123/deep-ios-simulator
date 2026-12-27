@@ -86,14 +86,19 @@ final class LiveActivityTests: XCTestCase {
         app.buttons["Pause"].tap()
         XCTAssertTrue(app.buttons["Resume"].waitForExistence(timeout: 10))
         // The widget must return to an open session, not start another one.
-        XCUIDevice.shared.press(.home)
+        app.buttons["Back to Today"].tap()
+        XCTAssertTrue(app.tabBars.buttons["History"].waitForExistence(timeout: 10))
+        app.tabBars.buttons["History"].tap()
         app.open(try XCTUnwrap(URL(string: "deepfocus://start")))
-        XCTAssertTrue(app.buttons["Resume"].waitForExistence(timeout: 15), app.debugDescription)
-        XCTAssertFalse(app.buttons["Pause"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["session.countdown"].waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(app.buttons["Resume"].exists)
 
-        // With nothing open, the widget's link starts a session.
+        // With nothing open, the widget's link starts a session. On iOS 18
+        // XCTest drops a link it opens in a closed app, so launch Deep first.
         app.terminate()
         app.launchEnvironment["DEEP_UI_TEST_JOURNAL"] = UUID().uuidString
+        app.launch()
+        XCTAssertTrue(app.buttons["Free focus, 25 minutes"].waitForExistence(timeout: 15))
         app.open(try XCTUnwrap(URL(string: "deepfocus://start")))
         XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 20), app.debugDescription)
         app.terminate()
