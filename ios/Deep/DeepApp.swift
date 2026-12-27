@@ -21,6 +21,8 @@ final class JournalStore: ObservableObject {
     @Published var message: String?
     /// Siri, Shortcuts or a control started or finished a session.
     @Published var sessionRequested = false
+    /// Chosen by holding Deep's icon on the Home Screen.
+    @Published var quickAction: QuickAction?
     private var pendingBackups: [DesktopBackupInput] = []
     private let file: JournalFile
     /// A copy of the journal in a folder the user picked, kept after changes.
@@ -229,6 +231,25 @@ extension DesktopBackupInput {
 
 enum AppTab: Hashable { case today, focus, history }
 
+/// The Home Screen actions listed under UIApplicationShortcutItems in Info.plist.
+enum QuickAction: String { case start = "deep.start", history = "deep.history" }
+
+/// SwiftUI still owns the window. UIKit hands Home Screen actions only to a
+/// scene delegate: on connection for a cold launch, and here while Deep runs.
+@MainActor
+final class QuickActionSceneDelegate: NSObject, UIWindowSceneDelegate {
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
+        if let item = options.shortcutItem { JournalStore.shared.quickAction = QuickAction(rawValue: item.type) }
+    }
+
+    func windowScene(_ windowScene: UIWindowScene, performActionFor shortcutItem: UIApplicationShortcutItem,
+                     completionHandler: @escaping (Bool) -> Void) {
+        let action = QuickAction(rawValue: shortcutItem.type)
+        JournalStore.shared.quickAction = action
+        completionHandler(action != nil)
+    }
+}
+
 @MainActor
 final class FocusNotificationDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate, ObservableObject {
     @Published var openedSessionID: String?
@@ -244,6 +265,13 @@ final class FocusNotificationDelegate: NSObject, UIApplicationDelegate, UNUserNo
         NotificationCenter.default.addObserver(self, selector: #selector(revealWindow(_:)),
             name: UIScene.didActivateNotification, object: nil)
         return true
+    }
+
+    func application(_ application: UIApplication, configurationForConnecting session: UISceneSession,
+                     options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        let configuration = UISceneConfiguration(name: nil, sessionRole: session.role)
+        configuration.delegateClass = QuickActionSceneDelegate.self
+        return configuration
     }
 
     @objc private func coverWindow(_ notification: Notification) {
@@ -384,6 +412,7 @@ struct RootView: View {
             #endif
             .onChange(of: notifications.openedSessionID) { _, _ in openPendingSession() }
             .onChange(of: store.sessionRequested) { _, _ in openPendingSession() }
+            .onChange(of: store.quickAction) { _, _ in openPendingQuickAction() }
             #if !DEEP_NO_SCREEN_TIME
             .onChange(of: screenTime.authorizationStatus) { previous, current in
                 if previous == .approved && current != .approved { blocking.forgetRevokedSelection() }
@@ -403,6 +432,7 @@ struct RootView: View {
                     openPendingSession()
                     openPendingPickup()
                     openPendingURL()
+                    openPendingQuickAction()
                 }
             }
             .sheet(item: $linkedTask) { task in
@@ -430,6 +460,7 @@ struct RootView: View {
                 openPendingURL()
                 openPendingSession()
                 openPendingPickup()
+                openPendingQuickAction()
                 syncPickups()
             }
             #if !DEEP_NO_SCREEN_TIME
@@ -473,6 +504,7 @@ struct RootView: View {
                 openPendingURL()
                 openPendingSession()
                 openPendingPickup()
+                openPendingQuickAction()
                 syncPickups()
             } }
             .alert("Deep", isPresented: Binding(get: { store.message != nil }, set: { if !$0 { store.message = nil } })) {
@@ -508,6 +540,25 @@ struct RootView: View {
         historyPath = [id]
     }
 
+    private func openPendingQuickAction() {
+        guard opened, scenePhase == .active, !store.loadFailed, let action = store.quickAction else { return }
+        store.quickAction = nil
+        switch action {
+        case .start: startFocus()
+        case .history:
+            linkedTask = nil
+            tab = .history
+        }
+    }
+
+    /// Starts what Siri's Start Focus would. An open session, running or ready
+    /// to save, is shown as it is.
+    private func startFocus() {
+        linkedTask = nil
+        store.change { _ = try? $0.perform(.start(title: nil, minutes: nil), at: .now) }
+        tab = store.journal.active == nil ? .today : .focus
+    }
+
     private func syncPickups() {
         guard !store.loadFailed else { return }
         SessionSignals.shared.syncPickups(pickupEntries) { store.message = $0 }
@@ -524,12 +575,16 @@ struct RootView: View {
             Task { await store.importBackups([input]) }
             return
         }
-        #if !DEEP_PERSONAL
         if url == FocusActivity.openFocus {
             linkedTask = nil
             tab = store.journal.active == nil ? .today : .focus
             return
         }
+        if url == FocusActivity.startFocus {
+            startFocus()
+            return
+        }
+        #if !DEEP_PERSONAL
         if let id = PickupWidgetState.entryID(in: url) {
             linkedTask = nil
             store.change { $0.continueFromWidget(entryID: id, at: .now) }

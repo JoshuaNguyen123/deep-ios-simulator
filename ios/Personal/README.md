@@ -1,12 +1,12 @@
 # Deep Personal for iPhone
 
-Deep Personal is a native build for testing on your own iPhone running iOS 17 or later. It works with Xcode’s free Personal Team. It keeps the journal, planning, task dial, focus timer, local alerts, reflections, growth, analytics, themes, exports and Siri shortcuts. It omits Screen Time services, shared widgets, Live Activities and Watch mirroring. The full Deep project keeps those features.
+Deep Personal is a native build for testing on your own iPhone running iOS 17 or later. It works with Xcode’s free Personal Team. It keeps the journal, planning, task dial, focus timer, local alerts, reflections, growth, analytics, themes, exports and Siri shortcuts, and shows the running session in a Live Activity with Pause and +5 min. It has a Start Focus widget for the Home and Lock Screen, and Start Focus and History actions when you hold the app icon. On iOS 18 it adds a Start Focus button for Control Center. It omits Screen Time blocking and the widgets that show your timer or last task, which need extra entitlements. The full Deep project keeps those features.
 
 ## Run on your phone
 
 1. On a Mac, install Xcode from Apple. Use an Xcode version compatible with your iPhone’s iOS version. Open **Xcode → Settings → Accounts** and add your own Apple Account.
 2. If you downloaded the prepared ZIP, unzip it and open **DeepPersonal.xcodeproj**. If you cloned the full source instead, run `python3 ios/Personal/prepare.py` once from the repository root on the Mac, then open **ios/DeepPersonal.xcodeproj**. Regenerating can overwrite local signing settings.
-3. In the project navigator, select the blue project, then the **Deep** target. In **Signing & Capabilities**, keep automatic signing on and select your **Personal Team**. The identifier includes the team ID. If Xcode needs another one, choose a unique identifier and keep using it when you reinstall.
+3. In the project navigator, select the blue project, then the **Deep** target. In **Signing & Capabilities**, keep automatic signing on and select your **Personal Team**. Do the same for the **DeepLockScreen** target. The identifier includes the team ID. If Xcode needs another one, choose a unique identifier and keep using it when you reinstall.
 4. Connect and unlock your iPhone, trust the Mac and select your phone as the run destination. Press **⌘R**. If iOS asks, enable **Settings → Privacy & Security → Developer Mode**, restart as directed and confirm on the phone. Trust your own developer entry if prompted under **General → VPN & Device Management**. Run again.
 5. Open **Today → Alerts, Calendar and Reminders**. Scroll to Notifications, turn on **Notify when finished** and tap **Allow**.
 

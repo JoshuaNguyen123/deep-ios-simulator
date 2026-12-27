@@ -2160,6 +2160,25 @@ final class FocusAnalyticsTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testStartFocusTileLayout() throws {
+        let preview = StartFocusTile()
+            .foregroundStyle(.white)
+            .padding(16)
+            .frame(width: 158, height: 158)
+            .background { DisplayRidge() }
+            .environment(\.colorScheme, .dark)
+        let renderer = ImageRenderer(content: preview)
+        renderer.scale = 3
+        let image = try XCTUnwrap(renderer.uiImage)
+        XCTAssertEqual(image.size.width, 158, accuracy: 1)
+        XCTAssertEqual(image.size.height, 158, accuracy: 1)
+        let capture = XCTAttachment(image: image)
+        capture.name = "Start Focus tile"
+        capture.lifetime = .keepAlways
+        add(capture)
+    }
+
     func testFocusReadoutLeavesSpaceForTheTask() {
         continueAfterFailure = false
         let app = XCUIApplication()

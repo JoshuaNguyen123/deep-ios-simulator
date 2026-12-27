@@ -55,6 +55,68 @@ final class LiveActivityTests: XCTestCase {
         #endif
     }
 
+    func testHomeScreenActionsAndStartWidgetLink() throws {
+        #if !targetEnvironment(simulator)
+        throw XCTSkip("This test uses the Home Screen of a disposable simulator.")
+        #else
+        continueAfterFailure = false
+        if XCUIDevice.shared.orientation.isLandscape { XCUIDevice.shared.orientation = .portrait }
+        let app = XCUIApplication()
+        app.launchEnvironment["DEEP_UI_TEST_JOURNAL"] = UUID().uuidString
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Free focus, 25 minutes"].waitForExistence(timeout: 15))
+
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        func choose(_ action: String) {
+            XCUIDevice.shared.press(.home)
+            let icon = system.icons["Deep"].firstMatch
+            XCTAssertTrue(icon.waitForExistence(timeout: 10), system.debugDescription)
+            for _ in 0..<3 where !icon.isHittable { system.swipeLeft() }
+            icon.press(forDuration: 1.3)
+            let button = system.buttons[action].firstMatch
+            XCTAssertTrue(button.waitForExistence(timeout: 10), system.debugDescription)
+            photograph("Home Screen actions")
+            button.tap()
+        }
+        choose("History")
+        XCTAssertTrue(app.navigationBars["History"].waitForExistence(timeout: 15), app.debugDescription)
+        choose("Start Focus")
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 15), app.debugDescription)
+        app.buttons["Pause"].tap()
+        XCTAssertTrue(app.buttons["Resume"].waitForExistence(timeout: 10))
+        // The widget must return to an open session, not start another one.
+        app.buttons["Back to Today"].tap()
+        XCTAssertTrue(app.tabBars.buttons["History"].waitForExistence(timeout: 10))
+        app.tabBars.buttons["History"].tap()
+        XCTAssertTrue(app.navigationBars["History"].waitForExistence(timeout: 10))
+        try followStartLink(in: app, to: app.descendants(matching: .any)["session.countdown"])
+        XCTAssertTrue(app.buttons["Resume"].exists)
+
+        // With nothing open, the widget's link starts a session.
+        app.terminate()
+        app.launchEnvironment["DEEP_UI_TEST_JOURNAL"] = UUID().uuidString
+        app.launch()
+        XCTAssertTrue(app.buttons["Free focus, 25 minutes"].waitForExistence(timeout: 15))
+        try followStartLink(in: app, to: app.buttons["Pause"])
+        app.terminate()
+
+        // A cold launch from the icon carries the action with the new scene.
+        choose("History")
+        XCTAssertTrue(app.navigationBars["History"].waitForExistence(timeout: 20), app.debugDescription)
+        app.terminate()
+        #endif
+    }
+
+    /// Opens the link from another app, as the widget does. On iOS 18
+    /// XCUIApplication.open restarts Deep and drops the link.
+    private func followStartLink(in app: XCUIApplication, to destination: XCUIElement) throws {
+        XCUIApplication(bundleIdentifier: try XCTUnwrap(Bundle.main.bundleIdentifier)).activate()
+        Thread.sleep(forTimeInterval: 2)
+        UIApplication.shared.open(try XCTUnwrap(URL(string: "deepfocus://start")), options: [:], completionHandler: nil)
+        waitForDeepLink(in: app, destination: destination)
+    }
+
     private func openNotificationCenter(_ system: XCUIApplication) {
         let top = system.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.005))
         let bottom = system.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.85))

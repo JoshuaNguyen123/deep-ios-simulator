@@ -4,13 +4,16 @@
 The normal project, sources, and entitlements stay intact. Regenerating replaces
 only the generated files. Keep local signing settings in your own copy.
 
-By default the project has a single app that a free Personal Team can sign. It
-leaves out everything that needs a paid capability: Screen Time, widgets and
-Live Activities (DEEP_PERSONAL and DEEP_NO_SCREEN_TIME).
+Both variants have Deep and its DeepLockScreen extension.
 
-With --store it has Deep and its widget extension, so Live Activities, widgets
-and the Control Center button ship too. Only Screen Time is left out, because
-Apple has to approve Family Controls before an app may be distributed with it
+By default the project is for a free Apple Account, so neither target has any
+entitlement. The Live Activity, the Start Focus widget and the Control Center
+button need none. The timer and pickup widgets do: they read a snapshot from an
+App Group, so they are left out along with Screen Time (DEEP_PERSONAL and
+DEEP_NO_SCREEN_TIME).
+
+With --store every widget ships. Only Screen Time is left out, because Apple
+has to approve Family Controls before an app may be distributed with it
 (DEEP_STORE and DEEP_NO_SCREEN_TIME).
 """
 import argparse
@@ -35,24 +38,22 @@ root = objects[project["rootObject"]]
 app_id, = [k for k in root["targets"] if objects[k]["name"] == "Deep"]
 app = objects[app_id]
 widget_id, = [k for k in root["targets"] if objects[k]["name"] == "DeepLockScreen"]
-targets = [app_id, widget_id] if store else [app_id]
+targets = [app_id, widget_id]
 root["targets"] = targets
 attributes = root["attributes"]["TargetAttributes"]
 root["attributes"]["TargetAttributes"] = {k: attributes[k] for k in targets if k in attributes}
 app["dependencies"] = [k for k in app["dependencies"] if objects[k]["target"] in targets]
 built = [objects[k]["productReference"] for k in targets]
 omitted = {"AppBlocking.swift", "FocusShieldStore.swift"}
-if not store:
-    omitted.add("FocusActivity.swift")
-    app["buildPhases"] = [k for k in app["buildPhases"] if objects[k]["isa"] != "PBXCopyFilesBuildPhase"]
 for phase in (objects[k] for k in app["buildPhases"]):
     if phase["isa"] == "PBXSourcesBuildPhase":
         phase["files"] = [k for k in phase["files"] if objects[objects[k]["fileRef"]]["path"] not in omitted]
     elif phase["isa"] == "PBXCopyFilesBuildPhase":
         phase["files"] = [k for k in phase["files"] if objects[k]["fileRef"] in built]
 
-groups = {"Core", "Deep", "Shared", "Config"} | ({"LockScreen"} if store else set())
-configuration = {"App-Info.plist"} | ({"LockScreen-Info.plist", "PickupWidget.entitlements"} if store else set())
+groups = {"Core", "Deep", "Shared", "Config", "LockScreen"}
+configuration = {"App-Info.plist", "LockScreen-Info.plist"} | ({"PickupWidget.entitlements"} if store else set())
+personal_info = {"App-Info.plist": "Personal-Info.plist", "LockScreen-Info.plist": "Personal-LockScreen-Info.plist"}
 main = objects[root["mainGroup"]]
 products = root["productRefGroup"]
 main["children"] = [k for k in main["children"] if k == products or objects[k].get("path") in groups]
@@ -64,8 +65,8 @@ for key in main["children"]:
     if group["path"] == "Config":
         group["children"] = [k for k in group["children"] if objects[k]["path"] in configuration]
         if not store:
-            info_ref, = group["children"]
-            objects[info_ref]["path"] = "Personal-Info.plist"
+            for info_ref in group["children"]:
+                objects[info_ref]["path"] = personal_info[objects[info_ref]["path"]]
     else:
         group["children"] = [k for k in group["children"] if objects[k]["path"] not in omitted]
 
@@ -79,18 +80,18 @@ for config in settings(root):
         config["DEEP_BUNDLE_IDENTIFIER"] = "dev.deepfocus.app"
     else:
         config.pop("DEEP_APP_GROUP")
-        config.pop("DEEP_BUNDLE_IDENTIFIER")
-for config in settings(app):
-    if store:
-        # The App Group shares the widget's snapshot. It needs no approval.
-        config["CODE_SIGN_ENTITLEMENTS"] = "Config/PickupWidget.entitlements"
-    else:
-        config.pop("CODE_SIGN_ENTITLEMENTS")
-        config["INFOPLIST_FILE"] = "Config/Personal-Info.plist"
-        config["PRODUCT_BUNDLE_IDENTIFIER"] = "dev.deepfocus.personal.t$(DEVELOPMENT_TEAM)"
+        config["DEEP_BUNDLE_IDENTIFIER"] = "dev.deepfocus.personal.t$(DEVELOPMENT_TEAM)"
+for target in targets:
+    for config in settings(objects[target]):
+        if store:
+            # The App Group shares the widget's snapshot. It needs no approval.
+            config["CODE_SIGN_ENTITLEMENTS"] = "Config/PickupWidget.entitlements"
+        else:
+            config.pop("CODE_SIGN_ENTITLEMENTS")
+            config["INFOPLIST_FILE"] = "Config/" + personal_info[Path(config["INFOPLIST_FILE"]).name]
 
 # Only emit reachable objects. Neither project may refer to Screen Time or tests,
-# and the personal one has no extensions or capabilities at all.
+# and the personal one has no capabilities at all.
 kept = {}
 def visit(value):
     if isinstance(value, dict):
@@ -107,15 +108,18 @@ project["objects"] = kept
 contents = plistlib.dumps(project)
 unwanted = [b"DeepFocusMonitor", b"FocusShield.entitlements", b".xctest", b"AppBlocking.swift"]
 if not store:
-    unwanted += [b".appex", b".entitlements", b"DEEP_APP_GROUP"]
+    unwanted += [b".entitlements", b"DEEP_APP_GROUP"]
 for forbidden in unwanted:
     if forbidden in contents:
         raise ValueError("Unexpected target dependency " + repr(forbidden))
 if not store:
     info = plistlib.loads((ios / "Config/App-Info.plist").read_bytes())
-    del info["DeepAppGroup"], info["NSSupportsLiveActivities"]
+    del info["DeepAppGroup"]
     info["CFBundleDisplayName"] = "Deep Personal"
     (ios / "Config/Personal-Info.plist").write_bytes(plistlib.dumps(info))
+    info = plistlib.loads((ios / "Config/LockScreen-Info.plist").read_bytes())
+    del info["DeepAppGroup"]
+    (ios / "Config/Personal-LockScreen-Info.plist").write_bytes(plistlib.dumps(info))
 scheme = ET.parse(full / "xcshareddata/xcschemes/Deep.xcscheme")
 scheme.getroot().find("TestAction/Testables").clear()
 for reference in scheme.iter("BuildableReference"):

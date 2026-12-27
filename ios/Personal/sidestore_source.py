@@ -26,8 +26,9 @@ def app_info(ipa):
         if len(names) != 1:
             raise SystemExit(f"Expected one app Info.plist in {ipa}, found {names}")
         app = names[0].rsplit("/", 1)[0]
-        if any(n.startswith(app + "/PlugIns/") for n in archive.namelist()):
-            raise SystemExit("The personal build should contain no extensions")
+        extensions = {n.split("/")[3] for n in archive.namelist() if re.match(re.escape(app) + "/PlugIns/.", n)}
+        if extensions != {"DeepLockScreen.appex"}:
+            raise SystemExit(f"Expected only the DeepLockScreen extension, found {sorted(extensions)}")
         return plistlib.loads(archive.read(names[0]))
 
 
@@ -41,10 +42,10 @@ def source(ipa, repo, tag, date, notes):
     icon = base + "icon.png"
     description = (
         "A calm focus timer and journal: plan the day, focus on one task at a time, "
-        "and see your rhythm grow. This personal build omits Screen Time blocking, "
-        "widgets and Live Activities."
+        "and see your rhythm grow. Your session shows on the Lock Screen. This personal "
+        "build omits Screen Time blocking and Home Screen widgets."
     )
-    # The unsigned build carries no entitlements; SideStore adds only the
+    # The unsigned app and its extension carry no entitlements; SideStore adds only the
     # signing ones every app has. Privacy lists each UsageDescription key.
     permissions = {
         "entitlements": [],
