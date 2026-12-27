@@ -1,0 +1,76 @@
+name: Try Home Screen actions
+on:
+  push:
+    branches: [claude/diagnose-home]
+permissions:
+  contents: read
+jobs:
+  home:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, compact: "true" }
+          - { os: macos-26, compact: "false" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        env:
+          DEEP_COMPACT_IOS18: ${{ matrix.compact }}
+        shell: bash
+        run: |
+          xcodebuild -version
+          device_id=$(xcrun simctl list devices available -j | python3 -c '
+          import json, os, sys
+          compact = os.environ.get("DEEP_COMPACT_IOS18") == "true"
+          system = "SimRuntime.iOS-18-" if compact else "SimRuntime.iOS-26-"
+          devices = json.load(sys.stdin)["devices"]
+          for runtime, rows in devices.items():
+              if system not in runtime:
+                  continue
+              for device in rows:
+                  name = device["name"]
+                  if (name == "iPhone SE (3rd generation)" if compact else name.startswith("iPhone")):
+                      print(device["udid"])
+                      sys.exit(0)
+          sys.exit("Requested iPhone runtime is unavailable")
+          ')
+          xcrun simctl bootstatus "$device_id" -b
+          xcrun simctl ui "$device_id" appearance "light"
+          args=(-project ios/Deep.xcodeproj -scheme Deep -destination "platform=iOS Simulator,id=$device_id"
+                -derivedDataPath "$RUNNER_TEMP/Deep-build" -parallel-testing-enabled NO)
+          xcodebuild build-for-testing "${args[@]}"
+          products="$RUNNER_TEMP/Deep-build/Build/Products/Debug-iphonesimulator"
+          app="$products/Deep.app"
+          plist=/usr/libexec/PlistBuddy
+          xcrun simctl install "$device_id" "$app"
+          xcrun simctl install "$device_id" "$products/DeepUITests-Runner.app"
+          app_id=$("$plist" -c 'Print :CFBundleIdentifier' "$app/Info.plist")
+          runner_id=$("$plist" -c 'Print :CFBundleIdentifier' "$products/DeepUITests-Runner.app/Info.plist")
+          for bundle in "$app_id" "$runner_id"; do
+            xcrun simctl privacy "$device_id" grant calendar "$bundle"
+            xcrun simctl privacy "$device_id" grant reminders "$bundle"
+          done
+          echo "DEEP_TEST_DEVICE=$device_id" >> "$GITHUB_ENV"
+          echo "DEEP_TEST_RUNNER=$runner_id" >> "$GITHUB_ENV"
+      - name: Try the new tests
+        run: |
+          set -o pipefail
+          xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep \
+            -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" \
+            -parallel-testing-enabled NO -only-testing:DeepUITests/LiveActivityTests/testHomeScreenActionsAndStartWidgetLink -only-testing:DeepUITests/FocusAnalyticsTests/testStartFocusTileLayout \
+            -resultBundlePath "$RUNNER_TEMP/Home.xcresult" 2>&1 | tee "$RUNNER_TEMP/home.log"
+      - name: Read the links
+        if: always()
+        run: xcrun simctl spawn "$DEEP_TEST_DEVICE" log show --last 15m --style compact --predicate 'eventMessage CONTAINS "LINK"' | grep -v "log\[" | cut -c1-260
+      - name: Export
+        if: always()
+        run: xcrun xcresulttool export attachments --path "$RUNNER_TEMP/Home.xcresult" --output-path "$RUNNER_TEMP/Home"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: home-${{ matrix.os }}
+          path: ${{ runner.temp }}/Home
+          retention-days: 1
