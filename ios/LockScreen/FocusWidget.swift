@@ -24,11 +24,12 @@ private struct ActivityTime: View {
 @main
 struct DeepWidgets: WidgetBundle {
     var body: some Widget {
-        // These read a snapshot from an App Group, which Deep Personal doesn't have.
+        // The first two read a snapshot from an App Group, which Deep Personal doesn't have.
         #if !DEEP_PERSONAL
         PickupHomeWidget()
         FocusTimerWidget()
         #endif
+        StartFocusWidget()
         FocusWidget()
         #if compiler(>=6.0)
         if #available(iOS 18.0, *) { StartFocusControl() }
@@ -188,6 +189,48 @@ private struct PhoneActivity: View {
                      actions: showsActions ? actions : nil)
             .activityBackgroundTint(FocusDisplay.sky)
             .activitySystemActionForegroundColor(.white)
+    }
+}
+
+private struct StartFocusProvider: TimelineProvider {
+    struct Entry: TimelineEntry { let date: Date }
+
+    func placeholder(in context: Context) -> Entry { Entry(date: .now) }
+    func getSnapshot(in context: Context, completion: @escaping (Entry) -> Void) { completion(Entry(date: .now)) }
+    func getTimeline(in context: Context, completion: @escaping (Timeline<Entry>) -> Void) {
+        completion(Timeline(entries: [Entry(date: .now)], policy: .never))
+    }
+}
+
+private struct StartFocusWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "deep.start-focus.widget", provider: StartFocusProvider()) { _ in
+            StartFocusWidgetView().widgetURL(FocusActivity.startFocus)
+        }
+        .configurationDisplayName("Start Focus")
+        .description("Start your next task, or return to the session you have open.")
+        .supportedFamilies([.systemSmall, .accessoryCircular])
+    }
+}
+
+private struct StartFocusWidgetView: View {
+    @Environment(\.widgetFamily) private var family
+    @Environment(\.showsWidgetContainerBackground) private var showsBackground
+
+    var body: some View {
+        if family == .accessoryCircular {
+            ZStack {
+                AccessoryWidgetBackground()
+                Image(systemName: "sun.horizon.fill").font(.title2).widgetAccentable()
+            }
+            .accessibilityElement()
+            .accessibilityLabel("Start Focus")
+            .containerBackground(.clear, for: .widget)
+        } else {
+            StartFocusTile()
+                .foregroundStyle(showsBackground ? Color.white : Color.primary)
+                .containerBackground(for: .widget) { DisplayRidge() }
+        }
     }
 }
 

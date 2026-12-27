@@ -7,11 +7,12 @@ only the generated files. Keep local signing settings in your own copy.
 Both variants have Deep and its DeepLockScreen extension.
 
 By default the project is for a free Apple Account, so neither target has any
-entitlement. The Live Activity and the Control Center button need none. The
-widgets do: they read a snapshot from an App Group, so they are left out along
-with Screen Time (DEEP_PERSONAL and DEEP_NO_SCREEN_TIME).
+entitlement. The Live Activity, the Start Focus widget and the Control Center
+button need none. The timer and pickup widgets do: they read a snapshot from an
+App Group, so they are left out along with Screen Time (DEEP_PERSONAL and
+DEEP_NO_SCREEN_TIME).
 
-With --store the widgets ship too. Only Screen Time is left out, because Apple
+With --store every widget ships. Only Screen Time is left out, because Apple
 has to approve Family Controls before an app may be distributed with it
 (DEEP_STORE and DEEP_NO_SCREEN_TIME).
 """

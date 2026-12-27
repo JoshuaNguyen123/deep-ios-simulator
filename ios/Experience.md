@@ -66,8 +66,9 @@ Siri's replies never include a task name. A command can't replace a session that
 
 ## Following a session away from Deep
 
-These interfaces belong to the full native app and the TestFlight build. The [Personal Team build](Personal/README.md) includes local alerts and omits the extensions.
+These interfaces belong to the full native app and the TestFlight build. The [Personal Team build](Personal/README.md) has local alerts, the Live Activity, Start Focus and the Control Center button. It omits the **Home Screen** pickup and timer widgets below.
 
+- **Start Focus** — Add the small Start Focus widget to the Home Screen or the round one to the Lock Screen, or hold Deep’s icon and choose **Start Focus**. Each starts the next task on Today, or returns to the session that is already open. They show nothing from the journal.
 - **Home Screen** — Add the small or medium **Pick up where you left off** widget. It offers a shortcut to the most recent unfinished task or the current timer. The small **Focus timer** widget opens the timer without starting a new one.
 
 - **Lock Screen** — Allow Live Activities for Deep, then start a session on the iPhone. The live countdown appears automatically when iOS allows it. **Pause**, **Resume** and **+5 min** work right there and in the expanded Dynamic Island. iOS unlocks the iPhone first, because the journal is encrypted while it is locked. For a pinned rectangular timer, customize the Lock Screen and choose Deep › Focus timer.

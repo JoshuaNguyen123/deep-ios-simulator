@@ -173,6 +173,22 @@ struct FocusDisplay: View {
     }
 }
 
+/// The Start Focus widget. It shows nothing from the journal, so it needs no
+/// App Group and works in every build of Deep.
+struct StartFocusTile: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Image(systemName: "sun.horizon.fill").font(.title2.weight(.semibold))
+                .foregroundStyle(FocusDisplay.sun).widgetAccentable().accessibilityHidden(true)
+            Spacer(minLength: 4)
+            Text("Start Focus").font(.headline).lineLimit(1).minimumScaleFactor(0.75)
+            Text("Your next task").font(.caption).opacity(0.8).lineLimit(1).minimumScaleFactor(0.75)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+}
+
 /// A small vector landscape avoids decoding the full photo in the extension.
 /// WidgetKit removes it from the small widget when displayed in StandBy.
 struct DisplayRidge: View {

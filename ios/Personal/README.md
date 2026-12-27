@@ -1,6 +1,6 @@
 # Deep Personal for iPhone
 
-Deep Personal is a native build for testing on your own iPhone running iOS 17 or later. It works with Xcode’s free Personal Team. It keeps the journal, planning, task dial, focus timer, local alerts, reflections, growth, analytics, themes, exports and Siri shortcuts, and shows the running session in a Live Activity with Pause and +5 min. On iOS 18 it adds a Start Focus button for Control Center. It omits Screen Time blocking and the Home and Lock Screen widgets, which need extra entitlements. The full Deep project keeps those features.
+Deep Personal is a native build for testing on your own iPhone running iOS 17 or later. It works with Xcode’s free Personal Team. It keeps the journal, planning, task dial, focus timer, local alerts, reflections, growth, analytics, themes, exports and Siri shortcuts, and shows the running session in a Live Activity with Pause and +5 min. It has a Start Focus widget for the Home and Lock Screen, and Start Focus and History actions when you hold the app icon. On iOS 18 it adds a Start Focus button for Control Center. It omits Screen Time blocking and the widgets that show your timer or last task, which need extra entitlements. The full Deep project keeps those features.
 
 ## Run on your phone
 

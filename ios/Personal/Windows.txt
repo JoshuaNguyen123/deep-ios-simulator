@@ -44,7 +44,15 @@ Deep with Sideloadly and the same Apple Account. That also renews it for
 another seven days. Your journal stays. Back up
 important data first via History > Data & privacy > Export my data. Do not
 delete the app to renew. Website data does not transfer automatically.
-This build omits Screen Time blocking and Home Screen widgets.
+This build omits Screen Time blocking and the widgets that show your
+timer or last task.
+
+Starting from the Home Screen or Lock Screen
+- Hold Deep's icon for Start Focus and History.
+- Add the Start Focus widget: hold an empty part of the Home Screen, tap
+  Edit > Add Widget and search for Deep. For the Lock Screen, hold it, tap
+  Customize and add the round Deep widget. It starts your next task, or
+  returns to the session you already have open.
 
 Your session on the Lock Screen (Live Activity)
 Start a session in Deep and lock the phone. The countdown appears with
@@ -53,9 +61,9 @@ one. Tap Allow if iOS asks about Live Activities. If it doesn't appear,
 check Settings > Deep Personal > Live Activities.
 On iOS 18 or newer you can also add Deep's Start Focus button to Control
 Center.
-Both live in a small extension inside the app. In Sideloadly, leave the
-option to remove app extensions or PlugIns off. If SideStore asks about
-app extensions, keep them. If one was removed, the rest of Deep still
+These and the widget live in a small extension inside the app. In
+Sideloadly, leave the option to remove app extensions or PlugIns off. If
+SideStore asks about app extensions, keep them. If one was removed, the rest of Deep still
 works: install the .ipa again over it to bring them back. The extension
 uses one more App ID. A free account can register ten in seven days.
 
