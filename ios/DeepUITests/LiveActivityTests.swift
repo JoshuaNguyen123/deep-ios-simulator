@@ -89,18 +89,16 @@ final class LiveActivityTests: XCTestCase {
         app.buttons["Back to Today"].tap()
         XCTAssertTrue(app.tabBars.buttons["History"].waitForExistence(timeout: 10))
         app.tabBars.buttons["History"].tap()
-        app.open(try XCTUnwrap(URL(string: "deepfocus://start")))
-        XCTAssertTrue(app.descendants(matching: .any)["session.countdown"].waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(app.navigationBars["History"].waitForExistence(timeout: 10))
+        try followStartLink(in: app, to: app.descendants(matching: .any)["session.countdown"])
         XCTAssertTrue(app.buttons["Resume"].exists)
 
-        // With nothing open, the widget's link starts a session. On iOS 18
-        // XCTest drops a link it opens in a closed app, so launch Deep first.
+        // With nothing open, the widget's link starts a session.
         app.terminate()
         app.launchEnvironment["DEEP_UI_TEST_JOURNAL"] = UUID().uuidString
         app.launch()
         XCTAssertTrue(app.buttons["Free focus, 25 minutes"].waitForExistence(timeout: 15))
-        app.open(try XCTUnwrap(URL(string: "deepfocus://start")))
-        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 20), app.debugDescription)
+        try followStartLink(in: app, to: app.buttons["Pause"])
         app.terminate()
 
         // A cold launch from the icon carries the action with the new scene.
@@ -108,6 +106,15 @@ final class LiveActivityTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["History"].waitForExistence(timeout: 20), app.debugDescription)
         app.terminate()
         #endif
+    }
+
+    /// Opens the link from another app, as the widget does. On iOS 18
+    /// XCUIApplication.open restarts Deep and drops the link.
+    private func followStartLink(in app: XCUIApplication, to destination: XCUIElement) throws {
+        XCUIApplication(bundleIdentifier: try XCTUnwrap(Bundle.main.bundleIdentifier)).activate()
+        Thread.sleep(forTimeInterval: 2)
+        UIApplication.shared.open(try XCTUnwrap(URL(string: "deepfocus://start")), options: [:], completionHandler: nil)
+        waitForDeepLink(in: app, destination: destination)
     }
 
     private func openNotificationCenter(_ system: XCUIApplication) {
