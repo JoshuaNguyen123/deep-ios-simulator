@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
-"""Create a single-app Xcode project that can be signed with a Personal Team.
+"""Create the Xcode project for Deep Personal, or for TestFlight and the App Store.
 
 The normal project, sources, and entitlements stay intact. Regenerating replaces
-only the three generated files. Keep local signing settings in your own copy.
+only the generated files. Keep local signing settings in your own copy.
 
-With --store, the same single app is prepared for TestFlight and the App Store:
-named Deep, and built with DEEP_STORE, which leaves out what only a sideloaded
-copy needs (checking GitHub for builds, the SideStore source link).
+By default the project has a single app that a free Personal Team can sign. It
+leaves out everything that needs a paid capability: Screen Time, widgets and
+Live Activities (DEEP_PERSONAL and DEEP_NO_SCREEN_TIME).
+
+With --store it has Deep and its widget extension, so Live Activities, widgets
+and the Control Center button ship too. Only Screen Time is left out, because
+Apple has to approve Family Controls before an app may be distributed with it
+(DEEP_STORE and DEEP_NO_SCREEN_TIME).
 """
 import argparse
 import json
@@ -29,25 +34,38 @@ objects = project["objects"]
 root = objects[project["rootObject"]]
 app_id, = [k for k in root["targets"] if objects[k]["name"] == "Deep"]
 app = objects[app_id]
-root["targets"] = [app_id]
-root["attributes"]["TargetAttributes"] = {app_id: root["attributes"]["TargetAttributes"][app_id]}
-app["dependencies"] = []
-app["buildPhases"] = [k for k in app["buildPhases"] if objects[k]["isa"] != "PBXCopyFilesBuildPhase"]
-omitted = {"AppBlocking.swift", "FocusShieldStore.swift", "FocusActivity.swift"}
+widget_id, = [k for k in root["targets"] if objects[k]["name"] == "DeepLockScreen"]
+targets = [app_id, widget_id] if store else [app_id]
+root["targets"] = targets
+attributes = root["attributes"]["TargetAttributes"]
+root["attributes"]["TargetAttributes"] = {k: attributes[k] for k in targets if k in attributes}
+app["dependencies"] = [k for k in app["dependencies"] if objects[k]["target"] in targets]
+built = [objects[k]["productReference"] for k in targets]
+omitted = {"AppBlocking.swift", "FocusShieldStore.swift"}
+if not store:
+    omitted.add("FocusActivity.swift")
+    app["buildPhases"] = [k for k in app["buildPhases"] if objects[k]["isa"] != "PBXCopyFilesBuildPhase"]
 for phase in (objects[k] for k in app["buildPhases"]):
     if phase["isa"] == "PBXSourcesBuildPhase":
         phase["files"] = [k for k in phase["files"] if objects[objects[k]["fileRef"]]["path"] not in omitted]
+    elif phase["isa"] == "PBXCopyFilesBuildPhase":
+        phase["files"] = [k for k in phase["files"] if objects[k]["fileRef"] in built]
 
+groups = {"Core", "Deep", "Shared", "Config"} | ({"LockScreen"} if store else set())
+configuration = {"App-Info.plist"} | ({"LockScreen-Info.plist", "PickupWidget.entitlements"} if store else set())
 main = objects[root["mainGroup"]]
 products = root["productRefGroup"]
-main["children"] = [k for k in main["children"] if k == products or objects[k].get("path") in {"Core", "Deep", "Config"}]
-objects[products]["children"] = [app["productReference"]]
+main["children"] = [k for k in main["children"] if k == products or objects[k].get("path") in groups]
+objects[products]["children"] = built
 for key in main["children"]:
     group = objects[key]
-    if group.get("path") == "Config":
-        info_ref, = [k for k in group["children"] if objects[k]["path"] == "App-Info.plist"]
-        objects[info_ref]["path"] = "Personal-Info.plist"
-        group["children"] = [info_ref]
+    if key == products:
+        continue
+    if group["path"] == "Config":
+        group["children"] = [k for k in group["children"] if objects[k]["path"] in configuration]
+        if not store:
+            info_ref, = group["children"]
+            objects[info_ref]["path"] = "Personal-Info.plist"
     else:
         group["children"] = [k for k in group["children"] if objects[k]["path"] not in omitted]
 
@@ -56,16 +74,23 @@ def settings(owner):
         yield objects[key]["buildSettings"]
 
 for config in settings(root):
-    config.pop("DEEP_APP_GROUP")
-    config.pop("DEEP_BUNDLE_IDENTIFIER")
-    config["SWIFT_ACTIVE_COMPILATION_CONDITIONS"] += " DEEP_PERSONAL" + (" DEEP_STORE" if store else "")
+    config["SWIFT_ACTIVE_COMPILATION_CONDITIONS"] += " DEEP_NO_SCREEN_TIME " + ("DEEP_STORE" if store else "DEEP_PERSONAL")
+    if store:
+        config["DEEP_BUNDLE_IDENTIFIER"] = "dev.deepfocus.app"
+    else:
+        config.pop("DEEP_APP_GROUP")
+        config.pop("DEEP_BUNDLE_IDENTIFIER")
 for config in settings(app):
-    config.pop("CODE_SIGN_ENTITLEMENTS")
-    config["INFOPLIST_FILE"] = "Config/Personal-Info.plist"
-    config["PRODUCT_BUNDLE_IDENTIFIER"] = "dev.deepfocus.personal.t$(DEVELOPMENT_TEAM)"
+    if store:
+        # The App Group shares the widget's snapshot. It needs no approval.
+        config["CODE_SIGN_ENTITLEMENTS"] = "Config/PickupWidget.entitlements"
+    else:
+        config.pop("CODE_SIGN_ENTITLEMENTS")
+        config["INFOPLIST_FILE"] = "Config/Personal-Info.plist"
+        config["PRODUCT_BUNDLE_IDENTIFIER"] = "dev.deepfocus.personal.t$(DEVELOPMENT_TEAM)"
 
-# Only emit reachable objects. In particular there are no extension products,
-# capability declarations, test targets, or embed phases in the personal project.
+# Only emit reachable objects. Neither project may refer to Screen Time or tests,
+# and the personal one has no extensions or capabilities at all.
 kept = {}
 def visit(value):
     if isinstance(value, dict):
@@ -80,18 +105,22 @@ def visit(value):
 visit(project["rootObject"])
 project["objects"] = kept
 contents = plistlib.dumps(project)
-for forbidden in (b".appex", b".entitlements", b"DEEP_APP_GROUP", b".xctest", b"AppBlocking.swift"):
+unwanted = [b"DeepFocusMonitor", b"FocusShield.entitlements", b".xctest", b"AppBlocking.swift"]
+if not store:
+    unwanted += [b".appex", b".entitlements", b"DEEP_APP_GROUP"]
+for forbidden in unwanted:
     if forbidden in contents:
-        raise ValueError("Unexpected personal target dependency " + repr(forbidden))
-info = plistlib.loads((ios / "Config/App-Info.plist").read_bytes())
-del info["DeepAppGroup"], info["NSSupportsLiveActivities"]
-info["CFBundleDisplayName"] = "Deep" if store else "Deep Personal"
-(ios / "Config/Personal-Info.plist").write_bytes(plistlib.dumps(info))
+        raise ValueError("Unexpected target dependency " + repr(forbidden))
+if not store:
+    info = plistlib.loads((ios / "Config/App-Info.plist").read_bytes())
+    del info["DeepAppGroup"], info["NSSupportsLiveActivities"]
+    info["CFBundleDisplayName"] = "Deep Personal"
+    (ios / "Config/Personal-Info.plist").write_bytes(plistlib.dumps(info))
 scheme = ET.parse(full / "xcshareddata/xcschemes/Deep.xcscheme")
 scheme.getroot().find("TestAction/Testables").clear()
 for reference in scheme.iter("BuildableReference"):
     if reference.get("BlueprintIdentifier") != app_id:
-        raise ValueError("Unexpected buildable in the personal scheme")
+        raise ValueError("Unexpected buildable in the scheme")
     reference.set("ReferencedContainer", "container:DeepPersonal.xcodeproj")
 schemes = out / "xcshareddata/xcschemes"
 schemes.mkdir(exist_ok=True, parents=True)

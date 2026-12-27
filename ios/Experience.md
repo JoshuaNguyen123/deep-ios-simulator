@@ -58,13 +58,20 @@ In the native iPhone app, open **Today → Alerts, Calendar and Reminders**. Eac
 
 The Home Screen website has a separate journal and uses Calendar file export and the iPhone share sheet. The native app’s permission switches do not apply to the website.
 
+## Siri, Shortcuts and Spotlight
+
+Say "Start focusing in Deep", "Pause Deep", "Resume Deep", "Add 5 minutes in Deep" or "Finish my focus session in Deep". The same five actions appear in Spotlight, in the Shortcuts app and as Action button choices, with nothing to set up. In a shortcut, **Start Focus** also takes a task and a number of minutes. A name that matches an open task starts that task; a new name adds it to today and understands the typed shorthand, such as "Essay outline #History 45m". Without a name, Deep starts the next task on Today.
+
+Siri's replies never include a task name. A command can't replace a session that is already open, and the iPhone has to be unlocked.
+
 ## Following a session away from Deep
 
-These interfaces belong to the full native app. The [Personal Team build](Personal/README.md) includes local alerts and omits the extensions.
+These interfaces belong to the full native app and the TestFlight build. The [Personal Team build](Personal/README.md) includes local alerts and omits the extensions.
 
 - **Home Screen** — Add the small or medium **Pick up where you left off** widget. It offers a shortcut to the most recent unfinished task or the current timer. The small **Focus timer** widget opens the timer without starting a new one.
 
-- **Lock Screen** — Allow Live Activities for Deep, then start a session on the iPhone. The live countdown appears automatically when iOS allows it. For a pinned rectangular timer, customize the Lock Screen and choose Deep › Focus timer.
+- **Lock Screen** — Allow Live Activities for Deep, then start a session on the iPhone. The live countdown appears automatically when iOS allows it. **Pause**, **Resume** and **+5 min** work right there and in the expanded Dynamic Island. iOS unlocks the iPhone first, because the journal is encrypted while it is locked. For a pinned rectangular timer, customize the Lock Screen and choose Deep › Focus timer.
+- **Control Center** — On iOS 18 or newer, add Deep › Start Focus to Control Center, the Lock Screen's corner buttons or the Action button. It opens Deep and starts your next task.
 - **StandBy** — With StandBy enabled, charge the locked iPhone on its side. In the widget view, touch and hold a stack, then add Deep › Focus timer. The same small widget works on the Home Screen. iOS can also expand the active Live Activity in StandBy.
 - **Apple Watch** — On a watchOS 11 or newer Watch paired to an iPhone running iOS 18 or newer, allow Live Activities in the Smart Stack settings. Open the Smart Stack during an iPhone session. The compact view mirrors the iPhone timer. Controls remain on iPhone. No separate Watch app is needed.
 - **Privacy and timing** — Task titles are hidden by default. Home Screen names require opt-in and use the system’s sensitive content treatment. Notes, reflections and ratings are excluded from widget snapshots. Live Activities, Lock Screen timers and notification text use generic labels. Tapping the pinned timer opens the current session or Today without starting work. iOS schedules widget refreshes, so a state change can take a moment to arrive. The running countdown uses a deadline and a system timer. It needs no per-second background updates.

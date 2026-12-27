@@ -56,7 +56,7 @@ func offTaskLabel(_ minutes: Int) -> String {
     minutes > 0 ? "At least " + durationLabel(minutes * 60) : "No full minute reported"
 }
 
-#if !DEEP_PERSONAL
+#if !DEEP_NO_SCREEN_TIME
 private struct OffTaskSection: View {
     let report: FocusInsights
     let openFocus: () -> Void
@@ -105,7 +105,7 @@ struct FocusQualityView: View {
 
     var body: some View {
         List {
-            #if !DEEP_PERSONAL
+            #if !DEEP_NO_SCREEN_TIME
             if !report.trackedEntries.isEmpty {
                 OffTaskSection(report: report, openFocus: openFocus)
             }
@@ -127,7 +127,7 @@ struct FocusQualityView: View {
             if let trend = report.moodTrend, trend.highest != nil {
                 Section("Mood") { MoodFinding(trend: trend, openFocus: openFocus) }
             }
-            #if !DEEP_PERSONAL
+            #if !DEEP_NO_SCREEN_TIME
             if report.trackedEntries.isEmpty {
                 OffTaskSection(report: report, openFocus: openFocus)
             }

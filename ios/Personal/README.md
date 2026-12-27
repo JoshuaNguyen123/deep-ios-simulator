@@ -1,6 +1,6 @@
 # Deep Personal for iPhone
 
-Deep Personal is a native build for testing on your own iPhone running iOS 17 or later. It works with Xcode’s free Personal Team. It keeps the journal, planning, task dial, focus timer, local alerts, reflections, growth, analytics, themes and exports. It omits Screen Time services, shared widgets, Live Activities and Watch mirroring. The full Deep project keeps those features.
+Deep Personal is a native build for testing on your own iPhone running iOS 17 or later. It works with Xcode’s free Personal Team. It keeps the journal, planning, task dial, focus timer, local alerts, reflections, growth, analytics, themes, exports and Siri shortcuts. It omits Screen Time services, shared widgets, Live Activities and Watch mirroring. The full Deep project keeps those features.
 
 ## Run on your phone
 

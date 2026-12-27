@@ -103,21 +103,25 @@ jobs:
             -derivedDataPath "$derived" -parallel-testing-enabled NO -test-timeouts-enabled YES \
             -default-test-execution-time-allowance 240 -only-testing:DeepUITests/ScreenTimePickerTests \
             -resultBundlePath "$RUNNER_TEMP/ScreenTime.xcresult"
-      - name: Exercise Insights, Screen Time settings and session review
+      - name: Exercise the Live Activity, Insights, Screen Time settings and session review
         if: ${{ !inputs.full_length_background && !inputs.monitor_callbacks }}
         run: |
           set -o pipefail
           xcodebuild test-without-building -project ios/Deep.xcodeproj -scheme Deep \
             -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" \
-            -parallel-testing-enabled NO -only-testing:DeepUITests/FocusAnalyticsTests \
+            -parallel-testing-enabled NO -only-testing:DeepUITests/LiveActivityTests -only-testing:DeepUITests/FocusAnalyticsTests \
             -only-testing:DeepUITests/FirstSessionTests/testAccessibilitySizeKeepsTimerAndPauseReachable \
             -only-testing:DeepUITests/FirstSessionTests/testContinueFromYesterdayShowsNoteAndStartsOriginalTask \
             -resultBundlePath "$RUNNER_TEMP/Analytics.xcresult" 2>&1 | tee "$RUNNER_TEMP/analytics.log"
-          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Analytics.xcresult" | jq -e '.passedTests >= 4 and .failedTests == 0'
+          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Analytics.xcresult" | jq -e '.passedTests >= 5 and .failedTests == 0'
       - name: Export Insights screenshots
         if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.full_length_background && !inputs.monitor_callbacks }}
         run: |
           xcrun xcresulttool export attachments --path "$RUNNER_TEMP/Analytics.xcresult" --output-path "$RUNNER_TEMP/Analytics-screenshots"
+          # iOS's own record of why a Live Activity did or didn't start.
+          xcrun simctl spawn "$DEEP_TEST_DEVICE" log show --last 5m --style compact \
+            --predicate '(process == "Deep" AND (subsystem == "Deep" OR subsystem CONTAINS "ctivity")) OR process == "liveactivitiesd"' \
+            2>/dev/null | tail -n 3000 > "$RUNNER_TEMP/Analytics-screenshots/live-activity.log" || true
       - name: Keep Insights screenshots
         if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.full_length_background && !inputs.monitor_callbacks }}
         uses: actions/upload-artifact@v4
