@@ -12,7 +12,6 @@ jobs:
         include:
           - { os: macos-15, compact: "true", part: 1 }
           - { os: macos-15, compact: "true", part: 2 }
-          - { os: macos-15, compact: "true", part: 3 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
@@ -64,7 +63,7 @@ jobs:
             -destination "platform=iOS Simulator,id=$DEEP_TEST_DEVICE" -derivedDataPath "$RUNNER_TEMP/Deep-build" \
             -parallel-testing-enabled NO -only-testing:DeepUITests/LiveActivityTests \
             -resultBundlePath "$RUNNER_TEMP/Paste.xcresult" > "$RUNNER_TEMP/paste.log" 2>&1 || { echo "a round missed"; grep -E "error:|failed|crash" "$RUNNER_TEMP/paste.log" | tail -15; }
-          grep ROUND "$RUNNER_TEMP/paste.log"
+          grep -E "ROUND|MENU" "$RUNNER_TEMP/paste.log"
       - name: Read Deep's log
         if: always()
         run: |

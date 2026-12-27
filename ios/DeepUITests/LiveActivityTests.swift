@@ -6,16 +6,20 @@ final class LiveActivityTests: XCTestCase {
         let app = XCUIApplication(), exporter = XCUIApplication(bundleIdentifier: "org.example.DeepFixtures")
         let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         var missed = 0
-        for round in 1...20 {
+        for round in 1...30 {
             app.launch()
             app.tabBars.buttons["History"].tap()
             exporter.launch()
             exporter.buttons["Copy both backups"].tap()
             _ = exporter.staticTexts["Copied 2 documents"].waitForExistence(timeout: 8)
             app.activate()
-            app.buttons["Import Deep backup"].tap()
             let button = app.buttons["Paste backup"]
-            _ = button.waitForExistence(timeout: 8)
+            for attempt in 1...4 where !button.exists {
+                if attempt > 1 { print("MENU \(round) needed tap \(attempt)") }
+                _ = app.buttons["Import Deep backup"].waitForExistence(timeout: 8)
+                app.buttons["Import Deep backup"].tap()
+                _ = button.waitForExistence(timeout: 4)
+            }
             button.tap()
             let allow = system.alerts.buttons["Allow Paste"].firstMatch
             if allow.waitForExistence(timeout: 4) { allow.tap() }
